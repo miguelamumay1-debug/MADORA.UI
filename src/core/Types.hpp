@@ -8,6 +8,7 @@ namespace madora {
 enum class ScreenState {
     BootIntro,
     Home,
+    EmulatorGames,
     Settings,
     Store,
     EditHome,
@@ -18,14 +19,17 @@ enum class ScreenState {
 
 enum class HomeFilter {
     All = 0,
-    Ports = 1,
-    Apps = 2
+    Games = 1,
+    Emulators = 2,
+    Apps = 3
 };
 
 enum class ItemKind {
     StoreApp,
     PortsHub,
     PortGame,
+    EmulatorSystem,
+    RomGame,
     SystemApp,
     CustomWidget
 };
@@ -35,7 +39,9 @@ struct AppItem {
     std::string title;
     std::string subtitle;
     std::string iconPath;
-    std::string launchCmd; // .sh path for PortMaster or internal action
+    std::string coverPath;
+    std::string launchCmd; // .sh path for PortMaster or RetroArch/emu command
+    std::string systemId;  // e.g. "gba", "snes", "psx"
     ItemKind kind = ItemKind::PortGame;
     int spanX = 1; // 1 = 1x1 card, 2 = 2x1 wide widget
     int spanY = 1;
@@ -85,6 +91,7 @@ struct StoreEntry {
     std::string version;
     std::string description;
     std::string downloadUrl;
+    std::string iconPath;
     std::string category;
     bool installed = false;
 };
@@ -113,8 +120,9 @@ struct MadoraConfig {
     bool swapAB = false;
     std::string timezone = "UTC-5";
 
-    // Store & PortMaster
+    // Store & Paths
     std::string storeRepoUrl = "https://raw.githubusercontent.com/PortsMaster/PortMaster-New/main/ports.json";
+    std::string romsRoot = "/roms";
     std::string portsDirectory = "/roms/ports";
     std::string widgetsDirectory = "/roms/madora/widgets";
 };
