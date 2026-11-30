@@ -1,0 +1,36 @@
+name: Build Madora UI (ARM64)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SDL2 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config g++ \
+            libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev
+
+      - name: Configure & Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j$(nproc)
+
+      - name: Package Madora UI Bundle
+        run: |
+          mkdir -p dist/madora
+          cp build/madora-ui dist/madora/
+          cp -r assets dist/madora/
+          cp -r boot dist/madora/
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: madora-ui-arm64
+          path: dist/madora

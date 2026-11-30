@@ -1,0 +1,181 @@
+#pragma once
+#include "Types.hpp"
+#include <string>
+#include <vector>
+#include <cstdio>
+#include <ctime>
+#include <sstream>
+#include <fstream>
+
+#ifdef __linux__
+#include <sys/statvfs.h>
+#endif
+
+namespace madora {
+
+class SystemBackend {
+public:
+    static std::string runCmd(const std::string& cmd) {
+#ifdef _WIN32
+        (void)cmd;
+        return "";
+#else
+        std::string result;
+        FILE* pipe = popen((cmd + " 2>/dev/null").c_str(), "r");
+        if (!pipe) return "";
+        char buf[256];
+        while (fgets(buf, sizeof(buf), pipe) != nullptr) {
+            result += buf;
+        }
+        pclose(pipe);
+        return result;
+#endif
+    }
+
+    static std::string getClockString(bool use24h) {
+        std::time_t now = std::time(nullptr);
+        std::tm* tmNow = std::localtime(&now);
+        char buf[16];
+        std::strftime(buf, sizeof(buf), use24h ? "%H:%M" : "%I:%M %p", tmNow);
+        return std::string(buf);
+    }
+
+    static int getBatteryPercent() {
+#ifdef __linux__
+        const char* paths[] = {
+            "/sys/class/power_supply/battery/capacity",
+            "/sys/class/power_supply/rk817-battery/capacity",
+            "/sys/class/power_supply/BAT0/capacity"
+        };
+        for (const char* p : paths) {
+            std::ifstream f(p);
+            int val = -1;
+            if (f >> val) return val;
+        }
+#endif
+        return 85; // Desktop preview fallback
+    }
+
+    static bool isWifiConnected(std::string& outSsid) {
+#ifdef __linux__
+        std::string res = runCmd("nmcli -t -f ACTIVE,SSID dev wifi | grep '^yes:' | head -n1");
+        if (res.rfind("yes:", 0) == 0) {
+            outSsid = res.substr(4);
+            while (!outSsid.empty() && (outSsid.back() == '\n' || outSsid.back() == '\r')) outSsid.pop_back();
+            return !outSsid.empty();
+        }
+        outSsid = "";
+        return false;
+#else
+        outSsid = "Madora-WiFi";
+        return true;
+#endif
+    }
+
+    static std::vector<WifiNetwork> scanWifi() {
+        std::vector<WifiNetwork> list;
+#ifdef __linux__
+        runCmd("nmcli dev wifi rescan");
+        std::string raw = runCmd("nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list");
+        std::istringstream iss(raw);
+        std::string line;
+        while (std::getline(iss, line)) {
+            if (line.empty()) continue;
+            std::vector<std::string> cols;
+            std::stringstream ss(line);
+            std::string item;
+            while (std::getline(ss, item, ':')) cols.push_back(item);
+            if (cols.size() >= 4 && !cols[1].empty()) {
+                WifiNetwork net;
+                net.connected = (cols[0] == "*");
+                net.ssid = cols[1];
+                try { net.signal = std::stoi(cols[2]); } catch (...) { net.signal = 50; }
+                net.secured = !cols[3].empty() && cols[3] != "--";
+                list.push_back(net);
+            }
+        }
+#else
+        list.push_back({"Madora-Home-5G", 92, true, true});
+        list.push_back({"Guest-Network", 68, true, false});
+        list.push_back({"Open-Hotspot", 45, false, false});
+#endif
+        return list;
+    }
+
+    static bool connectWifi(const std::string& ssid, const std::string& password) {
+#ifdef __linux__
+        std::string cmd = "nmcli dev wifi connect \"" + ssid + "\"";
+        if (!password.empty()) cmd += " password \"" + password + "\"";
+        std::string out = runCmd(cmd);
+        return out.find("successfully") != std::string::npos;
+#else
+        (void)ssid; (void)password;
+        return true;
+#endif
+    }
+
+    static void setWifiEnabled(bool enabled) {
+#ifdef __linux__
+        runCmd(enabled ? "nmcli radio wifi on" : "nmcli radio wifi off");
+#else
+        (void)enabled;
+#endif
+    }
+
+    static void setSystemVolume(int percent) {
+#ifdef __linux__
+        runCmd("amixer sset 'Master' " + std::to_string(percent) + "% >/dev/null");
+        runCmd("amixer sset 'Playback' " + std::to_string(percent) + "% >/dev/null");
+#else
+        (void)percent;
+#endif
+    }
+
+    static std::string getIpAddress() {
+#ifdef __linux__
+        std::string ip = runCmd("hostname -I | awk '{print $1}'");
+        while (!ip.empty() && (ip.back() == '\n' || ip.back() == '\r')) ip.pop_back();
+        return ip.empty() ? "Disconnected" : ip;
+#else
+        return "192.168.1.42";
+#endif
+    }
+
+    static std::string getCpuTemp() {
+#ifdef __linux__
+        std::ifstream f("/sys/class/thermal/thermal_zone0/temp");
+        int milli = 0;
+        if (f >> milli) return std::to_string(milli / 1000) + " C";
+#endif
+        return "42 C";
+    }
+
+    static std::string getStorageFree(const std::string& path) {
+#ifdef __linux__
+        struct statvfs st{};
+        if (statvfs(path.c_str(), &st) == 0) {
+            double gb = (static_cast<double>(st.f_bavail) * st.f_frsize) / (1024.0 * 1024.0 * 1024.0);
+            char buf[32];
+            snprintf(buf, sizeof(buf), "%.1f GB free", gb);
+            return std::string(buf);
+        }
+#else
+        (void)path;
+#endif
+        return "24.6 GB free";
+    }
+
+    static void rebootSystem() {
+#ifdef __linux__
+        runCmd("sudo systemctl reboot || reboot");
+#endif
+    }
+
+    static void shutdownSystem() {
+#ifdef __linux__
+        runCmd("sudo systemctl poweroff || poweroff");
+#endif
+    }
+};
+
+} // namespace madora
