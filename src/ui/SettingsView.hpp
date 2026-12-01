@@ -4,6 +4,7 @@
 #include "../core/Types.hpp"
 #include "../core/AudioManager.hpp"
 #include "../core/SystemBackend.hpp"
+#include "../core/InputManager.hpp"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <vector>
@@ -29,121 +30,113 @@ public:
     std::function<void()> onOpenEditHome;
     std::function<void()> onRefreshPorts;
     std::function<void()> onQuitApp;
+    std::function<void(bool)> onSwapABChanged;
 
     void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
         categories.clear();
 
-        // 1. UI SETTINGS (EmulationStation equivalent)
-        SettingCategory ui{"ui", "UI Settings", "Theme, transitions, FPS & Home layout", {}};
-        ui.options.push_back({"accent", "Theme Accent", "Glass border & tint color", SettingType::Cycle, false, 0, 0, 0,
-            {"Sky Blue", "Mint", "Lavender", "Peach"}, "", [&cfg]() {
-                // Handled by cycle
-                (void)cfg;
-            }});
-        ui.options.push_back({"trans", "Transition Style", "Popup & fade animations", SettingType::Cycle, false, 0, 0, 0,
+        SettingCategory ui{"ui", "UI Settings", "Theme, transitions & Home", {}};
+        ui.options.push_back({"accent", "Theme Accent", "Glass border & tint", SettingType::Cycle, false, 0, 0, 0,
+            {"Sky Blue", "Mint", "Lavender", "Peach"}, "", [&cfg]() { (void)cfg; }});
+        ui.options.push_back({"trans", "Transitions", "Popup & fade style", SettingType::Cycle, false, 0, 0, 0,
             {"Slide+Fade", "Tinted Pop", "Instant"}, "", nullptr});
-        ui.options.push_back({"fps", "Show Framerate (60 FPS)", "Display live FPS overlay", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
+        ui.options.push_back({"fps", "Show Framerate", "Live 60 FPS overlay", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
             [&cfg, this]() { cfg.showFps = categories[0].options[2].boolVal; }});
         ui.options.push_back({"help", "On-Screen Help", "Show button hints", SettingType::Toggle, cfg.onScreenHelp, 0, 0, 0, {}, "",
             [&cfg, this]() { cfg.onScreenHelp = categories[0].options[3].boolVal; }});
         ui.options.push_back({"clock24", "24-Hour Clock", "Top bar clock format", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
             [&cfg, this]() { cfg.clock24h = categories[0].options[4].boolVal; }});
-        ui.options.push_back({"edithome", "Edit Home & Widgets", "Customize Home grid & user images", SettingType::Action, false, 0, 0, 0, {}, "",
+        ui.options.push_back({"edithome", "Edit Home", "Widgets & layout", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
         categories.push_back(ui);
 
-        // 2. SOUND SETTINGS (EmulationStation equivalent)
-        SettingCategory snd{"sound", "Sound Settings", "Volume, BGM & UI sound effects", {}};
+        SettingCategory snd{"sound", "Sound Settings", "Volume, BGM & SFX", {}};
         snd.options.push_back({"vol", "System Volume", "Master output level", SettingType::Slider, false, cfg.systemVolume, 0, 100, {}, "",
             [&cfg, &audio, this]() {
                 cfg.systemVolume = categories[1].options[0].intVal;
                 audio.setMasterVolume(cfg.systemVolume);
                 SystemBackend::setSystemVolume(cfg.systemVolume);
             }});
-        snd.options.push_back({"bgm", "Frontend Music", "Play ambient BGM in menus", SettingType::Toggle, cfg.bgmEnabled, 0, 0, 0, {}, "",
+        snd.options.push_back({"bgm", "Frontend Music", "Play ambient BGM", SettingType::Toggle, cfg.bgmEnabled, 0, 0, 0, {}, "",
             [&cfg, &audio, this]() {
                 cfg.bgmEnabled = categories[1].options[1].boolVal;
                 audio.setBgmEnabled(cfg.bgmEnabled);
             }});
-        snd.options.push_back({"sfx", "UI Sound Effects", "Navigation & pop-up chimes", SettingType::Toggle, cfg.uiSoundsEnabled, 0, 0, 0, {}, "",
+        snd.options.push_back({"sfx", "UI Sound Effects", "Navigation chimes", SettingType::Toggle, cfg.uiSoundsEnabled, 0, 0, 0, {}, "",
             [&cfg, &audio, this]() {
                 cfg.uiSoundsEnabled = categories[1].options[2].boolVal;
                 audio.setSfxEnabled(cfg.uiSoundsEnabled);
             }});
-        snd.options.push_back({"out", "Audio Output Device", "Speaker / Headphones / Auto", SettingType::Cycle, false, 0, 0, 0,
+        snd.options.push_back({"out", "Audio Output", "Speaker / Headphones", SettingType::Cycle, false, 0, 0, 0,
             {"Auto", "Speaker", "Headphones"}, "", nullptr});
         categories.push_back(snd);
 
-        // 3. NETWORK SETTINGS (EmulationStation equivalent)
-        SettingCategory net{"network", "Network Settings", "Wi-Fi scan, SSID & IP status", {}};
-        net.options.push_back({"wifi_en", "Enable Wi-Fi", "Toggle wireless radio", SettingType::Toggle, cfg.wifiEnabled, 0, 0, 0, {}, "",
+        SettingCategory net{"network", "Network Settings", "Wi-Fi & IP status", {}};
+        net.options.push_back({"wifi_en", "Enable Wi-Fi", "Wireless adapter", SettingType::Toggle, cfg.wifiEnabled, 0, 0, 0, {}, "",
             [&cfg, this]() {
                 cfg.wifiEnabled = categories[2].options[0].boolVal;
                 SystemBackend::setWifiEnabled(cfg.wifiEnabled);
             }});
-        net.options.push_back({"wifi_scan", "Scan & Connect Wi-Fi", "Choose SSID & enter password", SettingType::Action, false, 0, 0, 0, {}, "",
+        net.options.push_back({"wifi_scan", "Scan & Connect", "Choose SSID", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() {
                 wifiList = SystemBackend::scanWifi();
                 selectedWifi = 0;
                 wifiModalOpen = true;
             }});
-        net.options.push_back({"ip", "IP Address", "Current local network IP", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getIpAddress(), nullptr});
+        net.options.push_back({"ip", "IP Address", "Local network IP", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getIpAddress(), nullptr});
         categories.push_back(net);
 
-        // 4. SYSTEM SETTINGS (EmulationStation equivalent)
-        SettingCategory sys{"system", "System Settings", "Hardware, storage, language & info", {}};
+        SettingCategory sys{"system", "System Settings", "Hardware & OS", {}};
         sys.options.push_back({"lang", "Language", "Interface language", SettingType::Cycle, false, 0, 0, 0,
             {"Español", "English"}, "", nullptr});
-        sys.options.push_back({"swapab", "Swap A / B Buttons", "Nintendo vs Xbox layout", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.swapAB = categories[3].options[1].boolVal; }});
-        sys.options.push_back({"storage", "Storage Free", "Available space on /roms", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
-        sys.options.push_back({"temp", "CPU Temperature", "RK3326 thermal sensor", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
-        sys.options.push_back({"ver", "Madora OS Version", "dArkOS + RK3326 (60 FPS)", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0 (Port-First)", nullptr});
+        sys.options.push_back({"swapab", "Swap A / B", "Invert confirm/back", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
+            [&cfg, this]() {
+                cfg.swapAB = categories[3].options[1].boolVal;
+                if (onSwapABChanged) onSwapABChanged(cfg.swapAB);
+            }});
+        sys.options.push_back({"storage", "Storage Free", "Space on /roms", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
+        sys.options.push_back({"temp", "CPU Temp", "RK3326 thermal", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
+        sys.options.push_back({"ver", "Madora Version", "dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(sys);
 
-        // 5. PORTMASTER & STORE
-        SettingCategory pm{"portmaster", "PortMaster & Store", "Ports directory & repository", {}};
-        pm.options.push_back({"pm_rescan", "Rescan Ports Folder", "Reload /roms/ports/*.sh", SettingType::Action, false, 0, 0, 0, {}, "",
+        SettingCategory pm{"portmaster", "PortMaster", "Ports & Runtimes", {}};
+        pm.options.push_back({"pm_rescan", "Rescan Games", "Reload Ports & ROMs", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
-        pm.options.push_back({"pm_dir", "Ports Path", "Active PortMaster folder", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
-        pm.options.push_back({"wid_dir", "Widgets Folder", "User custom Home images", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
+        pm.options.push_back({"pm_dir", "Ports Folder", "Active path", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
+        pm.options.push_back({"wid_dir", "Widgets Folder", "Custom Home images", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
         categories.push_back(pm);
 
-        // 6. QUIT (EmulationStation equivalent)
-        SettingCategory quit{"quit", "Power & Quit", "Restart UI, reboot or shutdown", {}};
-        quit.options.push_back({"restart_ui", "Restart Madora UI", "Reload frontend cleanly", SettingType::Action, false, 0, 0, 0, {}, "",
+        SettingCategory quit{"quit", "Power & Quit", "Restart or Shutdown", {}};
+        quit.options.push_back({"restart_ui", "Restart Madora", "Reload frontend", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onQuitApp) onQuitApp(); }});
-        quit.options.push_back({"reboot", "Restart System", "Reboot handheld", SettingType::Action, false, 0, 0, 0, {}, "",
+        quit.options.push_back({"reboot", "Reboot System", "Restart handheld", SettingType::Action, false, 0, 0, 0, {}, "",
             []() { SystemBackend::rebootSystem(); }});
-        quit.options.push_back({"poweroff", "Shutdown System", "Power off safely", SettingType::Action, false, 0, 0, 0, {}, "",
+        quit.options.push_back({"poweroff", "Shutdown", "Power off safely", SettingType::Action, false, 0, 0, 0, {}, "",
             []() { SystemBackend::shutdownSystem(); }});
         categories.push_back(quit);
     }
 
-    bool handleInput(const SDL_Event& e, AudioManager& audio) {
+    bool handleAction(NavAction act, AudioManager& audio) {
         if (!anim.active || anim.closing) return false;
-        if (e.type != SDL_KEYDOWN) return false;
 
         if (wifiModalOpen) {
-            switch (e.key.keysym.sym) {
-                case SDLK_UP:
+            switch (act) {
+                case NavAction::Up:
                     if (!wifiList.empty()) selectedWifi = (selectedWifi - 1 + (int)wifiList.size()) % (int)wifiList.size();
                     audio.play("move");
                     return true;
-                case SDLK_DOWN:
+                case NavAction::Down:
                     if (!wifiList.empty()) selectedWifi = (selectedWifi + 1) % (int)wifiList.size();
                     audio.play("move");
                     return true;
-                case SDLK_RETURN:
-                case SDLK_z:
+                case NavAction::A:
                     if (!wifiList.empty() && onConnectWifiPrompt) {
                         audio.play("select");
                         wifiModalOpen = false;
                         onConnectWifiPrompt(wifiList[selectedWifi].ssid);
                     }
                     return true;
-                case SDLK_ESCAPE:
-                case SDLK_x:
+                case NavAction::B:
                     audio.play("back");
                     wifiModalOpen = false;
                     return true;
@@ -151,12 +144,13 @@ public:
             }
         }
 
-        switch (e.key.keysym.sym) {
-            case SDLK_f: // FN+X / Search shortcut
+        switch (act) {
+            case NavAction::SearchCombo:
+            case NavAction::Y:
                 audio.play("select");
                 if (onOpenSearch) onOpenSearch();
                 return true;
-            case SDLK_UP:
+            case NavAction::Up:
                 if (!inOptionsPane) {
                     selectedCat = (selectedCat - 1 + (int)categories.size()) % (int)categories.size();
                     selectedOpt = 0;
@@ -166,7 +160,7 @@ public:
                 }
                 audio.play("move");
                 return true;
-            case SDLK_DOWN:
+            case NavAction::Down:
                 if (!inOptionsPane) {
                     selectedCat = (selectedCat + 1) % (int)categories.size();
                     selectedOpt = 0;
@@ -176,7 +170,7 @@ public:
                 }
                 audio.play("move");
                 return true;
-            case SDLK_RIGHT:
+            case NavAction::Right:
                 if (!inOptionsPane) {
                     inOptionsPane = true;
                     audio.play("move");
@@ -184,7 +178,7 @@ public:
                     adjustOption(1, audio);
                 }
                 return true;
-            case SDLK_LEFT:
+            case NavAction::Left:
                 if (inOptionsPane) {
                     auto& opt = categories[selectedCat].options[selectedOpt];
                     if (opt.type == SettingType::Slider || opt.type == SettingType::Cycle) {
@@ -195,8 +189,7 @@ public:
                     }
                 }
                 return true;
-            case SDLK_RETURN:
-            case SDLK_z:
+            case NavAction::A:
                 if (!inOptionsPane) {
                     inOptionsPane = true;
                     audio.play("select");
@@ -204,14 +197,13 @@ public:
                     activateOption(audio);
                 }
                 return true;
-            case SDLK_ESCAPE:
-            case SDLK_x:
+            case NavAction::B:
                 audio.play("back");
                 if (inOptionsPane) {
                     inOptionsPane = false;
                 } else {
                     anim.close();
-                    return false; // signal to return to Home
+                    return false;
                 }
                 return true;
             default: break;
@@ -224,53 +216,40 @@ public:
         float a = anim.alpha();
         float s = anim.scale();
 
-        // Tinted background overlay
-        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, a);
+        GlassCache::drawBackdrop(r, th);
+        int offsetY = static_cast<int>((1.0f - s) * 90.0f);
 
-        int offsetY = static_cast<int>((1.0f - s) * 120.0f);
+        drawText(r, fontLg, "Settings", 32, 62 + offsetY, th.textPrimary, false, false, a);
 
-        // Header: "Settings" (left) + "search with FN+X" pill (right) matching 7.png
-        drawText(r, fontLg, "Settings", 24, 62 + offsetY, th.textPrimary);
-
-        int sx = 392, sy = 64 + offsetY, sw = 224, sh = 40;
-        drawSoftShadow(r, sx, sy, sw, sh, 20, th.shadow, a);
-        fillRoundedRect(r, sx, sy, sw, sh, 20, th.cardBg, a);
-        drawRoundedRectBorder(r, sx, sy, sw, sh, 20, 2, th.cardBorder, a);
+        int sx = 392, sy = 62 + offsetY, sw = 216, sh = 38;
+        GlassCache::drawGlass(r, sx, sy, sw, sh, 19, false, th, a);
         std::string searchTxt = searchQuery.empty() ? "search with FN+X" : searchQuery;
-        drawText(r, fontSm, searchTxt, sx + 20, sy + 11, th.textMuted);
+        drawText(r, fontSm, searchTxt, sx + sw / 2, sy + sh / 2, th.textMuted, true, true, a);
 
-        // Left pane: EmulationStation categories
-        int lx = 24, ly = 122 + offsetY, lw = 216, lh = 330;
-        drawSoftShadow(r, lx, ly, lw, lh, 20, th.shadow, a);
-        fillRoundedRect(r, lx, ly, lw, lh, 20, th.cardBg, a);
-        drawRoundedRectBorder(r, lx, ly, lw, lh, 20, 2, !inOptionsPane ? th.focusBorder : th.cardBorder, a);
+        int lx = 32, ly = 118 + offsetY, lw = 204, lh = 336;
+        GlassCache::drawGlass(r, lx, ly, lw, lh, 22, !inOptionsPane, th, a);
 
         for (int i = 0; i < (int)categories.size(); ++i) {
-            int iy = ly + 14 + i * 50;
+            int iy = ly + 14 + i * 51;
             bool sel = (i == selectedCat);
             if (sel) {
-                fillRoundedRect(r, lx + 10, iy, lw - 20, 42, 14, {224, 240, 255, 255}, a);
-                drawRoundedRectBorder(r, lx + 10, iy, lw - 20, 42, 14, 2, th.focusBorder, a);
+                GlassCache::drawGlass(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, {226, 242, 255, 248});
             }
-            drawText(r, fontMd, categories[i].title, lx + 22, iy + 11, th.textPrimary);
+            drawText(r, fontMd, categories[i].title, lx + 22, iy + 11, th.textPrimary, false, false, a);
         }
 
-        // Right pane: Options for selected category
-        int rx = 256, ry = 122 + offsetY, rw = 360, rh = 330;
-        drawSoftShadow(r, rx, ry, rw, rh, 20, th.shadow, a);
-        fillRoundedRect(r, rx, ry, rw, rh, 20, th.cardBg, a);
-        drawRoundedRectBorder(r, rx, ry, rw, rh, 20, 2, inOptionsPane ? th.focusBorder : th.cardBorder, a);
+        int rx = 252, ry = 118 + offsetY, rw = 356, rh = 336;
+        GlassCache::drawGlass(r, rx, ry, rw, rh, 22, inOptionsPane, th, a);
 
         const auto& opts = categories[selectedCat].options;
         for (int i = 0; i < (int)opts.size(); ++i) {
             int oy = ry + 14 + i * 52;
             bool sel = (inOptionsPane && i == selectedOpt);
             if (sel) {
-                fillRoundedRect(r, rx + 12, oy, rw - 24, 44, 14, {224, 240, 255, 255}, a);
-                drawRoundedRectBorder(r, rx + 12, oy, rw - 24, 44, 14, 2, th.focusBorder, a);
+                GlassCache::drawGlass(r, rx + 12, oy, rw - 24, 44, 14, true, th, a, {226, 242, 255, 248});
             }
-            drawText(r, fontSm, opts[i].label, rx + 22, oy + 6, th.textPrimary);
-            drawText(r, fontSm, opts[i].description, rx + 22, oy + 24, th.textMuted);
+            drawText(r, fontSm, opts[i].label, rx + 24, oy + 6, th.textPrimary, false, false, a);
+            drawText(r, fontSm, opts[i].description, rx + 24, oy + 24, th.textMuted, false, false, a);
 
             std::string valStr;
             if (opts[i].type == SettingType::Toggle) valStr = opts[i].boolVal ? "ON" : "OFF";
@@ -280,24 +259,21 @@ public:
             else if (opts[i].type == SettingType::Info) valStr = opts[i].infoText;
             else if (opts[i].type == SettingType::Action) valStr = ">";
 
-            drawText(r, fontSm, valStr, rx + rw - 95, oy + 13, th.textPrimary);
+            drawText(r, fontSm, valStr, rx + rw - 24, oy + 14, th.textPrimary, false, false, a);
         }
 
-        // Wi-Fi list modal popup if active
         if (wifiModalOpen) {
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.75f * a);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);
             int wx = 90, wy = 80, ww = 460, wh = 320;
-            drawSoftShadow(r, wx, wy, ww, wh, 24, th.shadow, a);
-            fillRoundedRect(r, wx, wy, ww, wh, 24, th.cardBg, a);
-            drawRoundedRectBorder(r, wx, wy, ww, wh, 24, 2, th.focusBorder, a);
-            drawText(r, fontMd, "Wi-Fi Networks", wx + 24, wy + 18, th.textPrimary);
+            GlassCache::drawGlass(r, wx, wy, ww, wh, 24, true, th, a);
+            drawText(r, fontMd, "Wi-Fi Networks", wx + 24, wy + 18, th.textPrimary, false, false, a);
             for (int i = 0; i < (int)wifiList.size() && i < 5; ++i) {
                 int ny = wy + 64 + i * 46;
                 bool sel = (i == selectedWifi);
-                if (sel) fillRoundedRect(r, wx + 16, ny, ww - 32, 40, 12, {220, 238, 255, 255}, a);
+                if (sel) GlassCache::drawGlass(r, wx + 16, ny, ww - 32, 40, 12, true, th, a, {226, 242, 255, 248});
                 std::string label = wifiList[i].ssid + (wifiList[i].connected ? " (Connected)" : "");
-                drawText(r, fontSm, label, wx + 28, ny + 10, th.textPrimary);
-                drawText(r, fontSm, std::to_string(wifiList[i].signal) + "%", wx + ww - 64, ny + 10, th.textMuted);
+                drawText(r, fontSm, label, wx + 28, ny + 11, th.textPrimary, false, false, a);
+                drawText(r, fontSm, std::to_string(wifiList[i].signal) + "%", wx + ww - 64, ny + 11, th.textMuted, false, false, a);
             }
         }
     }

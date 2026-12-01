@@ -2,6 +2,7 @@
 #include "DrawUtils.hpp"
 #include "Animations.hpp"
 #include "../core/AudioManager.hpp"
+#include "../core/InputManager.hpp"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <string>
@@ -34,31 +35,29 @@ public:
         anim.open();
     }
 
-    void handleInput(const SDL_Event& e, AudioManager& audio) {
+    void handleAction(NavAction act, AudioManager& audio) {
         if (!anim.active || anim.closing) return;
-        if (e.type != SDL_KEYDOWN) return;
         const auto& rows = layout();
-        switch (e.key.keysym.sym) {
-            case SDLK_UP:
+        switch (act) {
+            case NavAction::Up:
                 cursorRow = (cursorRow - 1 + (int)rows.size()) % (int)rows.size();
                 cursorCol = std::min(cursorCol, (int)rows[cursorRow].size() - 1);
                 audio.play("move");
                 break;
-            case SDLK_DOWN:
+            case NavAction::Down:
                 cursorRow = (cursorRow + 1) % (int)rows.size();
                 cursorCol = std::min(cursorCol, (int)rows[cursorRow].size() - 1);
                 audio.play("move");
                 break;
-            case SDLK_LEFT:
+            case NavAction::Left:
                 cursorCol = (cursorCol - 1 + (int)rows[cursorRow].size()) % (int)rows[cursorRow].size();
                 audio.play("move");
                 break;
-            case SDLK_RIGHT:
+            case NavAction::Right:
                 cursorCol = (cursorCol + 1) % (int)rows[cursorRow].size();
                 audio.play("move");
                 break;
-            case SDLK_RETURN:
-            case SDLK_z: {
+            case NavAction::A: {
                 const std::string& key = rows[cursorRow][cursorCol];
                 if (key == "OK") {
                     audio.play("select");
@@ -76,8 +75,7 @@ public:
                 }
                 break;
             }
-            case SDLK_ESCAPE:
-            case SDLK_x:
+            case NavAction::B:
                 audio.play("back");
                 anim.close();
                 if (onCancel) onCancel();
@@ -91,7 +89,6 @@ public:
         float a = anim.alpha();
         float s = anim.scale();
 
-        // Soft tinted backdrop
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);
 
         int mw = static_cast<int>(540 * s);
@@ -99,20 +96,14 @@ public:
         int mx = (640 - mw) / 2;
         int my = (480 - mh) / 2;
 
-        drawSoftShadow(r, mx, my, mw, mh, 24, th.shadow, a);
-        fillRoundedRect(r, mx, my, mw, mh, 24, th.cardBg, a);
-        drawRoundedRectBorder(r, mx, my, mw, mh, 24, 2, th.cardBorder, a);
+        GlassCache::drawGlass(r, mx, my, mw, mh, 24, false, th, a);
+        drawText(r, fontMd, title, mx + 24, my + 18, th.textPrimary, false, false, a);
 
-        drawText(r, fontMd, title, mx + 24, my + 18, th.textPrimary);
-
-        // Input box
-        fillRoundedRect(r, mx + 24, my + 54, mw - 48, 38, 12, {240, 246, 253, 255}, a);
-        drawRoundedRectBorder(r, mx + 24, my + 54, mw - 48, 38, 12, 2, th.focusBorder, a);
+        GlassCache::drawGlass(r, mx + 24, my + 54, mw - 48, 38, 12, true, th, a, {244, 249, 255, 245});
         std::string shown = maskInput ? std::string(text.size(), '*') : text;
         if (shown.empty()) shown = "_";
-        drawText(r, fontSm, shown, mx + 36, my + 63, th.textPrimary);
+        drawText(r, fontSm, shown, mx + 36, my + 64, th.textPrimary, false, false, a);
 
-        // Keys
         const auto& rows = layout();
         int startY = my + 108;
         int rowH = 42;
@@ -123,11 +114,9 @@ public:
                 int kx = mx + 24 + col * (keyW + 6);
                 int ky = startY + row * (rowH + 6);
                 bool sel = (row == cursorRow && col == cursorCol);
-                fillRoundedRect(r, kx, ky, keyW, rowH, 10,
-                    sel ? SDL_Color{215, 236, 255, 255} : SDL_Color{250, 252, 255, 255}, a);
-                drawRoundedRectBorder(r, kx, ky, keyW, rowH, 10, sel ? 2 : 1,
-                    sel ? th.focusBorder : th.cardBorder, a);
-                drawText(r, fontSm, rows[row][col], kx + keyW / 2, ky + rowH / 2, th.textPrimary, true, true);
+                GlassCache::drawGlass(r, kx, ky, keyW, rowH, 10, sel, th, a,
+                                      sel ? SDL_Color{225, 242, 255, 255} : SDL_Color{252, 254, 255, 235});
+                drawText(r, fontSm, rows[row][col], kx + keyW / 2, ky + rowH / 2, th.textPrimary, true, true, a);
             }
         }
     }

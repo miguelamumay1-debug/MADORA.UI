@@ -1,0 +1,307 @@
+#pragma once
+#include <SDL2/SDL.h>
+#include <vector>
+#include <string>
+#include <cmath>
+
+#ifdef __linux__
+#include <fcntl.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
+#endif
+
+namespace madora {
+
+enum class NavAction {
+    None,
+    Up,
+    Down,
+    Left,
+    Right,
+    A,
+    B,
+    X,
+    Y,
+    L1,
+    R1,
+    Start,
+    Select,
+    SearchCombo // FN+X or Y/F
+};
+
+class InputManager {
+public:
+    bool fnHeld = false;
+    bool swapAB = false;
+
+    void init() {
+#ifdef __linux__
+        openAllEvdev();
+        if (evdevs_.empty()) {
+            for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+                if (SDL_IsGameController(i)) controllers_.push_back(SDL_GameControllerOpen(i));
+                else joysticks_.push_back(SDL_JoystickOpen(i));
+            }
+        }
+#else
+        for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+            if (SDL_IsGameController(i)) controllers_.push_back(SDL_GameControllerOpen(i));
+            else joysticks_.push_back(SDL_JoystickOpen(i));
+        }
+#endif
+    }
+
+    void shutdown() {
+#ifdef __linux__
+        for (auto& d : evdevs_) {
+            if (d.fd >= 0) close(d.fd);
+        }
+        evdevs_.clear();
+#endif
+        for (auto* c : controllers_) if (c) SDL_GameControllerClose(c);
+        for (auto* j : joysticks_) if (j) SDL_JoystickClose(j);
+        controllers_.clear();
+        joysticks_.clear();
+    }
+
+    void poll(float dt, std::vector<NavAction>& outActions, bool& outQuit) {
+        outActions.clear();
+        outQuit = false;
+
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_QUIT) {
+                outQuit = true;
+                return;
+            }
+            if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                NavAction a = mapKeyboard(e.key.keysym.sym);
+                if (a != NavAction::None) outActions.push_back(a);
+            }
+            if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+                if (
+#ifdef __linux__
+                    evdevs_.empty()
+#else
+                    true
+#endif
+                ) {
+                    NavAction a = mapControllerBtn(e.cbutton.button);
+                    if (a != NavAction::None) outActions.push_back(a);
+                }
+            } else if (e.type == SDL_JOYHATMOTION) {
+                if (
+#ifdef __linux__
+                    evdevs_.empty()
+#else
+                    true
+#endif
+                ) {
+                    if (e.jhat.value & SDL_HAT_UP) outActions.push_back(NavAction::Up);
+                    if (e.jhat.value & SDL_HAT_DOWN) outActions.push_back(NavAction::Down);
+                    if (e.jhat.value & SDL_HAT_LEFT) outActions.push_back(NavAction::Left);
+                    if (e.jhat.value & SDL_HAT_RIGHT) outActions.push_back(NavAction::Right);
+                }
+            }
+        }
+
+#ifdef __linux__
+        pollEvdev(outActions);
+#endif
+
+        // Smooth directional hold-to-repeat at 60 FPS
+        for (int i = 0; i < 4; ++i) {
+            if (dirHeld_[i]) {
+                dirTimer_[i] += dt;
+                float threshold = dirFirstRepeat_[i] ? 0.30f : 0.11f;
+                if (dirTimer_[i] >= threshold) {
+                    dirTimer_[i] = 0.0f;
+                    dirFirstRepeat_[i] = false;
+                    outActions.push_back(static_cast<NavAction>(static_cast<int>(NavAction::Up) + i));
+                }
+            }
+        }
+    }
+
+private:
+    bool dirHeld_[4] = {false, false, false, false}; // Up, Down, Left, Right
+    float dirTimer_[4] = {0, 0, 0, 0};
+    bool dirFirstRepeat_[4] = {true, true, true, true};
+
+    void setDirHeld(int dirIdx, bool pressed, std::vector<NavAction>& out) {
+        if (pressed && !dirHeld_[dirIdx]) {
+            dirHeld_[dirIdx] = true;
+            dirTimer_[dirIdx] = 0.0f;
+            dirFirstRepeat_[dirIdx] = true;
+            out.push_back(static_cast<NavAction>(static_cast<int>(NavAction::Up) + dirIdx));
+        } else if (!pressed) {
+            dirHeld_[dirIdx] = false;
+        }
+    }
+
+    NavAction applyAB(NavAction raw) const {
+        if (!swapAB) return raw;
+        if (raw == NavAction::A) return NavAction::B;
+        if (raw == NavAction::B) return NavAction::A;
+        return raw;
+    }
+
+    NavAction mapKeyboard(SDL_Keycode sym) {
+        switch (sym) {
+            case SDLK_UP:     return NavAction::Up;
+            case SDLK_DOWN:   return NavAction::Down;
+            case SDLK_LEFT:   return NavAction::Left;
+            case SDLK_RIGHT:  return NavAction::Right;
+            case SDLK_RETURN:
+            case SDLK_z:      return applyAB(NavAction::A);
+            case SDLK_ESCAPE:
+            case SDLK_x:      return applyAB(NavAction::B);
+            case SDLK_a:      return NavAction::Y;
+            case SDLK_s:      return NavAction::X;
+            case SDLK_q:      return NavAction::L1;
+            case SDLK_TAB:
+            case SDLK_e:      return NavAction::R1;
+            case SDLK_f:      return NavAction::SearchCombo;
+            case SDLK_SPACE:  return NavAction::Start;
+            default:          return NavAction::None;
+        }
+    }
+
+#ifdef __linux__
+    struct EvdevDevice {
+        int fd = -1;
+        int minX = -32768, maxX = 32767;
+        int minY = -32768, maxY = 32767;
+        bool hasAbsX = false;
+        bool hasAbsY = false;
+    };
+    std::vector<EvdevDevice> evdevs_;
+
+    void openAllEvdev() {
+        for (int i = 0; i < 16; ++i) {
+            std::string path = "/dev/input/event" + std::to_string(i);
+            int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
+            if (fd < 0) continue;
+
+            EvdevDevice dev;
+            dev.fd = fd;
+            struct input_absinfo absX{}, absY{};
+            if (ioctl(fd, EVIOCGABS(ABS_X), &absX) == 0 && absX.maximum > absX.minimum) {
+                dev.hasAbsX = true;
+                dev.minX = absX.minimum;
+                dev.maxX = absX.maximum;
+            }
+            if (ioctl(fd, EVIOCGABS(ABS_Y), &absY) == 0 && absY.maximum > absY.minimum) {
+                dev.hasAbsY = true;
+                dev.minY = absY.minimum;
+                dev.maxY = absY.maximum;
+            }
+            evdevs_.push_back(dev);
+        }
+    }
+
+    void pollEvdev(std::vector<NavAction>& out) {
+        struct input_event ev{};
+        for (auto& d : evdevs_) {
+            while (read(d.fd, &ev, sizeof(ev)) == sizeof(ev)) {
+                if (ev.type == EV_KEY) {
+                    bool down = (ev.value == 1);
+                    bool up   = (ev.value == 0);
+                    if (!down && !up) continue;
+
+                    // Exact codes from rk3326-rg351mp-linux.dtb (odroidgo3-joypad / GO-Super Gamepad)
+                    switch (ev.code) {
+                        case 544: // 0x220 HGPIO DPAD-UP
+                        case KEY_UP:
+                            setDirHeld(0, down, out); break;
+                        case 545: // 0x221 HGPIO DPAD-DOWN
+                        case KEY_DOWN:
+                            setDirHeld(1, down, out); break;
+                        case 546: // 0x222 HGPIO DPAD-LEFT
+                        case KEY_LEFT:
+                            setDirHeld(2, down, out); break;
+                        case 547: // 0x223 HGPIO DPAD-RIGHT
+                        case KEY_RIGHT:
+                            setDirHeld(3, down, out); break;
+
+                        case 305: // 0x131 HGPIO BTN-A (BTN_EAST)
+                            if (down) out.push_back(applyAB(NavAction::A));
+                            break;
+                        case 304: // 0x130 HGPIO BTN-B (BTN_SOUTH)
+                            if (down) out.push_back(applyAB(NavAction::B));
+                            break;
+                        case 307: // 0x133 HGPIO BTN-X (BTN_NORTH)
+                            if (down) out.push_back(fnHeld ? NavAction::SearchCombo : NavAction::X);
+                            break;
+                        case 308: // 0x134 HGPIO BTN-Y (BTN_WEST)
+                            if (down) out.push_back(NavAction::Y);
+                            break;
+
+                        case 310: // 0x136 HGPIO BTN_TL (L1)
+                            if (down) out.push_back(NavAction::L1);
+                            break;
+                        case 311: // 0x137 HGPIO BTN_TR (R1)
+                            if (down) out.push_back(NavAction::R1);
+                            break;
+
+                        case 704: // 0x2C0 HBTN_SELECT
+                        case 314: // BTN_SELECT
+                            if (down) out.push_back(NavAction::Select);
+                            break;
+                        case 705: // 0x2C1 HBTN_START
+                        case 315: // BTN_START
+                            if (down) out.push_back(NavAction::Start);
+                            break;
+                        case 708: // 0x2C4 HGPIO BTN_F (FN)
+                            fnHeld = down;
+                            break;
+                        default: break;
+                    }
+                } else if (ev.type == EV_ABS) {
+                    if (ev.code == ABS_HAT0X) {
+                        setDirHeld(2, ev.value < 0, out);
+                        setDirHeld(3, ev.value > 0, out);
+                    } else if (ev.code == ABS_HAT0Y) {
+                        setDirHeld(0, ev.value < 0, out);
+                        setDirHeld(1, ev.value > 0, out);
+                    } else if (ev.code == ABS_X && d.hasAbsX) {
+                        int center = (d.minX + d.maxX) / 2;
+                        int dead   = (d.maxX - d.minX) / 4;
+                        setDirHeld(2, ev.value < center - dead, out);
+                        setDirHeld(3, ev.value > center + dead, out);
+                    } else if (ev.code == ABS_Y && d.hasAbsY) {
+                        int center = (d.minY + d.maxY) / 2;
+                        int dead   = (d.maxY - d.minY) / 4;
+                        setDirHeld(0, ev.value < center - dead, out);
+                        setDirHeld(1, ev.value > center + dead, out);
+                    }
+                }
+            }
+        }
+    }
+#endif
+    std::vector<SDL_GameController*> controllers_;
+    std::vector<SDL_Joystick*> joysticks_;
+
+    NavAction mapControllerBtn(Uint8 btn) {
+        switch (btn) {
+            case SDL_CONTROLLER_BUTTON_DPAD_UP:    return NavAction::Up;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  return NavAction::Down;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  return NavAction::Left;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return NavAction::Right;
+            case SDL_CONTROLLER_BUTTON_A:          return applyAB(NavAction::A);
+            case SDL_CONTROLLER_BUTTON_B:          return applyAB(NavAction::B);
+            case SDL_CONTROLLER_BUTTON_X:          return NavAction::X;
+            case SDL_CONTROLLER_BUTTON_Y:          return NavAction::Y;
+            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  return NavAction::L1;
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return NavAction::R1;
+            case SDL_CONTROLLER_BUTTON_START:      return NavAction::Start;
+            case SDL_CONTROLLER_BUTTON_BACK:       return NavAction::Select;
+            default: return NavAction::None;
+        }
+    }
+};
+
+} // namespace madora

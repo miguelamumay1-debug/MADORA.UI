@@ -4,20 +4,22 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <unordered_map>
+#include <cstdint>
 
 namespace madora {
 
 struct ThemeColors {
-    SDL_Color bgTop       {250, 252, 255, 255};
-    SDL_Color bgBottom    {242, 247, 253, 255};
-    SDL_Color cardBg      {255, 255, 255, 242};
-    SDL_Color cardBorder  {202, 226, 247, 255};
-    SDL_Color focusBorder {110, 185, 248, 255};
-    SDL_Color focusGlow   {160, 215, 255, 90};
-    SDL_Color shadow      {130, 165, 205, 32};
-    SDL_Color textPrimary {24, 30, 38, 255};
-    SDL_Color textMuted   {105, 118, 134, 255};
-    SDL_Color tintOverlay {225, 240, 255, 255};
+    SDL_Color bgTop       {244, 248, 254, 255};
+    SDL_Color bgBottom    {232, 241, 252, 255};
+    SDL_Color cardBg      {255, 255, 255, 232};
+    SDL_Color cardBorder  {198, 222, 246, 220};
+    SDL_Color focusBorder {88, 174, 248, 255};
+    SDL_Color focusGlow   {120, 198, 255, 110};
+    SDL_Color shadow      {115, 148, 188, 42};
+    SDL_Color textPrimary {24, 30, 40, 255};
+    SDL_Color textMuted   {102, 116, 134, 255};
+    SDL_Color tintOverlay {234, 244, 255, 255};
 };
 
 inline void setColor(SDL_Renderer* r, SDL_Color c, float alphaMul = 1.0f) {
@@ -27,61 +29,195 @@ inline void setColor(SDL_Renderer* r, SDL_Color c, float alphaMul = 1.0f) {
 
 inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad, SDL_Color c, float alphaMul = 1.0f) {
     if (w <= 0 || h <= 0) return;
+    if (rad <= 0) {
+        setColor(r, c, alphaMul);
+        SDL_Rect rect{x, y, w, h};
+        SDL_RenderFillRect(r, &rect);
+        return;
+    }
     rad = std::min(rad, std::min(w, h) / 2);
     setColor(r, c, alphaMul);
-
     SDL_Rect mid{x + rad, y, w - 2 * rad, h};
     SDL_RenderFillRect(r, &mid);
     SDL_Rect left{x, y + rad, rad, h - 2 * rad};
     SDL_RenderFillRect(r, &left);
     SDL_Rect right{x + w - rad, y + rad, rad, h - 2 * rad};
     SDL_RenderFillRect(r, &right);
-
-    // Rounded corners via scanlines
     for (int dy = 0; dy < rad; ++dy) {
         int dx = static_cast<int>(std::floor(std::sqrt(static_cast<double>(rad * rad - (rad - dy) * (rad - dy)))));
-        int lx = x + rad - dx;
-        int rx = x + w - rad + dx - 1;
-        SDL_RenderDrawLine(r, lx, y + dy, rx, y + dy);
-        SDL_RenderDrawLine(r, lx, y + h - 1 - dy, rx, y + h - 1 - dy);
+        SDL_RenderDrawLine(r, x + rad - dx, y + dy, x + w - rad + dx - 1, y + dy);
+        SDL_RenderDrawLine(r, x + rad - dx, y + h - 1 - dy, x + w - rad + dx - 1, y + h - 1 - dy);
     }
 }
 
-inline void drawRoundedRectBorder(SDL_Renderer* r, int x, int y, int w, int h, int rad, int thickness, SDL_Color c, float alphaMul = 1.0f) {
-    for (int t = 0; t < thickness; ++t) {
-        int tx = x + t, ty = y + t, tw = w - 2 * t, th = h - 2 * t;
-        int trad = std::max(1, rad - t);
-        if (tw <= 0 || th <= 0) break;
-        setColor(r, c, alphaMul);
-        SDL_RenderDrawLine(r, tx + trad, ty, tx + tw - trad, ty);
-        SDL_RenderDrawLine(r, tx + trad, ty + th - 1, tx + tw - trad, ty + th - 1);
-        SDL_RenderDrawLine(r, tx, ty + trad, tx, ty + th - trad);
-        SDL_RenderDrawLine(r, tx + tw - 1, ty + trad, tx + tw - 1, ty + th - trad);
+class GlassCache {
+public:
+    static inline float sdRoundedBox(float px, float py, float bx, float by, float r) {
+        float qx = std::fabs(px) - bx + r;
+        float qy = std::fabs(py) - by + r;
+        float outDist = std::sqrt(std::max(qx, 0.0f) * std::max(qx, 0.0f) +
+                                  std::max(qy, 0.0f) * std::max(qy, 0.0f));
+        float inDist = std::min(std::max(qx, qy), 0.0f);
+        return outDist + inDist - r;
+    }
 
-        for (int dy = 0; dy <= trad; ++dy) {
-            int dx = static_cast<int>(std::round(std::sqrt(static_cast<double>(trad * trad - (trad - dy) * (trad - dy)))));
-            SDL_RenderDrawPoint(r, tx + trad - dx, ty + dy);
-            SDL_RenderDrawPoint(r, tx + tw - 1 - trad + dx, ty + dy);
-            SDL_RenderDrawPoint(r, tx + trad - dx, ty + th - 1 - dy);
-            SDL_RenderDrawPoint(r, tx + tw - 1 - trad + dx, ty + th - 1 - dy);
+    static void drawGlass(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
+                          const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {255, 255, 255, 236}) {
+        if (w <= 0 || h <= 0) return;
+        const int pad = 10;
+        std::string key = std::to_string(w) + "x" + std::to_string(h) + "_r" + std::to_string(rad) +
+                          "_f" + (focused ? "1" : "0") + "_" +
+                          std::to_string(tintFill.r) + "_" + std::to_string(tintFill.g) + "_" + std::to_string(tintFill.b);
+
+        SDL_Texture* tex = nullptr;
+        auto it = cache_.find(key);
+        if (it != cache_.end()) {
+            tex = it->second;
+        } else {
+            int tw = w + pad * 2;
+            int thH = h + pad * 2;
+            SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, tw, thH, 32, SDL_PIXELFORMAT_RGBA32);
+            if (surf) {
+                Uint32* pixels = static_cast<Uint32*>(surf->pixels);
+                float bx = w * 0.5f;
+                float by = h * 0.5f;
+                float rClamped = static_cast<float>(std::min(rad, std::min(w, h) / 2));
+                SDL_Color borderCol = focused ? th.focusBorder : th.cardBorder;
+                float borderW = focused ? 2.0f : 1.35f;
+
+                for (int py = 0; py < thH; ++py) {
+                    float fy = (py + 0.5f) - (pad + by);
+                    float gradT = std::max(0.0f, std::min(1.0f, static_cast<float>(py - pad) / std::max(1, h)));
+                    for (int px = 0; px < tw; ++px) {
+                        float fx = (px + 0.5f) - (pad + bx);
+                        float d = sdRoundedBox(fx, fy, bx, by, rClamped);
+
+                        // Outer soft shadow (slightly shifted down by 2px)
+                        float dShadow = sdRoundedBox(fx, fy - 2.2f, bx, by, rClamped);
+                        float outR = 0, outG = 0, outB = 0, outA = 0;
+
+                        if (dShadow > -1.0f && dShadow < 9.0f) {
+                            float sFall = std::max(0.0f, 1.0f - dShadow / 9.0f);
+                            sFall = sFall * sFall;
+                            if (focused) {
+                                outR = th.focusGlow.r; outG = th.focusGlow.g; outB = th.focusGlow.b;
+                                outA = sFall * 0.42f;
+                            } else {
+                                outR = th.shadow.r; outG = th.shadow.g; outB = th.shadow.b;
+                                outA = sFall * 0.18f;
+                            }
+                        }
+
+                        // Glass body inside SDF <= 0.5
+                        float bodyCov = std::max(0.0f, std::min(1.0f, 0.5f - d));
+                        if (bodyCov > 0.0f) {
+                            float topShine = std::max(0.0f, 1.0f - gradT * 1.4f);
+                            float bodyR = tintFill.r * (1.0f - 0.03f * gradT);
+                            float bodyG = tintFill.g * (1.0f - 0.02f * gradT);
+                            float bodyB = tintFill.b;
+                            float bodyA = (tintFill.a / 255.0f) * (0.94f - 0.06f * gradT);
+
+                            // Top inner highlight rim
+                            if (d > -2.5f && fy < 0.0f) {
+                                float hi = (1.0f - std::fabs(d + 1.0f) / 1.5f) * topShine * 0.45f;
+                                bodyR = std::min(255.0f, bodyR + 255.0f * hi);
+                                bodyG = std::min(255.0f, bodyG + 255.0f * hi);
+                                bodyB = std::min(255.0f, bodyB + 255.0f * hi);
+                            }
+
+                            // Crisp AA border
+                            float bDist = std::fabs(d + borderW * 0.5f) - borderW * 0.5f;
+                            float bCov = std::max(0.0f, std::min(1.0f, 0.5f - bDist));
+                            if (bCov > 0.0f) {
+                                float ba = bCov * (borderCol.a / 255.0f);
+                                bodyR = bodyR * (1.0f - ba) + borderCol.r * ba;
+                                bodyG = bodyG * (1.0f - ba) + borderCol.g * ba;
+                                bodyB = bodyB * (1.0f - ba) + borderCol.b * ba;
+                                bodyA = std::max(bodyA, ba);
+                            }
+
+                            // Composite over shadow
+                            outR = bodyR * bodyCov + outR * (1.0f - bodyCov);
+                            outG = bodyG * bodyCov + outG * (1.0f - bodyCov);
+                            outB = bodyB * bodyCov + outB * (1.0f - bodyCov);
+                            outA = bodyA * bodyCov + outA * (1.0f - bodyCov);
+                        }
+
+                        Uint8 ur = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outR)));
+                        Uint8 ug = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outG)));
+                        Uint8 ub = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outB)));
+                        Uint8 ua = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outA * 255.0f)));
+                        pixels[py * (surf->pitch / 4) + px] = SDL_MapRGBA(surf->format, ur, ug, ub, ua);
+                    }
+                }
+                tex = SDL_CreateTextureFromSurface(r, surf);
+                if (tex) {
+                    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+                    cache_[key] = tex;
+                }
+                SDL_FreeSurface(surf);
+            }
+        }
+
+        if (tex) {
+            SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
+            SDL_Rect dst{x - pad, y - pad, w + pad * 2, h + pad * 2};
+            SDL_RenderCopy(r, tex, nullptr, &dst);
         }
     }
-}
 
-inline void drawSoftShadow(SDL_Renderer* r, int x, int y, int w, int h, int rad, SDL_Color shadowCol, float alphaMul = 1.0f) {
-    for (int i = 3; i >= 1; --i) {
-        SDL_Color c = shadowCol;
-        c.a = static_cast<Uint8>(shadowCol.a / (i + 1));
-        fillRoundedRect(r, x - i, y + i * 2, w + i * 2, h + i * 2, rad + i, c, alphaMul);
+    static void drawBackdrop(SDL_Renderer* r, const ThemeColors& th) {
+        if (!bgTex_) {
+            SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, 640, 480, 32, SDL_PIXELFORMAT_RGBA32);
+            if (surf) {
+                Uint32* px = static_cast<Uint32*>(surf->pixels);
+                for (int y = 0; y < 480; ++y) {
+                    float t = static_cast<float>(y) / 479.0f;
+                    for (int x = 0; x < 640; ++x) {
+                        float rCol = th.bgTop.r * (1.0f - t) + th.bgBottom.r * t;
+                        float gCol = th.bgTop.g * (1.0f - t) + th.bgBottom.g * t;
+                        float bCol = th.bgTop.b * (1.0f - t) + th.bgBottom.b * t;
+
+                        // Subtle ambient pastel orbs behind frosted glass
+                        float dx1 = (x - 130.0f) / 220.0f, dy1 = (y - 120.0f) / 220.0f;
+                        float orb1 = std::max(0.0f, 1.0f - (dx1 * dx1 + dy1 * dy1));
+                        float dx2 = (x - 520.0f) / 240.0f, dy2 = (y - 360.0f) / 240.0f;
+                        float orb2 = std::max(0.0f, 1.0f - (dx2 * dx2 + dy2 * dy2));
+
+                        rCol = std::min(255.0f, rCol - orb1 * 10.0f + orb2 * 6.0f);
+                        gCol = std::min(255.0f, gCol + orb1 * 4.0f - orb2 * 6.0f);
+                        bCol = std::min(255.0f, bCol + orb1 * 8.0f + orb2 * 4.0f);
+                        px[y * (surf->pitch / 4) + x] = SDL_MapRGBA(surf->format,
+                            static_cast<Uint8>(rCol), static_cast<Uint8>(gCol), static_cast<Uint8>(bCol), 255);
+                    }
+                }
+                bgTex_ = SDL_CreateTextureFromSurface(r, surf);
+                SDL_FreeSurface(surf);
+            }
+        }
+        if (bgTex_) SDL_RenderCopy(r, bgTex_, nullptr, nullptr);
     }
-}
 
-inline void drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, int x, int y, SDL_Color col, bool centerX = false, bool centerY = false) {
+    static void clear() {
+        for (auto& kv : cache_) if (kv.second) SDL_DestroyTexture(kv.second);
+        cache_.clear();
+        if (bgTex_) { SDL_DestroyTexture(bgTex_); bgTex_ = nullptr; }
+    }
+
+private:
+    static inline std::unordered_map<std::string, SDL_Texture*> cache_;
+    static inline SDL_Texture* bgTex_ = nullptr;
+};
+
+inline void drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, int x, int y,
+                     SDL_Color col, bool centerX = false, bool centerY = false, float alphaMul = 1.0f) {
     if (!font || text.empty()) return;
     SDL_Surface* surf = TTF_RenderUTF8_Blended(font, text.c_str(), col);
     if (!surf) return;
     SDL_Texture* tex = SDL_CreateTextureFromSurface(r, surf);
     if (tex) {
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
         SDL_Rect dst{
             centerX ? x - surf->w / 2 : x,
             centerY ? y - surf->h / 2 : y,

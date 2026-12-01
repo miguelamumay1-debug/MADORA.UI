@@ -11,6 +11,7 @@
 #include "core/SystemBackend.hpp"
 #include "core/PortManager.hpp"
 #include "core/EmulatorManager.hpp"
+#include "core/InputManager.hpp"
 #include "ui/Animations.hpp"
 #include "ui/DrawUtils.hpp"
 #include "ui/TextureCache.hpp"
@@ -65,14 +66,17 @@ int main(int argc, char* argv[]) {
 
     std::string assetsRoot = findAssetsRoot();
     std::string fontPath = findFontPath(assetsRoot);
-    TTF_Font* fontLg = TTF_OpenFont(fontPath.c_str(), 28);
-    TTF_Font* fontMd = TTF_OpenFont(fontPath.c_str(), 18);
-    TTF_Font* fontSm = TTF_OpenFont(fontPath.c_str(), 14);
+    TTF_Font* fontLg = TTF_OpenFont(fontPath.c_str(), 26);
+    TTF_Font* fontMd = TTF_OpenFont(fontPath.c_str(), 17);
+    TTF_Font* fontSm = TTF_OpenFont(fontPath.c_str(), 13);
 
     AudioManager audio;
     audio.init(assetsRoot);
     audio.setMasterVolume(80);
-    audio.play("startup");
+    audio.play("startup"); // Plays uploaded Madora voice/chime
+
+    InputManager input;
+    input.init();
 
     MadoraConfig cfg;
     if (fs::exists("/roms2") && !fs::exists("/roms/ports")) {
@@ -99,10 +103,10 @@ int main(int argc, char* argv[]) {
 
     auto rebuildItems = [&]() {
         allItems.clear();
-        allItems.push_back({"store", "Madora Store", "Download Ports & Apps", assetsRoot + "/icons/icon_store.png", "", "", "", ItemKind::StoreApp, 1, 1, true});
-        allItems.push_back({"ports_hub", "PortMaster", "All Installed Ports", assetsRoot + "/icons/icon_ports.png", "", "", "", ItemKind::PortsHub, 1, 1, true});
-        allItems.push_back({"music_player", "Music", "Ambient Audio", assetsRoot + "/icons/icon_music.png", "", "", "", ItemKind::SystemApp, 1, 1, true});
-        allItems.push_back({"apps_hub", "Apps", "Utilities & Media", assetsRoot + "/icons/icon_apps.png", "", "", "", ItemKind::SystemApp, 1, 1, true});
+        allItems.push_back({"store", "Madora Store", "Download Ports & Apps", assetsRoot + "/icons/glyph_store.png", "", "", "", ItemKind::StoreApp, 1, 1, true});
+        allItems.push_back({"ports_hub", "PortMaster", "All Installed Ports", assetsRoot + "/icons/glyph_ports.png", "", "", "", ItemKind::PortsHub, 1, 1, true});
+        allItems.push_back({"music_player", "Music", "Ambient Audio", assetsRoot + "/icons/glyph_music.png", "", "", "", ItemKind::SystemApp, 1, 1, true});
+        allItems.push_back({"apps_hub", "Apps", "Utilities & Media", assetsRoot + "/icons/glyph_apps.png", "", "", "", ItemKind::SystemApp, 1, 1, true});
 
         for (auto& p : PortManager::scanPorts(cfg.portsDirectory, assetsRoot)) {
             allItems.push_back(p);
@@ -141,6 +145,7 @@ int main(int argc, char* argv[]) {
         state = ScreenState::Home;
         home.editMode = true;
     };
+    settings.onSwapABChanged = [&](bool swapped) { input.swapAB = swapped; };
     settings.onRefreshPorts = rebuildItems;
     settings.onQuitApp = [&]() { running = false; };
     store.onPortInstalled = rebuildItems;
@@ -152,6 +157,7 @@ int main(int argc, char* argv[]) {
     bool wifiConnected = SystemBackend::isWifiConnected(wifiSsid);
     int batteryPct = SystemBackend::getBatteryPercent();
     float statusPollTimer = 0.0f;
+    std::vector<NavAction> actions;
 
     while (running) {
         Uint64 now = SDL_GetPerformanceCounter();
@@ -166,58 +172,62 @@ int main(int argc, char* argv[]) {
             batteryPct = SystemBackend::getBatteryPercent();
         }
 
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) {
-                running = false;
-                break;
+        bool quitEv = false;
+        input.poll(dt, actions, quitEv);
+        if (quitEv) running = false;
+
+        for (NavAction act : actions) {
+            if (state == ScreenState::BootIntro) {
+                // Allow skipping intro after 0.5s with A/Start
+                if ((act == NavAction::A || act == NavAction::Start) && bootTimer > 0.5f) {
+                    bootTimer = 2.6f;
+                }
+                continue;
             }
             if (keyboard.anim.active) {
-                keyboard.handleInput(e, audio);
+                keyboard.handleAction(act, audio);
                 continue;
             }
             if (state == ScreenState::Settings && settings.anim.active) {
-                if (!settings.handleInput(e, audio)) {
+                if (!settings.handleAction(act, audio)) {
                     state = ScreenState::Home;
                 }
                 continue;
             }
             if (state == ScreenState::Store && store.anim.active) {
-                if (!store.handleInput(e, audio, cfg.portsDirectory)) {
+                if (!store.handleAction(act, audio, cfg.portsDirectory)) {
                     state = ScreenState::Home;
                 }
                 continue;
             }
-
-            if (state == ScreenState::EmulatorGames && e.type == SDL_KEYDOWN) {
+            if (state == ScreenState::EmulatorGames) {
                 int count = static_cast<int>(currentRoms.size());
-                switch (e.key.keysym.sym) {
-                    case SDLK_LEFT:
+                switch (act) {
+                    case NavAction::Left:
                         if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
                         home.ensureVisible(home.selectedIdx);
                         audio.play("move");
                         break;
-                    case SDLK_RIGHT:
+                    case NavAction::Right:
                         if (count > 0) home.selectedIdx = (home.selectedIdx + 1) % count;
                         home.ensureVisible(home.selectedIdx);
                         audio.play("move");
                         break;
-                    case SDLK_DOWN:
+                    case NavAction::Down:
                         if (home.selectedIdx + 4 < count) {
                             home.selectedIdx += 4;
                             home.ensureVisible(home.selectedIdx);
                             audio.play("move");
                         }
                         break;
-                    case SDLK_UP:
+                    case NavAction::Up:
                         if (home.selectedIdx - 4 >= 0) {
                             home.selectedIdx -= 4;
                             home.ensureVisible(home.selectedIdx);
                             audio.play("move");
                         }
                         break;
-                    case SDLK_RETURN:
-                    case SDLK_z:
+                    case NavAction::A:
                         if (count > 0 && home.selectedIdx < count) {
                             audio.play("open");
                             audio.pauseBgm();
@@ -227,8 +237,7 @@ int main(int argc, char* argv[]) {
                             state = ScreenState::LaunchingFadeOut;
                         }
                         break;
-                    case SDLK_ESCAPE:
-                    case SDLK_x:
+                    case NavAction::B:
                         audio.play("back");
                         emuPopup.close();
                         home.selectedIdx = 0;
@@ -240,11 +249,11 @@ int main(int argc, char* argv[]) {
                 continue;
             }
 
-            if (state == ScreenState::Home && e.type == SDL_KEYDOWN) {
+            if (state == ScreenState::Home) {
                 auto visible = home.filteredItems(allItems);
                 int count = static_cast<int>(visible.size());
-                switch (e.key.keysym.sym) {
-                    case SDLK_LEFT:
+                switch (act) {
+                    case NavAction::Left:
                         if (home.dockIdx == -1) {
                             if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
                             home.ensureVisible(home.selectedIdx);
@@ -253,7 +262,7 @@ int main(int argc, char* argv[]) {
                         }
                         audio.play("move");
                         break;
-                    case SDLK_RIGHT:
+                    case NavAction::Right:
                         if (home.dockIdx == -1) {
                             if (count > 0) home.selectedIdx = (home.selectedIdx + 1) % count;
                             home.ensureVisible(home.selectedIdx);
@@ -262,7 +271,7 @@ int main(int argc, char* argv[]) {
                         }
                         audio.play("move");
                         break;
-                    case SDLK_DOWN:
+                    case NavAction::Down:
                         if (home.dockIdx == -1) {
                             if (home.selectedIdx + 4 < count) {
                                 home.selectedIdx += 4;
@@ -273,7 +282,7 @@ int main(int argc, char* argv[]) {
                         }
                         audio.play("move");
                         break;
-                    case SDLK_UP:
+                    case NavAction::Up:
                         if (home.dockIdx != -1) {
                             home.dockIdx = -1;
                         } else if (home.selectedIdx - 4 >= 0) {
@@ -282,14 +291,26 @@ int main(int argc, char* argv[]) {
                         }
                         audio.play("move");
                         break;
-                    case SDLK_TAB: // Switch filter All / Games / Emulators / Apps
+                    case NavAction::L1:
+                        home.filter = static_cast<HomeFilter>((static_cast<int>(home.filter) + 3) % 4);
+                        home.selectedIdx = 0;
+                        home.scrollY.snap(0.0f);
+                        audio.play("move");
+                        break;
+                    case NavAction::R1:
                         home.filter = static_cast<HomeFilter>((static_cast<int>(home.filter) + 1) % 4);
                         home.selectedIdx = 0;
                         home.scrollY.snap(0.0f);
                         audio.play("move");
                         break;
-                    case SDLK_RETURN:
-                    case SDLK_z: // A button
+                    case NavAction::Start:
+                    case NavAction::SearchCombo:
+                        audio.play("select");
+                        settings.buildCategories(cfg, audio);
+                        settings.anim.open();
+                        state = ScreenState::Settings;
+                        break;
+                    case NavAction::A:
                         if (home.dockIdx == 4) {
                             audio.play("select");
                             settings.buildCategories(cfg, audio);
@@ -345,16 +366,13 @@ int main(int argc, char* argv[]) {
                             }
                         }
                         break;
-                    case SDLK_ESCAPE:
-                    case SDLK_x: // B button
+                    case NavAction::B:
                         if (home.editMode) {
                             home.editMode = false;
                             audio.play("back");
-                        } else {
-                            audio.play("select");
-                            settings.buildCategories(cfg, audio);
-                            settings.anim.open();
-                            state = ScreenState::Settings;
+                        } else if (home.dockIdx != -1) {
+                            home.dockIdx = -1;
+                            audio.play("back");
                         }
                         break;
                     default: break;
@@ -365,7 +383,7 @@ int main(int argc, char* argv[]) {
         // Update animations
         if (state == ScreenState::BootIntro) {
             bootTimer += dt;
-            if (bootTimer >= 1.6f) {
+            if (bootTimer >= 2.6f) {
                 state = ScreenState::Home;
                 audio.startBgm();
             }
@@ -395,42 +413,53 @@ int main(int argc, char* argv[]) {
         keyboard.anim.update(dt);
 
         // Render
-        setColor(renderer, theme.bgTop);
-        SDL_RenderClear(renderer);
-
         if (state == ScreenState::BootIntro) {
-            float p = easeOutBack(std::min(1.0f, bootTimer / 0.85f));
-            float fadeOut = (bootTimer > 1.25f) ? clamp01(1.0f - (bootTimer - 1.25f) / 0.35f) : 1.0f;
-            int bw = static_cast<int>(240 * p);
-            int bh = static_cast<int>(84 * p);
-            int bx = (640 - bw) / 2;
-            int by = (480 - bh) / 2;
-            drawSoftShadow(renderer, bx, by, bw, bh, 42, theme.shadow, fadeOut);
-            fillRoundedRect(renderer, bx, by, bw, bh, 42, theme.cardBg, fadeOut);
-            drawRoundedRectBorder(renderer, bx, by, bw, bh, 42, 2, theme.focusBorder, fadeOut);
-            drawText(renderer, fontLg, "Madora", 320, 240, theme.textPrimary, true, true);
+            // Clean white intro matching xifan/madora boot logo + EILYN_(MV).mp4 style
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderClear(renderer);
+
+            float fadeIn  = clamp01(bootTimer / 0.55f);
+            float scale   = 0.88f + 0.12f * easeOutBack(std::min(1.0f, bootTimer / 0.85f));
+            float fadeOut = (bootTimer > 2.0f) ? clamp01((bootTimer - 2.0f) / 0.6f) : 0.0f;
+
+            SDL_Texture* wm = texCache.get(renderer, assetsRoot + "/icons/madora_wordmark.png");
+            if (wm) {
+                int w = static_cast<int>(250 * scale);
+                int h = static_cast<int>(38 * scale);
+                SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * easeOutCubic(fadeIn)));
+                SDL_Rect dst{320 - w / 2, 240 - h / 2, w, h};
+                SDL_RenderCopy(renderer, wm, nullptr, &dst);
+            } else {
+                drawText(renderer, fontLg, "madora", 320, 240, theme.textPrimary, true, true, fadeIn);
+            }
+
+            if (fadeOut > 0.0f) {
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, fadeOut);
+            }
         } else {
+            GlassCache::drawBackdrop(renderer, theme);
             home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot);
 
             if (state == ScreenState::EmulatorGames || emuPopup.active) {
                 float a = emuPopup.active ? emuPopup.alpha() : 1.0f;
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, a);
-                drawText(renderer, fontLg, currentEmuTitle, 24, 58, theme.textPrimary);
-                drawText(renderer, fontSm, "Press B to go back", 486, 66, theme.textMuted);
+                GlassCache::drawBackdrop(renderer, theme);
+                drawText(renderer, fontLg, currentEmuTitle, 32, 58, theme.textPrimary, false, false, a);
+                drawText(renderer, fontSm, "Press B to go back", 480, 66, theme.textMuted, false, false, a);
                 home.renderAndroidGrid(renderer, texCache, fontMd, fontSm, theme, currentRoms, 102, 356);
             }
 
-            home.renderTopBar(renderer, fontLg, fontSm, theme,
+            home.renderTopBar(renderer, texCache, fontLg, fontSm, theme, assetsRoot,
                               SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected);
 
             if (settings.anim.active) {
                 settings.render(renderer, fontLg, fontMd, fontSm, theme);
-                home.renderTopBar(renderer, fontLg, fontSm, theme,
+                home.renderTopBar(renderer, texCache, fontLg, fontSm, theme, assetsRoot,
                                   SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, settings.anim.alpha());
             }
             if (store.anim.active) {
                 store.render(renderer, texCache, fontLg, fontMd, fontSm, theme);
-                home.renderTopBar(renderer, fontLg, fontSm, theme,
+                home.renderTopBar(renderer, texCache, fontLg, fontSm, theme, assetsRoot,
                                   SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, store.anim.alpha());
             }
             if (keyboard.anim.active) {
@@ -439,7 +468,7 @@ int main(int argc, char* argv[]) {
 
             if (cfg.showFps && dt > 0.0f) {
                 int fps = static_cast<int>(1.0f / dt);
-                drawText(renderer, fontSm, std::to_string(fps) + " FPS", 580, 456, theme.textMuted);
+                drawText(renderer, fontSm, std::to_string(fps) + " FPS", 564, 458, theme.textMuted);
             }
 
             if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
@@ -450,6 +479,8 @@ int main(int argc, char* argv[]) {
         SDL_RenderPresent(renderer);
     }
 
+    input.shutdown();
+    GlassCache::clear();
     texCache.clear();
     audio.shutdown();
     if (fontLg) TTF_CloseFont(fontLg);

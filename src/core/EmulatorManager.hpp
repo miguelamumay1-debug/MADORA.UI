@@ -3,7 +3,6 @@
 #include <filesystem>
 #include <vector>
 #include <algorithm>
-#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -20,22 +19,22 @@ class EmulatorManager {
 public:
     static const std::vector<EmulatorDef>& knownSystems() {
         static const std::vector<EmulatorDef> defs = {
-            {"gba",       "Game Boy Advance", "mgba_libretro.so",       {".gba", ".zip", ".7z"}},
-            {"gbc",       "Game Boy Color",   "gambatte_libretro.so",   {".gbc", ".zip"}},
-            {"gb",        "Game Boy",         "gambatte_libretro.so",   {".gb", ".zip"}},
-            {"snes",      "Super Nintendo",   "snes9x_libretro.so",     {".sfc", ".smc", ".zip"}},
-            {"nes",       "NES",              "fceumm_libretro.so",     {".nes", ".zip"}},
+            {"gba",       "Game Boy Advance", "mgba_libretro.so",             {".gba", ".zip", ".7z"}},
+            {"gbc",       "Game Boy Color",   "gambatte_libretro.so",         {".gbc", ".zip"}},
+            {"gb",        "Game Boy",         "gambatte_libretro.so",         {".gb", ".zip"}},
+            {"snes",      "Super Nintendo",   "snes9x_libretro.so",           {".sfc", ".smc", ".zip"}},
+            {"nes",       "NES",              "fceumm_libretro.so",           {".nes", ".zip"}},
             {"n64",       "Nintendo 64",      "mupen64plus_next_libretro.so", {".n64", ".z64", ".v64", ".zip"}},
-            {"nds",       "Nintendo DS",      "melonds_libretro.so",    {".nds", ".zip"}},
-            {"psx",       "PlayStation",      "pcsx_rearmed_libretro.so", {".chd", ".pbp", ".cue", ".bin", ".iso"}},
-            {"psp",       "PSP",              "ppsspp_libretro.so",     {".iso", ".cso", ".pbp"}},
-            {"megadrive", "Mega Drive",       "genesis_plus_gx_libretro.so", {".md", ".bin", ".gen", ".zip"}},
-            {"genesis",   "Genesis",          "genesis_plus_gx_libretro.so", {".md", ".bin", ".gen", ".zip"}},
-            {"arcade",    "Arcade",           "fbneo_libretro.so",      {".zip", ".7z"}},
-            {"fbneo",     "FBNeo",            "fbneo_libretro.so",      {".zip", ".7z"}},
-            {"mame",      "MAME",             "mame2003_plus_libretro.so", {".zip", ".7z"}},
-            {"neogeo",    "Neo Geo",          "fbneo_libretro.so",      {".zip", ".7z"}},
-            {"dreamcast", "Dreamcast",        "flycast_libretro.so",    {".chd", ".cdi", ".gdi"}}
+            {"nds",       "Nintendo DS",      "melonds_libretro.so",          {".nds", ".zip"}},
+            {"psx",       "PlayStation",      "pcsx_rearmed_libretro.so",     {".chd", ".pbp", ".cue", ".bin", ".iso"}},
+            {"psp",       "PSP",              "ppsspp_libretro.so",           {".iso", ".cso", ".pbp"}},
+            {"megadrive", "Mega Drive",       "genesis_plus_gx_libretro.so",  {".md", ".bin", ".gen", ".zip"}},
+            {"genesis",   "Genesis",          "genesis_plus_gx_libretro.so",  {".md", ".bin", ".gen", ".zip"}},
+            {"arcade",    "Arcade",           "fbneo_libretro.so",            {".zip", ".7z"}},
+            {"fbneo",     "FBNeo",            "fbneo_libretro.so",            {".zip", ".7z"}},
+            {"mame",      "MAME",             "mame2003_plus_libretro.so",    {".zip", ".7z"}},
+            {"neogeo",    "Neo Geo",          "fbneo_libretro.so",            {".zip", ".7z"}},
+            {"dreamcast", "Dreamcast",        "flycast_libretro.so",          {".chd", ".cdi", ".gdi"}}
         };
         return defs;
     }
@@ -50,7 +49,6 @@ public:
             std::string sysDir = romsRoot + "/" + def.folder;
             if (!fs::exists(sysDir) || !fs::is_directory(sysDir)) continue;
 
-            // Check if at least 1 ROM exists
             bool hasRom = false;
             for (const auto& entry : fs::directory_iterator(sysDir)) {
                 if (!entry.is_regular_file()) continue;
@@ -69,9 +67,7 @@ public:
             item.subtitle = "Emulator";
             item.systemId = def.folder;
             item.kind = ItemKind::EmulatorSystem;
-
-            std::string customIcon = assetsRoot + "/icons/emu_" + def.folder + ".png";
-            item.iconPath = fs::exists(customIcon) ? customIcon : (assetsRoot + "/icons/icon_emulators.png");
+            item.iconPath = assetsRoot + "/icons/glyph_emulators.png";
             systems.push_back(item);
         }
         return systems;
@@ -105,7 +101,6 @@ public:
             rom.systemId = systemId;
             rom.kind = ItemKind::RomGame;
 
-            // Look for boxart / cover in standard dArkOS / ES folders
             std::string coverCandidates[] = {
                 sysDir + "/images/" + stem + "-image.png",
                 sysDir + "/images/" + stem + ".png",
@@ -113,7 +108,7 @@ public:
                 sysDir + "/media/box2dfront/" + stem + ".png",
                 sysDir + "/boxart/" + stem + ".png"
             };
-            rom.iconPath = assetsRoot + "/icons/icon_emulators.png";
+            rom.iconPath = assetsRoot + "/icons/glyph_emulators.png";
             for (const auto& c : coverCandidates) {
                 if (fs::exists(c)) {
                     rom.coverPath = c;
@@ -122,7 +117,6 @@ public:
                 }
             }
 
-            // Standard dArkOS RetroArch launch command
             rom.launchCmd = "retroarch -L /home/ark/.config/retroarch/cores/" + matched.retroarchCore + " \"" + entry.path().string() + "\"";
             roms.push_back(rom);
         }

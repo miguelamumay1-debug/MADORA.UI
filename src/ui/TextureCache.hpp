@@ -13,6 +13,7 @@ public:
         auto it = cache_.find(path);
         if (it != cache_.end()) return it->second;
 
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
         SDL_Texture* tex = IMG_LoadTexture(r, path.c_str());
         if (tex) {
             SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);

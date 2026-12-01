@@ -52,7 +52,7 @@ public:
     void update(float dt, int itemCount) {
         scrollY.update(dt);
         for (int i = 0; i < 128 && i < itemCount; ++i) {
-            cardScales[i].target = (dockIdx == -1 && i == selectedIdx) ? 1.06f : 1.0f;
+            cardScales[i].target = (dockIdx == -1 && i == selectedIdx) ? 1.055f : 1.0f;
             cardScales[i].update(dt);
         }
     }
@@ -70,32 +70,39 @@ public:
         if (scrollY.target < 0.0f) scrollY.target = 0.0f;
     }
 
-    void renderTopBar(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontSm, const ThemeColors& th,
+    void renderTopBar(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontSm,
+                      const ThemeColors& th, const std::string& assetsRoot,
                       const std::string& clockStr, int batteryPct, bool wifiOn, float alphaMul = 1.0f) {
-        drawText(r, fontLg, "Madora", 22, 14, th.textPrimary);
+        SDL_Texture* wm = texCache.get(r, assetsRoot + "/icons/madora_wordmark.png");
+        if (wm) {
+            SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * alphaMul));
+            SDL_Rect dst{32, 20, 120, 18};
+            SDL_RenderCopy(r, wm, nullptr, &dst);
+        } else {
+            drawText(r, fontLg, "madora", 32, 12, th.textPrimary, false, false, alphaMul);
+        }
 
-        int px = 420, py = 12, pw = 200, ph = 38;
-        drawSoftShadow(r, px, py, pw, ph, 19, th.shadow, alphaMul);
-        fillRoundedRect(r, px, py, pw, ph, 19, th.cardBg, alphaMul);
-        drawRoundedRectBorder(r, px, py, pw, ph, 19, 2, th.cardBorder, alphaMul);
+        int px = 408, py = 12, pw = 200, ph = 36;
+        GlassCache::drawGlass(r, px, py, pw, ph, 18, false, th, alphaMul);
 
-        SDL_Color wifiCol = wifiOn ? SDL_Color{56, 165, 110, 255} : th.textMuted;
-        fillRoundedRect(r, px + 18, py + 15, 8, 8, 4, wifiCol, alphaMul);
-        drawText(r, fontSm, clockStr, px + 42, py + 10, th.textPrimary);
+        SDL_Color wifiCol = wifiOn ? SDL_Color{56, 172, 118, 255} : th.textMuted;
+        fillRoundedRect(r, px + 18, py + 14, 8, 8, 4, wifiCol, alphaMul);
+        drawText(r, fontSm, clockStr, px + 40, py + 9, th.textPrimary, false, false, alphaMul);
 
-        drawRoundedRectBorder(r, px + 114, py + 12, 26, 14, 3, 2, th.textPrimary, alphaMul);
-        int fillW = std::max(2, (20 * batteryPct) / 100);
-        fillRoundedRect(r, px + 117, py + 15, fillW, 8, 1,
-                        batteryPct > 20 ? th.textPrimary : SDL_Color{220, 75, 75, 255}, alphaMul);
-        drawText(r, fontSm, std::to_string(batteryPct) + "%", px + 146, py + 10, th.textPrimary);
+        // Minimal battery bar + percentage
+        fillRoundedRect(r, px + 114, py + 11, 24, 14, 4, {218, 228, 240, 255}, alphaMul);
+        int fillW = std::max(3, (20 * batteryPct) / 100);
+        fillRoundedRect(r, px + 116, py + 13, fillW, 10, 3,
+                        batteryPct > 20 ? SDL_Color{58, 174, 120, 255} : SDL_Color{225, 82, 82, 255}, alphaMul);
+        drawText(r, fontSm, std::to_string(batteryPct) + "%", px + 146, py + 9, th.textPrimary, false, false, alphaMul);
     }
 
     void renderAndroidGrid(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontMd, TTF_Font* fontSm,
                            const ThemeColors& th, const std::vector<AppItem>& items, int startY, int clipH) {
-        SDL_Rect clip{0, startY - 6, 640, clipH + 12};
+        SDL_Rect clip{0, startY - 8, 640, clipH + 16};
         SDL_RenderSetClipRect(r, &clip);
 
-        int startX = 28, cardSize = 132, gap = 16;
+        const int startX = 32, cardSize = 132, gap = 16;
         int col = 0, row = 0;
         int scrollOffset = static_cast<int>(scrollY.current);
 
@@ -108,7 +115,7 @@ public:
             int bx = startX + col * (cardSize + gap);
             int by = startY + row * (cardSize + gap) - scrollOffset;
 
-            if (by + baseH >= startY - 20 && by <= startY + clipH + 20) {
+            if (by + baseH >= startY - 24 && by <= startY + clipH + 24) {
                 float s = (i < 128) ? cardScales[i].current : 1.0f;
                 int cw = static_cast<int>(baseW * s);
                 int ch = static_cast<int>(baseH * s);
@@ -116,28 +123,30 @@ public:
                 int cy = by - (ch - baseH) / 2;
 
                 bool focused = (dockIdx == -1 && i == selectedIdx);
-                if (focused) drawSoftShadow(r, cx - 2, cy - 2, cw + 4, ch + 4, 24, th.focusGlow);
-                else drawSoftShadow(r, cx, cy, cw, ch, 22, th.shadow);
-
-                fillRoundedRect(r, cx, cy, cw, ch, 22, th.cardBg);
-                drawRoundedRectBorder(r, cx, cy, cw, ch, 22, focused ? 3 : 2,
-                                      focused ? th.focusBorder : th.cardBorder);
+                GlassCache::drawGlass(r, cx, cy, cw, ch, 24, focused, th);
 
                 const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
                 SDL_Texture* tex = texCache.get(r, imgPath);
                 if (tex) {
-                    SDL_Rect dst{cx + 10, cy + 10, cw - 20, ch - 34};
-                    SDL_RenderCopy(r, tex, nullptr, &dst);
+                    SDL_SetTextureAlphaMod(tex, 255);
+                    if (items[i].kind == ItemKind::CustomWidget) {
+                        SDL_Rect dst{cx + 8, cy + 8, cw - 16, ch - 16};
+                        SDL_RenderCopy(r, tex, nullptr, &dst);
+                    } else {
+                        int iconSz = 74;
+                        SDL_Rect dst{cx + (cw - iconSz) / 2, cy + 14, iconSz, iconSz};
+                        SDL_RenderCopy(r, tex, nullptr, &dst);
+                    }
                 } else {
-                    drawText(r, fontMd, items[i].title, cx + cw / 2, cy + ch / 2 - 8, th.textPrimary, true, true);
+                    drawText(r, fontMd, items[i].title, cx + cw / 2, cy + ch / 2 - 10, th.textPrimary, true, true);
                 }
 
-                // Always show compact Android-style label at bottom of card
-                std::string shortTitle = items[i].title;
-                if (shortTitle.size() > 14) shortTitle = shortTitle.substr(0, 13) + ".";
-                fillRoundedRect(r, cx + 8, cy + ch - 24, cw - 16, 18, 9,
-                                focused ? SDL_Color{220, 238, 255, 245} : SDL_Color{245, 249, 255, 220});
-                drawText(r, fontSm, shortTitle, cx + cw / 2, cy + ch - 15, th.textPrimary, true, true);
+                if (items[i].kind != ItemKind::CustomWidget) {
+                    std::string shortTitle = items[i].title;
+                    if (shortTitle.size() > 14) shortTitle = shortTitle.substr(0, 13) + ".";
+                    drawText(r, fontSm, shortTitle, cx + cw / 2, cy + ch - 20,
+                             focused ? th.textPrimary : th.textMuted, true, true);
+                }
             }
 
             col += span;
@@ -151,17 +160,16 @@ public:
         (void)fontLg;
         auto items = filteredItems(allItems);
 
-        // Filter pills: All | Games | Emulators | Apps
+        // Filter pills centered symmetrically
         const char* tabs[] = {"All", "Games", "Emulators", "Apps"};
         int widths[] = {64, 78, 102, 68};
-        int tx = 148;
+        int totalW = 64 + 78 + 102 + 68 + 3 * 8;
+        int tx = (640 - totalW) / 2;
         for (int t = 0; t < 4; ++t) {
             bool active = (static_cast<int>(filter) == t);
             int tw = widths[t], thH = 30;
             if (active) {
-                drawSoftShadow(r, tx, 56, tw, thH, 15, th.shadow);
-                fillRoundedRect(r, tx, 56, tw, thH, 15, th.cardBg);
-                drawRoundedRectBorder(r, tx, 56, tw, thH, 15, 2, th.cardBorder);
+                GlassCache::drawGlass(r, tx, 56, tw, thH, 15, false, th);
             }
             drawText(r, fontSm, tabs[t], tx + tw / 2, 56 + thH / 2,
                      active ? th.textPrimary : th.textMuted, true, true);
@@ -169,44 +177,41 @@ public:
         }
 
         if (editMode) {
-            drawText(r, fontSm, "EDIT HOME", 26, 63, {45, 125, 210, 255});
+            drawText(r, fontSm, "EDIT HOME", 32, 63, th.focusBorder);
         }
 
         renderAndroidGrid(r, texCache, fontMd, fontSm, th, items, 98, 296);
 
-        // Bottom Dock
-        int dx = 178, dy = 408, dw = 284, dh = 54;
-        drawSoftShadow(r, dx, dy, dw, dh, 27, th.shadow);
-        fillRoundedRect(r, dx, dy, dw, dh, 27, th.cardBg);
-        drawRoundedRectBorder(r, dx, dy, dw, dh, 27, 2, th.cardBorder);
+        // Bottom Dock (centered frosted pill)
+        int dx = 178, dy = 408, dw = 284, dh = 52;
+        GlassCache::drawGlass(r, dx, dy, dw, dh, 26, false, th);
 
         const std::string dockIcons[5] = {
-            assetsRoot + "/icons/icon_home.png",
-            assetsRoot + "/icons/icon_ports.png",
-            assetsRoot + "/icons/icon_emulators.png",
-            assetsRoot + "/icons/icon_files.png",
-            assetsRoot + "/icons/icon_settings.png"
+            assetsRoot + "/icons/glyph_home.png",
+            assetsRoot + "/icons/glyph_ports.png",
+            assetsRoot + "/icons/glyph_emulators.png",
+            assetsRoot + "/icons/glyph_files.png",
+            assetsRoot + "/icons/glyph_settings.png"
         };
         for (int d = 0; d < 5; ++d) {
-            int ix = dx + 16 + d * 52;
-            int iy = dy + 7;
+            int ix = dx + 18 + d * 52;
+            int iy = dy + 8;
             bool dFocus = (dockIdx == d);
             if (dFocus) {
-                fillRoundedRect(r, ix - 3, iy - 3, 44, 44, 14, {218, 238, 255, 255});
-                drawRoundedRectBorder(r, ix - 3, iy - 3, 44, 44, 14, 2, th.focusBorder);
+                GlassCache::drawGlass(r, ix - 4, iy - 4, 44, 44, 14, true, th, 1.0f, {226, 242, 255, 250});
             }
             SDL_Texture* itex = texCache.get(r, dockIcons[d]);
             if (itex) {
-                SDL_Rect dst{ix, iy, 38, 38};
+                SDL_SetTextureAlphaMod(itex, 255);
+                SDL_Rect dst{ix, iy, 36, 36};
                 SDL_RenderCopy(r, itex, nullptr, &dst);
             }
         }
 
-        int ex = 496, ey = 418, ew = 124, eh = 34;
+        // Right pill: Edit home
+        int ex = 492, ey = 416, ew = 116, eh = 36;
         bool eFocus = (dockIdx == 5 || editMode);
-        drawSoftShadow(r, ex, ey, ew, eh, 17, th.shadow);
-        fillRoundedRect(r, ex, ey, ew, eh, 17, eFocus ? SDL_Color{224, 240, 255, 255} : th.cardBg);
-        drawRoundedRectBorder(r, ex, ey, ew, eh, 17, eFocus ? 2 : 1, eFocus ? th.focusBorder : th.cardBorder);
+        GlassCache::drawGlass(r, ex, ey, ew, eh, 18, eFocus, th);
         drawText(r, fontSm, editMode ? "Done" : "Edit home", ex + ew / 2, ey + eh / 2, th.textPrimary, true, true);
     }
 };

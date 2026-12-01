@@ -26,13 +26,12 @@ public:
                 item.launchCmd = entry.path().string();
                 item.kind = ItemKind::PortGame;
 
-                // Look for matching icon in ports/imgs/ or port folder
                 std::string stem = entry.path().stem().string();
                 std::string img1 = portsDir + "/" + stem + "/cover.png";
                 std::string img2 = portsDir + "/imgs/" + stem + ".png";
                 if (fs::exists(img1)) item.iconPath = img1;
                 else if (fs::exists(img2)) item.iconPath = img2;
-                else item.iconPath = assetsRoot + "/icons/icon_ports.png";
+                else item.iconPath = assetsRoot + "/icons/glyph_ports.png";
 
                 ports.push_back(item);
             }
@@ -58,7 +57,6 @@ public:
                 w.subtitle = "Widget";
                 w.iconPath = entry.path().string();
                 w.kind = ItemKind::CustomWidget;
-                // Wide widget if filename contains _wide or 2x1
                 if (w.title.find("_wide") != std::string::npos || w.title.find("2x1") != std::string::npos) {
                     w.spanX = 2;
                 }
