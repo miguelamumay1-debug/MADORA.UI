@@ -8,133 +8,355 @@ namespace MadoraInstaller
 {
     public class MainForm : Form
     {
+        private int currentStep = 0;
+        private Panel[] pages = new Panel[4];
+        private Label[] stepPills = new Label[4];
+
+        // Step 1
         private TextBox txtBoot;
         private TextBox txtRoms;
+        private Label lblDetectStatus;
+
+        // Step 2
+        private RadioButton rbModeMadora;
+        private RadioButton rbModeRestoreEs;
+        private CheckBox chkBootFiles;
+        private CheckBox chkPrepEasyRoms;
+
+        // Step 3
+        private ProgressBar progBar;
         private RichTextBox txtLog;
-        private Button btnInstall;
-        private Button btnRestore;
+
+        // Step 4
+        private Label lblDoneSummary;
+
+        private Button btnBack;
+        private Button btnNext;
 
         public MainForm()
         {
             Text = "MADORA INSTALLER";
-            Size = new Size(600, 500);
+            Size = new Size(640, 500);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
-            BackColor = Color.FromArgb(245, 249, 255);
+            BackColor = Color.FromArgb(244, 248, 254);
             Font = new Font("Segoe UI", 9.5f);
 
-            // ─── Title ─────────────────────────────────────────────
-            Controls.Add(new Label
+            // Header
+            var header = new Panel { Location = new Point(0, 0), Size = new Size(640, 96), BackColor = Color.White };
+            Controls.Add(header);
+
+            header.Controls.Add(new Label
             {
-                Text = "MADORA INSTALLER",
+                Text = "madora installer",
                 Font = new Font("Segoe UI", 17f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(28, 36, 48),
-                Location = new Point(22, 14),
-                AutoSize = true
-            });
-            Controls.Add(new Label
-            {
-                Text = "dArkOS (RK3326 · RG351MP) · Plug & Play · 60 FPS",
-                ForeColor = Color.FromArgb(100, 115, 130),
-                Location = new Point(24, 48),
+                ForeColor = Color.FromArgb(24, 30, 40),
+                Location = new Point(26, 14),
                 AutoSize = true
             });
 
-            // ─── Separator ─────────────────────────────────────────
-            var sep = new Panel { Location = new Point(24, 70), Size = new Size(540, 1), BackColor = Color.FromArgb(210, 220, 235) };
-            Controls.Add(sep);
-
-            // ─── Path rows ─────────────────────────────────────────
-            int y = 82;
-            txtBoot = AddPathRow("Partición BOOT (D:\\):",
-                                 Directory.Exists(@"D:\") && File.Exists(@"D:\boot.ini") ? @"D:\" : "", y);
-            y += 42;
-            txtRoms = AddPathRow("Partición EASYROMS:",
-                                 Directory.Exists(@"E:\") ? @"E:\" : "", y);
-            y += 50;
-
-            // ─── Info box ──────────────────────────────────────────
-            var info = new Label
+            string[] titles = { "1. Unidades", "2. Opciones", "3. Instalando", "4. Listo" };
+            int px = 26;
+            for (int i = 0; i < 4; i++)
             {
-                Text = "El instalador copiará en BOOT: boot.ini (LF), Image, todos los .dtb originales y logo.bmp de Madora.\n"
-                     + "En EASYROMS: madora-ui (ARM64), assets, sonidos y scripts de activación.",
-                ForeColor = Color.FromArgb(60, 80, 110),
-                Location = new Point(24, y),
-                Size = new Size(540, 48),
-                Font = new Font("Segoe UI", 8.8f)
-            };
-            Controls.Add(info);
-            y += 56;
+                stepPills[i] = new Label
+                {
+                    Text = titles[i],
+                    Location = new Point(px, 56),
+                    Size = new Size(134, 26),
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(236, 242, 250),
+                    ForeColor = Color.FromArgb(100, 115, 134)
+                };
+                header.Controls.Add(stepPills[i]);
+                px += 144;
+            }
 
-            // ─── Buttons ───────────────────────────────────────────
-            btnInstall = new Button
+            // Pages container
+            for (int i = 0; i < 4; i++)
             {
-                Text = "▶  INSTALAR EN TARJETA SD",
-                BackColor = Color.FromArgb(85, 168, 240),
-                ForeColor = Color.White,
+                pages[i] = new Panel
+                {
+                    Location = new Point(24, 110),
+                    Size = new Size(576, 285),
+                    BackColor = Color.White,
+                    Visible = false
+                };
+                Controls.Add(pages[i]);
+            }
+
+            BuildStep1();
+            BuildStep2();
+            BuildStep3();
+            BuildStep4();
+
+            // Footer nav
+            btnBack = new Button
+            {
+                Text = "< Atrás",
+                Location = new Point(24, 412),
+                Size = new Size(110, 38),
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-                Location = new Point(24, y),
-                Size = new Size(360, 42),
-                Cursor = Cursors.Hand
-            };
-            btnInstall.FlatAppearance.BorderSize = 0;
-            btnInstall.Click += OnInstallClick;
-            Controls.Add(btnInstall);
-
-            btnRestore = new Button
-            {
-                Text = "↩  RESTAURAR BOOT (.bak)",
-                BackColor = Color.FromArgb(224, 232, 245),
-                ForeColor = Color.FromArgb(35, 50, 70),
-                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(228, 235, 246),
+                ForeColor = Color.FromArgb(40, 52, 68),
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                Location = new Point(394, y),
-                Size = new Size(170, 42),
                 Cursor = Cursors.Hand
             };
-            btnRestore.FlatAppearance.BorderSize = 0;
-            btnRestore.Click += OnRestoreClick;
-            Controls.Add(btnRestore);
-            y += 54;
+            btnBack.FlatAppearance.BorderSize = 0;
+            btnBack.Click += delegate { if (currentStep == 1) ShowStep(0); };
+            Controls.Add(btnBack);
 
-            // ─── Log ───────────────────────────────────────────────
+            btnNext = new Button
+            {
+                Text = "Siguiente >",
+                Location = new Point(430, 412),
+                Size = new Size(170, 38),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(88, 174, 248),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnNext.FlatAppearance.BorderSize = 0;
+            btnNext.Click += OnNextClick;
+            Controls.Add(btnNext);
+
+            AutoDetectDrives();
+            ShowStep(0);
+        }
+
+        private void BuildStep1()
+        {
+            var p = pages[0];
+            p.Controls.Add(new Label
+            {
+                Text = "Paso 1: Selecciona las particiones de tu tarjeta SD",
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(24, 30, 40),
+                Location = new Point(20, 18),
+                AutoSize = true
+            });
+
+            txtBoot = AddRow(p, "Partición BOOT:", 68);
+            txtRoms = AddRow(p, "Partición EASYROMS:", 116);
+
+            var btnScan = new Button
+            {
+                Text = "Detectar SD automáticamente",
+                Location = new Point(20, 168),
+                Size = new Size(210, 34),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(232, 242, 254),
+                ForeColor = Color.FromArgb(40, 105, 180),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnScan.FlatAppearance.BorderSize = 0;
+            btnScan.Click += delegate { AutoDetectDrives(); };
+            p.Controls.Add(btnScan);
+
+            lblDetectStatus = new Label
+            {
+                Location = new Point(20, 214),
+                Size = new Size(536, 54),
+                ForeColor = Color.FromArgb(75, 90, 110)
+            };
+            p.Controls.Add(lblDetectStatus);
+        }
+
+        private void BuildStep2()
+        {
+            var p = pages[1];
+            p.Controls.Add(new Label
+            {
+                Text = "Paso 2: ¿Qué deseas hacer en tu consola?",
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(24, 30, 40),
+                Location = new Point(20, 18),
+                AutoSize = true
+            });
+
+            rbModeMadora = new RadioButton
+            {
+                Text = "Instalar / Actualizar Madora UI (desactiva EmulationStation automáticamente)",
+                Checked = true,
+                Location = new Point(24, 62),
+                Size = new Size(530, 26),
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+            };
+            p.Controls.Add(rbModeMadora);
+
+            rbModeRestoreEs = new RadioButton
+            {
+                Text = "Restaurar EmulationStation original y arranque clásico (.bak)",
+                Location = new Point(24, 94),
+                Size = new Size(530, 26),
+                Font = new Font("Segoe UI", 9.5f)
+            };
+            p.Controls.Add(rbModeRestoreEs);
+
+            chkBootFiles = new CheckBox
+            {
+                Text = "Actualizar BOOT limpio (boot.ini LF + logo xifan/madora + DTBs + Image)",
+                Checked = true,
+                Location = new Point(24, 144),
+                Size = new Size(530, 26)
+            };
+            p.Controls.Add(chkBootFiles);
+
+            chkPrepEasyRoms = new CheckBox
+            {
+                Text = "Preparar carpetas en EASYROMS (ports, widgets, portadas de emuladores)",
+                Checked = true,
+                Location = new Point(24, 178),
+                Size = new Size(530, 26)
+            };
+            p.Controls.Add(chkPrepEasyRoms);
+
+            p.Controls.Add(new Label
+            {
+                Text = "Nota: Si ya activaste Madora una vez, las actualizaciones y restauraciones se aplican\nautomáticamente al encender la consola sin usar Tools.",
+                Location = new Point(24, 222),
+                Size = new Size(530, 44),
+                ForeColor = Color.FromArgb(100, 116, 134),
+                Font = new Font("Segoe UI", 8.5f)
+            });
+        }
+
+        private void BuildStep3()
+        {
+            var p = pages[2];
+            p.Controls.Add(new Label
+            {
+                Text = "Paso 3: Aplicando cambios en la tarjeta SD...",
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(24, 30, 40),
+                Location = new Point(20, 18),
+                AutoSize = true
+            });
+
+            progBar = new ProgressBar { Location = new Point(20, 56), Size = new Size(536, 22) };
+            p.Controls.Add(progBar);
+
             txtLog = new RichTextBox
             {
-                Location = new Point(24, y),
-                Size = new Size(540, 185),
+                Location = new Point(20, 90),
+                Size = new Size(536, 178),
                 ReadOnly = true,
-                BackColor = Color.White,
+                BackColor = Color.FromArgb(248, 251, 255),
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = new Font("Consolas", 8.5f)
             };
-            Controls.Add(txtLog);
-
-            Log("Listo. Selecciona las unidades de tu tarjeta SD y pulsa INSTALAR.");
+            p.Controls.Add(txtLog);
         }
 
-        // ── Helpers ──────────────────────────────────────────────────
-
-        private TextBox AddPathRow(string label, string defVal, int y)
+        private void BuildStep4()
         {
-            Controls.Add(new Label { Text = label, Location = new Point(24, y + 5), Size = new Size(175, 22) });
-            var txt = new TextBox { Text = defVal, Location = new Point(204, y), Size = new Size(282, 24) };
-            var btn = new Button { Text = "...", Location = new Point(492, y - 1), Size = new Size(72, 26) };
+            var p = pages[3];
+            p.Controls.Add(new Label
+            {
+                Text = "¡Proceso completado!",
+                Font = new Font("Segoe UI", 15f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(42, 148, 96),
+                Location = new Point(24, 24),
+                AutoSize = true
+            });
+
+            lblDoneSummary = new Label
+            {
+                Location = new Point(24, 72),
+                Size = new Size(528, 180),
+                Font = new Font("Segoe UI", 10f),
+                ForeColor = Color.FromArgb(40, 52, 68)
+            };
+            p.Controls.Add(lblDoneSummary);
+        }
+
+        private TextBox AddRow(Panel p, string label, int y)
+        {
+            p.Controls.Add(new Label { Text = label, Location = new Point(20, y + 4), Size = new Size(155, 22) });
+            var txt = new TextBox { Location = new Point(180, y), Size = new Size(295, 24) };
+            var btn = new Button { Text = "...", Location = new Point(484, y - 1), Size = new Size(72, 26) };
             btn.Click += delegate
             {
                 using (var dlg = new FolderBrowserDialog())
                     if (dlg.ShowDialog() == DialogResult.OK) txt.Text = dlg.SelectedPath;
             };
-            Controls.Add(txt);
-            Controls.Add(btn);
+            p.Controls.Add(txt);
+            p.Controls.Add(btn);
             return txt;
+        }
+
+        private void AutoDetectDrives()
+        {
+            string foundBoot = "";
+            string foundRoms = "";
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                if (!d.IsReady || d.DriveType != DriveType.Removable) continue;
+                string root = d.RootDirectory.FullName;
+                if (File.Exists(Path.Combine(root, "boot.ini"))) foundBoot = root;
+                if (Directory.Exists(Path.Combine(root, "ports")) || Directory.Exists(Path.Combine(root, "tools")) || Directory.Exists(Path.Combine(root, "gba")))
+                    foundRoms = root;
+            }
+            if (string.IsNullOrEmpty(foundBoot) && File.Exists(@"D:\boot.ini")) foundBoot = @"D:\";
+            if (!string.IsNullOrEmpty(foundBoot)) txtBoot.Text = foundBoot;
+            if (!string.IsNullOrEmpty(foundRoms)) txtRoms.Text = foundRoms;
+
+            lblDetectStatus.Text = string.Format("BOOT: {0}   |   EASYROMS: {1}",
+                string.IsNullOrEmpty(txtBoot.Text) ? "No detectado" : txtBoot.Text,
+                string.IsNullOrEmpty(txtRoms.Text) ? "No detectado" : txtRoms.Text);
+        }
+
+        private void ShowStep(int step)
+        {
+            currentStep = step;
+            for (int i = 0; i < 4; i++)
+            {
+                pages[i].Visible = (i == step);
+                if (i == step)
+                {
+                    stepPills[i].BackColor = Color.FromArgb(88, 174, 248);
+                    stepPills[i].ForeColor = Color.White;
+                }
+                else if (i < step)
+                {
+                    stepPills[i].BackColor = Color.FromArgb(215, 238, 255);
+                    stepPills[i].ForeColor = Color.FromArgb(40, 110, 180);
+                }
+                else
+                {
+                    stepPills[i].BackColor = Color.FromArgb(236, 242, 250);
+                    stepPills[i].ForeColor = Color.FromArgb(100, 115, 134);
+                }
+            }
+
+            btnBack.Visible = (step == 1);
+            if (step == 0) btnNext.Text = "Siguiente >";
+            else if (step == 1) btnNext.Text = rbModeMadora.Checked ? "Instalar ahora" : "Restaurar ahora";
+            else if (step == 2) { btnNext.Enabled = false; btnNext.Text = "Procesando..."; }
+            else { btnNext.Enabled = true; btnNext.Text = "Cerrar"; }
+        }
+
+        private void OnNextClick(object sender, EventArgs e)
+        {
+            if (currentStep == 0) ShowStep(1);
+            else if (currentStep == 1)
+            {
+                ShowStep(2);
+                RunInstall();
+                ShowStep(3);
+            }
+            else if (currentStep == 3) Close();
         }
 
         private void Log(string msg)
         {
             txtLog.AppendText(msg + "\n");
             txtLog.ScrollToCaret();
+            Application.DoEvents();
         }
 
         private static void WriteUnixLf(string srcPath, string dstPath)
@@ -152,184 +374,138 @@ namespace MadoraInstaller
                 CopyDir(d, Path.Combine(dst, Path.GetFileName(d)));
         }
 
-        // ── Restore ───────────────────────────────────────────────────
-
-        private void OnRestoreClick(object sender, EventArgs e)
+        private void RunInstall()
         {
-            string boot = txtBoot.Text.Trim();
-            if (!Directory.Exists(boot)) { Log("[ERROR] Partición BOOT no encontrada."); return; }
-
-            int restored = 0;
-            // Restore boot.ini
-            string bakIni = Path.Combine(boot, "boot.ini.bak");
-            if (File.Exists(bakIni))
-            {
-                WriteUnixLf(bakIni, Path.Combine(boot, "boot.ini"));
-                Log("[OK] boot.ini restaurado (LF).");
-                restored++;
-            }
-            // Restore logo
-            string bakLogo = Path.Combine(boot, "logo.bmp.bak");
-            if (File.Exists(bakLogo))
-            {
-                File.Copy(bakLogo, Path.Combine(boot, "logo.bmp"), true);
-                Log("[OK] logo.bmp restaurado.");
-                restored++;
-            }
-            // Restore DTBs
-            foreach (var f in Directory.GetFiles(boot, "*.dtb.bak"))
-            {
-                string dst = f.Substring(0, f.Length - 4); // strip .bak
-                File.Copy(f, dst, true);
-                Log("[OK] DTB restaurado: " + Path.GetFileName(dst));
-                restored++;
-            }
-            if (restored == 0) Log("[AVISO] No se encontraron archivos .bak para restaurar.");
-        }
-
-        // ── Install ───────────────────────────────────────────────────
-
-        private void OnInstallClick(object sender, EventArgs e)
-        {
+            txtLog.Clear();
+            progBar.Value = 10;
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
             string bootSrc = Path.Combine(appDir, "boot");
-            Log("--- Iniciando instalación ---");
+            string boot = txtBoot.Text.Trim();
+            string roms = txtRoms.Text.Trim();
 
             try
             {
-                // ── STEP 1 · BOOT partition ──────────────────────────────
-                string boot = txtBoot.Text.Trim();
-                if (Directory.Exists(boot))
+                if (rbModeRestoreEs.Checked)
                 {
-                    // boot.ini — backup then write with Unix LF
-                    string srcIni = Path.Combine(bootSrc, "boot.ini");
-                    string dstIni = Path.Combine(boot, "boot.ini");
-                    if (File.Exists(dstIni) && !File.Exists(dstIni + ".bak"))
-                        File.Copy(dstIni, dstIni + ".bak", false);
-                    if (File.Exists(srcIni))
+                    Log("[1/2] Restaurando BOOT original (.bak)...");
+                    if (Directory.Exists(boot))
                     {
-                        WriteUnixLf(srcIni, dstIni);
-                        Log("[OK] boot.ini copiado (Unix LF, U-Boot safe).");
-                    }
-
-                    // logo.bmp — backup then copy Madora version
-                    string dstLogo = Path.Combine(boot, "logo.bmp");
-                    if (File.Exists(dstLogo) && !File.Exists(dstLogo + ".bak"))
-                        File.Copy(dstLogo, dstLogo + ".bak", false);
-                    string srcLogo = Path.Combine(bootSrc, "logo.bmp");
-                    if (File.Exists(srcLogo))
-                    {
-                        File.Copy(srcLogo, dstLogo, true);
-                        Log("[OK] logo.bmp de Madora copiado.");
-                    }
-
-                    // Image (kernel) — only copy if NOT already identical size
-                    string srcImg = Path.Combine(bootSrc, "Image");
-                    string dstImg = Path.Combine(boot, "Image");
-                    if (File.Exists(srcImg))
-                    {
-                        long srcSz = new FileInfo(srcImg).Length;
-                        long dstSz = File.Exists(dstImg) ? new FileInfo(dstImg).Length : -1;
-                        if (srcSz != dstSz)
+                        if (File.Exists(Path.Combine(boot, "boot.ini.bak")))
                         {
-                            File.Copy(srcImg, dstImg, true);
-                            Log("[OK] Image (kernel) copiado.");
+                            WriteUnixLf(Path.Combine(boot, "boot.ini.bak"), Path.Combine(boot, "boot.ini"));
+                            Log("  OK: boot.ini restaurado.");
                         }
-                        else
+                        if (File.Exists(Path.Combine(boot, "logo.bmp.bak")))
                         {
-                            Log("[OK] Image ya es la misma; sin cambios.");
+                            File.Copy(Path.Combine(boot, "logo.bmp.bak"), Path.Combine(boot, "logo.bmp"), true);
+                            Log("  OK: logo.bmp restaurado.");
+                        }
+                        foreach (var f in Directory.GetFiles(boot, "*.dtb.bak"))
+                        {
+                            File.Copy(f, f.Substring(0, f.Length - 4), true);
+                            Log("  OK: DTB restaurado -> " + Path.GetFileName(f));
                         }
                     }
-
-                    // All .dtb files — backup originals then copy ours
-                    foreach (var f in Directory.GetFiles(bootSrc, "*.dtb"))
+                    progBar.Value = 60;
+                    Log("[2/2] Marcando auto-restauracion de EmulationStation...");
+                    if (Directory.Exists(roms))
                     {
-                        string name = Path.GetFileName(f);
-                        string dst  = Path.Combine(boot, name);
-                        if (File.Exists(dst) && !File.Exists(dst + ".bak"))
-                            File.Copy(dst, dst + ".bak", false);
-                        File.Copy(f, dst, true);
-                        Log("[OK] DTB copiado: " + name);
+                        string dstMadora = Path.Combine(roms, "madora");
+                        Directory.CreateDirectory(dstMadora);
+                        File.WriteAllText(Path.Combine(dstMadora, "restore_es.flag"), "1");
+                        Log("  OK: restore_es.flag creado. Al encender volvera EmulationStation.");
                     }
-
-                    // Also copy any .bak DTBs we have (they're the user's originals)
-                    foreach (var f in Directory.GetFiles(bootSrc, "*.dtb.bak"))
-                    {
-                        string dst = Path.Combine(boot, Path.GetFileName(f));
-                        if (!File.Exists(dst))
-                        {
-                            File.Copy(f, dst, false);
-                            Log("[INFO] DTB .bak preservado: " + Path.GetFileName(f));
-                        }
-                    }
-                }
-                else
-                {
-                    Log("[AVISO] Partición BOOT no encontrada; omitiendo paso BOOT.");
-                }
-
-                // ── STEP 2 · EASYROMS partition ──────────────────────────
-                string roms = txtRoms.Text.Trim();
-                if (!Directory.Exists(roms))
-                {
-                    Log("[AVISO] EASYROMS no encontrada; instalación de UI omitida.");
-                    Log("--- Finalizado (solo BOOT) ---");
+                    progBar.Value = 100;
+                    lblDoneSummary.Text = "Se restauro tu configuracion original.\n\nAl encender la consola volveras automaticamente a EmulationStation.";
                     return;
                 }
 
-                string dstMadora = Path.Combine(roms, "madora");
-                Directory.CreateDirectory(dstMadora);
-                Directory.CreateDirectory(Path.Combine(dstMadora, "widgets"));
-                Directory.CreateDirectory(Path.Combine(roms, "ports"));
-
-                // Assets
-                string srcAssets = Path.Combine(appDir, "assets");
-                if (Directory.Exists(srcAssets))
+                // Install / Update Madora
+                if (chkBootFiles.Checked && Directory.Exists(boot))
                 {
-                    CopyDir(srcAssets, Path.Combine(dstMadora, "assets"));
-                    Log("[OK] Assets copiados (iconos, música, sonidos).");
-                }
+                    Log("[1/4] Actualizando BOOT (boot.ini LF + logo.bmp + Image + DTBs)...");
+                    string dstIni = Path.Combine(boot, "boot.ini");
+                    if (File.Exists(dstIni) && !File.Exists(dstIni + ".bak")) File.Copy(dstIni, dstIni + ".bak", false);
+                    if (File.Exists(Path.Combine(bootSrc, "boot.ini"))) WriteUnixLf(Path.Combine(bootSrc, "boot.ini"), dstIni);
 
-                // Binary
-                string[] binCandidates = {
-                    Path.Combine(appDir, "madora-ui"),
-                    Path.Combine(appDir, "dist", "madora", "madora-ui")
-                };
-                bool binFound = false;
-                foreach (var bin in binCandidates)
-                {
-                    if (File.Exists(bin))
+                    string dstLogo = Path.Combine(boot, "logo.bmp");
+                    if (File.Exists(dstLogo) && !File.Exists(dstLogo + ".bak")) File.Copy(dstLogo, dstLogo + ".bak", false);
+                    if (File.Exists(Path.Combine(bootSrc, "logo.bmp"))) File.Copy(Path.Combine(bootSrc, "logo.bmp"), dstLogo, true);
+
+                    string srcImg = Path.Combine(bootSrc, "Image");
+                    string dstImg = Path.Combine(boot, "Image");
+                    if (File.Exists(srcImg) && (!File.Exists(dstImg) || new FileInfo(srcImg).Length != new FileInfo(dstImg).Length))
+                        File.Copy(srcImg, dstImg, true);
+
+                    foreach (var f in Directory.GetFiles(bootSrc, "*.dtb"))
                     {
-                        File.Copy(bin, Path.Combine(dstMadora, "madora-ui"), true);
-                        Log("[OK] Binario ARM64 madora-ui copiado.");
-                        binFound = true;
-                        break;
+                        string dstDtb = Path.Combine(boot, Path.GetFileName(f));
+                        if (File.Exists(dstDtb) && !File.Exists(dstDtb + ".bak")) File.Copy(dstDtb, dstDtb + ".bak", false);
+                        File.Copy(f, dstDtb, true);
                     }
+                    Log("  OK: BOOT actualizado.");
                 }
-                if (!binFound)
-                    Log("[PENDIENTE] Falta 'madora-ui' ARM64 junto al .exe — descárgalo de GitHub Actions.");
+                progBar.Value = 35;
 
-                // Scripts
-                string toolsDir = Path.Combine(roms, "tools");
-                Directory.CreateDirectory(toolsDir);
-                string srcScripts = Path.Combine(appDir, "installer", "scripts");
-                if (Directory.Exists(srcScripts))
+                if (Directory.Exists(roms))
                 {
-                    foreach (var s in Directory.GetFiles(srcScripts, "*.sh"))
-                        WriteUnixLf(s, Path.Combine(toolsDir, Path.GetFileName(s)));
-                    Log("[OK] Scripts creados en EASYROMS\\tools (Unix LF).");
-                }
+                    if (chkPrepEasyRoms.Checked)
+                    {
+                        Log("[2/4] Preparando estructura EASYROMS para Ports, Emuladores y Widgets...");
+                        Directory.CreateDirectory(Path.Combine(roms, "ports", "imgs"));
+                        Directory.CreateDirectory(Path.Combine(roms, "madora", "widgets"));
+                        string[] emus = { "gba", "gbc", "gb", "snes", "nes", "n64", "nds", "psx", "psp", "megadrive", "arcade" };
+                        foreach (var em in emus)
+                        {
+                            string sysP = Path.Combine(roms, em);
+                            if (Directory.Exists(sysP)) Directory.CreateDirectory(Path.Combine(sysP, "images"));
+                        }
+                        Log("  OK: Carpetas listas.");
+                    }
+                    progBar.Value = 65;
 
-                Log("--- Instalación completa ---");
-                MessageBox.Show(
-                    "¡Instalación completada!\n\nSaca la SD, ponla en tu consola y ejecuta:\nOptions → Tools → Activar Madora UI",
-                    "MADORA INSTALLER",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                    Log("[3/4] Copiando Madora UI + iconos + musica + sonidos...");
+                    string dstMadora = Path.Combine(roms, "madora");
+                    Directory.CreateDirectory(dstMadora);
+                    if (File.Exists(Path.Combine(dstMadora, "restore_es.flag"))) File.Delete(Path.Combine(dstMadora, "restore_es.flag"));
+
+                    if (Directory.Exists(Path.Combine(appDir, "assets")))
+                        CopyDir(Path.Combine(appDir, "assets"), Path.Combine(dstMadora, "assets"));
+
+                    string bin1 = Path.Combine(appDir, "madora-ui");
+                    string bin2 = Path.Combine(appDir, "dist", "madora", "madora-ui");
+                    bool hasBin = false;
+                    if (File.Exists(bin1)) { File.Copy(bin1, Path.Combine(dstMadora, "madora-ui"), true); hasBin = true; }
+                    else if (File.Exists(bin2)) { File.Copy(bin2, Path.Combine(dstMadora, "madora-ui"), true); hasBin = true; }
+
+                    File.WriteAllText(Path.Combine(dstMadora, "update.flag"), "1");
+                    Log(hasBin ? "  OK: Binario ARM64 madora-ui copiado." : "  AVISO: Falta 'madora-ui' ARM64 junto al .exe.");
+                    progBar.Value = 85;
+
+                    Log("[4/4] Instalando scripts auto-activables en EASYROMS\\tools...");
+                    string toolsDir = Path.Combine(roms, "tools");
+                    Directory.CreateDirectory(toolsDir);
+                    string srcScripts = Path.Combine(appDir, "installer", "scripts");
+                    if (Directory.Exists(srcScripts))
+                    {
+                        foreach (var s in Directory.GetFiles(srcScripts, "*.sh"))
+                            WriteUnixLf(s, Path.Combine(toolsDir, Path.GetFileName(s)));
+                    }
+                    Log("  OK: Todo instalado.");
+                }
+                progBar.Value = 100;
+
+                lblDoneSummary.Text =
+                    "Madora UI y tu DTB quedaron listos en la tarjeta SD.\n\n" +
+                    "• Si es la PRIMERA VEZ: enciende la consola y entra una sola vez a\n" +
+                    "  Options → Tools → Activar Madora UI.\n\n" +
+                    "• A partir de ahí, todas las actualizaciones futuras o restauraciones\n" +
+                    "  se aplicarán automáticamente al encender.";
             }
             catch (Exception ex)
             {
                 Log("[ERROR] " + ex.Message);
+                lblDoneSummary.Text = "Ocurrió un error: " + ex.Message;
             }
         }
 

@@ -67,7 +67,8 @@ public:
             item.subtitle = "Emulator";
             item.systemId = def.folder;
             item.kind = ItemKind::EmulatorSystem;
-            item.iconPath = assetsRoot + "/icons/glyph_emulators.png";
+            std::string sysIcon = assetsRoot + "/icons/emu_" + def.folder + ".png";
+            item.iconPath = fs::exists(sysIcon) ? sysIcon : (assetsRoot + "/icons/glyph_emulators.png");
             systems.push_back(item);
         }
         return systems;
