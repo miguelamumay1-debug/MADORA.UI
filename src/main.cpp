@@ -144,8 +144,14 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
 }
 
 static std::string findPortMasterScript() {
+    for (const auto& t : PortManager::scanTools()) {
+        std::string low = t.title;
+        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+        if (low.find("portmaster") != std::string::npos) return t.launchCmd;
+    }
     const char* paths[] = {
         "/opt/system/Tools/PortMaster/PortMaster.sh",
+        "/opt/system/Tools/PortMaster.sh",
         "/opt/tools/PortMaster/PortMaster.sh",
         "/roms/ports/PortMaster.sh",
         "/roms2/ports/PortMaster.sh"

@@ -88,7 +88,7 @@ public:
                       const ThemeColors& th, const std::string& assetsRoot,
                       const std::string& clockStr, int batteryPct, bool wifiOn, float alphaMul = 1.0f) {
         bool isDark = (th.bgTop.r < 128);
-        SDL_Texture* wm = isDark ? nullptr : texCache.get(r, assetsRoot + "/icons/madora_wordmark.png");
+        SDL_Texture* wm = texCache.get(r, assetsRoot + (isDark ? "/icons/madora_wordmark_light.png" : "/icons/madora_wordmark.png"));
         if (wm) {
             SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * alphaMul));
             SDL_Rect dst{32, 20, 120, 18};
