@@ -130,7 +130,8 @@ public:
                 float by = h * 0.5f;
                 float rClamped = static_cast<float>(std::min(rad, std::min(w, h) / 2));
                 SDL_Color borderCol = focused ? th.focusBorder : th.cardBorder;
-                float borderW = focused ? 2.1f : 1.35f;
+                SDL_Color borderCol2 = focused ? SDL_Color{178, 108, 248, 255} : th.cardBorder;
+                float borderW = focused ? 2.6f : 1.35f;
 
                 for (int py = 0; py < thH; ++py) {
                     float fy = (py + 0.5f) - (pad + by);
@@ -172,10 +173,14 @@ public:
                             float bDist = std::fabs(d + borderW * 0.5f) - borderW * 0.5f;
                             float bCov = std::max(0.0f, std::min(1.0f, 0.5f - bDist));
                             if (bCov > 0.0f) {
+                                float diagT = std::max(0.0f, std::min(1.0f, (static_cast<float>(px) / tw + static_cast<float>(py) / thH) * 0.5f));
+                                float br = borderCol.r * (1.0f - diagT) + borderCol2.r * diagT;
+                                float bg = borderCol.g * (1.0f - diagT) + borderCol2.g * diagT;
+                                float bb = borderCol.b * (1.0f - diagT) + borderCol2.b * diagT;
                                 float ba = bCov * (borderCol.a / 255.0f);
-                                bodyR = bodyR * (1.0f - ba) + borderCol.r * ba;
-                                bodyG = bodyG * (1.0f - ba) + borderCol.g * ba;
-                                bodyB = bodyB * (1.0f - ba) + borderCol.b * ba;
+                                bodyR = bodyR * (1.0f - ba) + br * ba;
+                                bodyG = bodyG * (1.0f - ba) + bg * ba;
+                                bodyB = bodyB * (1.0f - ba) + bb * ba;
                                 bodyA = std::max(bodyA, ba);
                             }
 
@@ -240,6 +245,14 @@ public:
                         rCol = std::max(0.0f, std::min(255.0f, rCol - orb1 * 10.0f + orb2 * 6.0f));
                         gCol = std::max(0.0f, std::min(255.0f, gCol + orb1 * 4.0f - orb2 * 6.0f));
                         bCol = std::max(0.0f, std::min(255.0f, bCol + orb1 * 8.0f + orb2 * 4.0f));
+
+                        // Subtle micro-dot grid (matching Flipnote/Switch-style canvas)
+                        if ((x % 16 == 8) && (y % 16 == 8)) {
+                            float dotShift = (th.bgTop.r < 128) ? 16.0f : -14.0f;
+                            rCol = std::max(0.0f, std::min(255.0f, rCol + dotShift));
+                            gCol = std::max(0.0f, std::min(255.0f, gCol + dotShift));
+                            bCol = std::max(0.0f, std::min(255.0f, bCol + dotShift));
+                        }
                         px[y * (surf->pitch / 4) + x] = SDL_MapRGBA(surf->format,
                             static_cast<Uint8>(rCol), static_cast<Uint8>(gCol), static_cast<Uint8>(bCol), 255);
                     }

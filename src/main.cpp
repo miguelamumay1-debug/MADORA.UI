@@ -656,25 +656,31 @@ int main(int argc, char* argv[]) {
                 int cols = home.colsCount();
                 switch (act) {
                     case NavAction::Left:
-                        if (home.dockIdx == -1) {
+                        if (home.dockIdx != -1) {
+                            home.dockIdx = (home.dockIdx - 1 + 6) % 6;
+                        } else if (home.widgetIdx != -1) {
+                            home.widgetIdx = (home.widgetIdx == 0) ? 1 : 0;
+                        } else {
                             if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
                             home.ensureVisible(home.selectedIdx);
-                        } else {
-                            home.dockIdx = (home.dockIdx - 1 + 6) % 6;
                         }
                         audio.play("move");
                         break;
                     case NavAction::Right:
-                        if (home.dockIdx == -1) {
+                        if (home.dockIdx != -1) {
+                            home.dockIdx = (home.dockIdx + 1) % 6;
+                        } else if (home.widgetIdx != -1) {
+                            home.widgetIdx = (home.widgetIdx == 0) ? 1 : 0;
+                        } else {
                             if (count > 0) home.selectedIdx = (home.selectedIdx + 1) % count;
                             home.ensureVisible(home.selectedIdx);
-                        } else {
-                            home.dockIdx = (home.dockIdx + 1) % 6;
                         }
                         audio.play("move");
                         break;
                     case NavAction::Down:
-                        if (home.dockIdx == -1) {
+                        if (home.widgetIdx != -1) {
+                            home.widgetIdx = -1;
+                        } else if (home.dockIdx == -1) {
                             if (home.selectedIdx + cols < count) {
                                 home.selectedIdx += cols;
                                 home.ensureVisible(home.selectedIdx);
@@ -687,9 +693,12 @@ int main(int argc, char* argv[]) {
                     case NavAction::Up:
                         if (home.dockIdx != -1) {
                             home.dockIdx = -1;
-                        } else if (home.selectedIdx - cols >= 0) {
+                        } else if (home.widgetIdx == -1 && home.selectedIdx - cols >= 0) {
                             home.selectedIdx -= cols;
                             home.ensureVisible(home.selectedIdx);
+                        } else if (home.widgetIdx == -1 && home.filter == HomeFilter::All && !home.editMode) {
+                            home.widgetIdx = (home.selectedIdx < cols / 2) ? 0 : 1;
+                            home.scrollY.target = 0.0f;
                         }
                         audio.play("move");
                         break;
@@ -775,7 +784,30 @@ int main(int argc, char* argv[]) {
                         }
                         break;
                     case NavAction::A:
-                        if (home.editMode && home.dockIdx == -1 && home.selectedIdx < count) {
+                        if (home.widgetIdx == 0 && home.dockIdx == -1) {
+                            // Jump back in! widget
+                            const AppItem* target = nullptr;
+                            if (!cfg.recentIds.empty()) {
+                                for (const auto& it : allItems) if (it.id == cfg.recentIds[0]) { target = &it; break; }
+                            }
+                            if (target && !target->launchCmd.empty()) {
+                                audio.play("open");
+                                recordRecent(target->id);
+                                pendingLaunchCmd = target->launchCmd;
+                                pendingIsRom = (target->id.rfind("rom_", 0) == 0);
+                                returnTargetState = ScreenState::Home;
+                                tintFadeAlpha = 0.0f;
+                                state = ScreenState::LaunchingFadeOut;
+                            } else {
+                                audio.play("select");
+                                home.widgetIdx = -1;
+                                home.filter = HomeFilter::Ports;
+                            }
+                        } else if (home.widgetIdx == 1 && home.dockIdx == -1) {
+                            // Live Mini Music Widget Play/Pause
+                            audio.togglePlayPause();
+                            audio.play("select");
+                        } else if (home.editMode && home.dockIdx == -1 && home.selectedIdx < count) {
                             if (home.grabIdx == -1) {
                                 home.grabIdx = home.selectedIdx;
                                 showToast("Move to target & press A to swap");
@@ -1001,7 +1033,8 @@ int main(int argc, char* argv[]) {
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             GlassCache::drawBackdrop(renderer, theme, wpTex);
-            home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.recentIds);
+            std::string curTrack = audio.tracks.empty() ? "" : audio.tracks[audio.currentTrackIdx].title;
+            home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.recentIds, curTrack, audio.isPaused);
 
             if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames || subPopup.active) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;

@@ -15,7 +15,8 @@ class HomeView {
 public:
     HomeFilter filter = HomeFilter::All;
     int selectedIdx = 0;
-    int dockIdx = -1; // -1 = grid focused, 0..4 = dock icons, 5 = Edit home
+    int dockIdx = -1;   // -1 = grid/widgets focused, 0..4 = dock icons, 5 = Edit home
+    int widgetIdx = -1; // -1 = not on top widgets, 0 = Jump Back In, 1 = Mini Music
     bool editMode = false;
     int grabIdx = -1; // Selected card index currently grabbed in editMode
     int iconSizeMode = 1; // 0=Small(5 cols), 1=Normal(4 cols), 2=Large(3 cols)
@@ -63,7 +64,7 @@ public:
     void update(float dt, int itemCount) {
         scrollY.update(dt);
         for (int i = 0; i < 128 && i < itemCount; ++i) {
-            cardScales[i].target = (dockIdx == -1 && i == selectedIdx) ? 1.055f : 1.0f;
+            cardScales[i].target = (dockIdx == -1 && widgetIdx == -1 && i == selectedIdx) ? 1.055f : 1.0f;
             cardScales[i].update(dt);
         }
     }
@@ -140,7 +141,7 @@ public:
                 int cx = bx - (cw - baseW) / 2;
                 int cy = by - (ch - baseH) / 2;
 
-                bool focused = (dockIdx == -1 && i == selectedIdx);
+                bool focused = (dockIdx == -1 && widgetIdx == -1 && i == selectedIdx);
                 bool grabbed = (editMode && i == grabIdx);
                 GlassCache::drawGlass(r, cx, cy, cw, ch, (iconSizeMode == 0) ? 20 : 24, focused || grabbed, th);
 
@@ -177,7 +178,7 @@ public:
 
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                 const ThemeColors& th, const std::vector<AppItem>& allItems, const std::string& assetsRoot,
-                const std::vector<std::string>& recentIds = {}) {
+                const std::vector<std::string>& recentIds = {}, const std::string& trackTitle = "", bool musicPaused = false) {
         (void)fontLg;
         auto items = filteredItems(allItems, recentIds);
 
@@ -202,10 +203,64 @@ public:
             drawText(r, fontSm, msg, 32, 63, th.focusBorder);
         }
 
+        int gridStartY = 98;
+        int gridClipH = 296;
+
+        // Top 2x1 Live Widgets Row on All tab (matching Switch/Flipnote Studio layout)
+        if (filter == HomeFilter::All && !editMode) {
+            int scrollOff = static_cast<int>(scrollY.current);
+            int wy = 98 - scrollOff;
+            if (wy + 108 >= 90) {
+                SDL_Rect wclip{0, 92, 640, 304};
+                SDL_RenderSetClipRect(r, &wclip);
+
+                // Widget 0: Jump back in!
+                bool w0Focus = (dockIdx == -1 && widgetIdx == 0);
+                GlassCache::drawGlass(r, 32, wy, 280, 108, 22, w0Focus, th);
+                const AppItem* recentItem = nullptr;
+                if (!recentIds.empty()) {
+                    for (const auto& it : allItems) {
+                        if (it.id == recentIds[0]) { recentItem = &it; break; }
+                    }
+                }
+                std::string rIcon = recentItem ? (!recentItem->coverPath.empty() ? recentItem->coverPath : recentItem->iconPath)
+                                               : (assetsRoot + "/icons/glyph_ports.png");
+                SDL_Texture* rTex = texCache.get(r, rIcon);
+                if (rTex) {
+                    SDL_Rect rdst{46, wy + 14, 80, 80};
+                    SDL_RenderCopy(r, rTex, nullptr, &rdst);
+                }
+                std::string rTitle = recentItem ? recentItem->title : "PortMaster";
+                if (rTitle.size() > 14) rTitle = rTitle.substr(0, 13) + ".";
+                drawText(r, fontMd, rTitle, 138, wy + 22, th.textPrimary);
+                GlassCache::drawGlass(r, 138, wy + 56, 154, 34, 17, false, th);
+                drawText(r, fontSm, "(A) Jump back in!", 215, wy + 73, th.textPrimary, true, true);
+
+                // Widget 1: Live Mini Music Player
+                bool w1Focus = (dockIdx == -1 && widgetIdx == 1);
+                GlassCache::drawGlass(r, 328, wy, 280, 108, 22, w1Focus, th);
+                SDL_Texture* mTex = texCache.get(r, assetsRoot + "/icons/glyph_music.png");
+                if (mTex) {
+                    SDL_Rect mdst{342, wy + 14, 80, 80};
+                    SDL_RenderCopy(r, mTex, nullptr, &mdst);
+                }
+                std::string tName = trackTitle.empty() ? "Madora Music" : trackTitle;
+                if (tName.size() > 15) tName = tName.substr(0, 14) + ".";
+                drawText(r, fontMd, tName, 434, wy + 20, th.textPrimary);
+                drawText(r, fontSm, musicPaused ? "Paused" : "Playing", 434, wy + 42, th.focusBorder);
+                GlassCache::drawGlass(r, 434, wy + 62, 154, 30, 15, false, th);
+                drawText(r, fontSm, musicPaused ? "▶  Play" : "❚❚  Pause", 511, wy + 77, th.textPrimary, true, true);
+
+                SDL_RenderSetClipRect(r, nullptr);
+            }
+            gridStartY = 220;
+            gridClipH = 176;
+        }
+
         if (items.empty() && filter == HomeFilter::Continue) {
             drawText(r, fontMd, "No recent games yet. Launch a Port or ROM!", 320, 230, th.textMuted, true, true);
         } else {
-            renderAndroidGrid(r, texCache, fontMd, fontSm, th, items, 98, 296);
+            renderAndroidGrid(r, texCache, fontMd, fontSm, th, items, gridStartY, gridClipH);
         }
 
         // Bottom Dock (centered frosted pill)
