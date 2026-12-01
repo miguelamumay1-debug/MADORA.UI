@@ -13,19 +13,53 @@ namespace madora {
 class PortManager {
 public:
     static std::string findAroaScript(const std::string& portsDir) {
-        const std::string candidates[] = {
-            portsDir + "/ArOa.sh",
-            portsDir + "/aroa.sh",
-            portsDir + "/aroa/ArOa.sh",
-            "/roms/ports/ArOa.sh",
-            "/roms2/ports/ArOa.sh",
-            "/roms/ports/aroa/ArOa.sh",
-            "/roms2/ports/aroa/ArOa.sh"
-        };
-        for (const auto& p : candidates) {
-            if (fs::exists(p)) return p;
+        std::vector<std::string> dirs = { portsDir, "/roms/ports", "/roms2/ports" };
+        for (const auto& d : dirs) {
+            if (!fs::exists(d) || !fs::is_directory(d)) continue;
+            for (const auto& entry : fs::directory_iterator(d)) {
+                if (entry.is_regular_file() && entry.path().extension() == ".sh") {
+                    std::string low = entry.path().stem().string();
+                    std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+                    if (low.find("aroa") != std::string::npos) return entry.path().string();
+                } else if (entry.is_directory()) {
+                    std::string sub = entry.path().string() + "/ArOa.sh";
+                    if (fs::exists(sub)) return sub;
+                }
+            }
         }
         return "";
+    }
+
+    static std::vector<AppItem> scanTools() {
+        std::vector<AppItem> tools;
+        std::unordered_set<std::string> seen;
+        const char* toolDirs[] = {
+            "/opt/system/Tools",
+            "/opt/tools",
+            "/roms/tools",
+            "/roms2/tools"
+        };
+        for (const char* td : toolDirs) {
+            if (!fs::exists(td) || !fs::is_directory(td)) continue;
+            for (const auto& entry : fs::recursive_directory_iterator(
+                     td, fs::directory_options::skip_permission_denied)) {
+                if (!entry.is_regular_file() || entry.path().extension() != ".sh") continue;
+                std::string name = entry.path().stem().string();
+                if (seen.count(name)) continue;
+                seen.insert(name);
+                AppItem t;
+                t.id = "tool_" + name;
+                t.title = name;
+                t.subtitle = "dArkOS Tool";
+                t.launchCmd = entry.path().string();
+                t.kind = ItemKind::SystemApp;
+                tools.push_back(t);
+            }
+        }
+        std::sort(tools.begin(), tools.end(), [](const AppItem& a, const AppItem& b) {
+            return a.title < b.title;
+        });
+        return tools;
     }
 
     static std::vector<AppItem> scanPorts(const std::string& portsDir, const std::string& assetsRoot) {

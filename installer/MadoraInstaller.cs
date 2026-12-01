@@ -509,6 +509,15 @@ namespace MadoraInstaller
                         foreach (var s in Directory.GetFiles(srcScripts, "*.sh"))
                             WriteUnixLf(s, Path.Combine(toolsDir, Path.GetFileName(s)));
                     }
+                    string srcPorts = Path.Combine(appDir, "installer", "ports");
+                    if (Directory.Exists(srcPorts))
+                    {
+                        foreach (var p in Directory.GetFiles(srcPorts, "*.sh"))
+                        {
+                            string dstP = Path.Combine(roms, "ports", Path.GetFileName(p));
+                            if (!File.Exists(dstP)) WriteUnixLf(p, dstP);
+                        }
+                    }
                     Log("  OK: Todo instalado.");
                 }
                 progBar.Value = 100;

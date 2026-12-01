@@ -4,6 +4,7 @@
 #include "../core/Types.hpp"
 #include "../core/AudioManager.hpp"
 #include "../core/SystemBackend.hpp"
+#include "../core/PortManager.hpp"
 #include "../core/InputManager.hpp"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
@@ -35,6 +36,7 @@ public:
     std::function<void(bool)> onSwapABChanged;
     std::function<void(bool)> onThemeChanged;
     std::function<void(int)> onIconSizeChanged;
+    std::function<void(const std::string&)> onLaunchTool;
 
     void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
         categories.clear();
@@ -113,6 +115,19 @@ public:
         pm.options.push_back({"pm_dir", "Ports Folder", "Active path", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
         pm.options.push_back({"wid_dir", "Widgets Folder", "Custom Home images", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
         categories.push_back(pm);
+
+        SettingCategory toolsCat{"tools", "Tools (dArkOS)", "System scripts & PortMaster", {}};
+        auto scannedTools = PortManager::scanTools();
+        if (scannedTools.empty()) {
+            toolsCat.options.push_back({"no_tools", "No Tools Found", "/opt/system/Tools or /roms/tools", SettingType::Info, false, 0, 0, 0, {}, "Empty", nullptr});
+        } else {
+            for (const auto& t : scannedTools) {
+                std::string cmd = t.launchCmd;
+                toolsCat.options.push_back({t.id, t.title, "Run dArkOS script", SettingType::Action, false, 0, 0, 0, {}, "",
+                    [this, cmd]() { if (onLaunchTool) onLaunchTool(cmd); }});
+            }
+        }
+        categories.push_back(toolsCat);
 
         SettingCategory quit{"quit", "Power & Quit", "Restart or Shutdown", {}};
         quit.options.push_back({"restart_ui", "Restart Madora", "Reload frontend", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -236,12 +251,16 @@ public:
 
         int lx = 32, ly = 118 + offsetY, lw = 204, lh = 336;
         GlassCache::drawGlass(r, lx, ly, lw, lh, 22, !inOptionsPane, th, a);
+        bool isDark = (th.bgTop.r < 128);
+        SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
 
-        for (int i = 0; i < (int)categories.size(); ++i) {
-            int iy = ly + 14 + i * 51;
+        int catStart = std::max(0, selectedCat - 5);
+        for (int i = catStart; i < (int)categories.size() && i < catStart + 6; ++i) {
+            int rowIdx = i - catStart;
+            int iy = ly + 14 + rowIdx * 51;
             bool sel = (i == selectedCat);
             if (sel) {
-                GlassCache::drawGlass(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, {226, 242, 255, 248});
+                GlassCache::drawGlass(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, selTint);
             }
             drawText(r, fontMd, categories[i].title, lx + 22, iy + 11, th.textPrimary, false, false, a);
         }
@@ -250,11 +269,13 @@ public:
         GlassCache::drawGlass(r, rx, ry, rw, rh, 22, inOptionsPane, th, a);
 
         const auto& opts = categories[selectedCat].options;
-        for (int i = 0; i < (int)opts.size(); ++i) {
-            int oy = ry + 14 + i * 52;
+        int optStart = std::max(0, selectedOpt - 5);
+        for (int i = optStart; i < (int)opts.size() && i < optStart + 6; ++i) {
+            int rowIdx = i - optStart;
+            int oy = ry + 14 + rowIdx * 52;
             bool sel = (inOptionsPane && i == selectedOpt);
             if (sel) {
-                GlassCache::drawGlass(r, rx + 12, oy, rw - 24, 44, 14, true, th, a, {226, 242, 255, 248});
+                GlassCache::drawGlass(r, rx + 12, oy, rw - 24, 44, 14, true, th, a, selTint);
             }
             drawText(r, fontSm, opts[i].label, rx + 24, oy + 6, th.textPrimary, false, false, a);
             drawText(r, fontSm, opts[i].description, rx + 24, oy + 24, th.textMuted, false, false, a);

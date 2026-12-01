@@ -248,6 +248,15 @@ int main(int argc, char* argv[]) {
         saveConfig(cfg, cfgPath);
     };
     settings.onRefreshPorts = rebuildItems;
+    settings.onLaunchTool = [&](const std::string& toolPath) {
+        settings.anim.close();
+        audio.play("open");
+        audio.pauseBgm();
+        pendingLaunchCmd = toolPath;
+        pendingIsRom = false;
+        tintFadeAlpha = 0.0f;
+        state = ScreenState::LaunchingFadeOut;
+    };
     settings.onQuitApp = [&]() {
         saveConfig(cfg, cfgPath);
         running = false;
