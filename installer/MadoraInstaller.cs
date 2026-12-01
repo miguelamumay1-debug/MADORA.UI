@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Text;
 using System.Windows.Forms;
 
@@ -464,7 +465,7 @@ namespace MadoraInstaller
                     }
                     progBar.Value = 65;
 
-                    Log("[3/4] Copiando Madora UI + iconos + musica + sonidos...");
+                    Log("[3/4] Descargando ultima version de Madora UI desde GitHub...");
                     string dstMadora = Path.Combine(roms, "madora");
                     Directory.CreateDirectory(dstMadora);
                     if (File.Exists(Path.Combine(dstMadora, "restore_es.flag"))) File.Delete(Path.Combine(dstMadora, "restore_es.flag"));
@@ -472,27 +473,49 @@ namespace MadoraInstaller
                     if (Directory.Exists(Path.Combine(appDir, "assets")))
                         CopyDir(Path.Combine(appDir, "assets"), Path.Combine(dstMadora, "assets"));
 
-                    string bin1 = Path.Combine(appDir, "madora-ui");
+                    string localBin = Path.Combine(appDir, "madora-ui");
+                    bool downloaded = false;
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
+                        using (var wc = new WebClient())
+                        {
+                            wc.Headers.Add("User-Agent", "MadoraInstaller/1.0");
+                            string url = "https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/madora-ui";
+                            wc.DownloadFile(url, localBin + ".tmp");
+                            if (File.Exists(localBin + ".tmp") && new FileInfo(localBin + ".tmp").Length > 10000)
+                            {
+                                File.Copy(localBin + ".tmp", localBin, true);
+                                File.Delete(localBin + ".tmp");
+                                downloaded = true;
+                                Log("  OK: Ultima version ARM64 descargada automaticamente.");
+                            }
+                        }
+                    }
+                    catch (Exception dlEx)
+                    {
+                        Log("  [AVISO] No se pudo descargar online (" + dlEx.Message + "); buscando copia local...");
+                    }
+
                     string bin2 = Path.Combine(appDir, "dist", "madora", "madora-ui");
                     string dlDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
                     string bin3 = Path.Combine(dlDir, "madora-ui");
                     string bin4 = Path.Combine(dlDir, "madora-ui-arm64", "madora-ui");
                     string foundBin = "";
-                    foreach (var cand in new[] { bin1, bin2, bin3, bin4 })
+                    foreach (var cand in new[] { localBin, bin2, bin3, bin4 })
                     {
                         if (File.Exists(cand)) { foundBin = cand; break; }
                     }
                     if (!string.IsNullOrEmpty(foundBin))
                     {
                         File.Copy(foundBin, Path.Combine(dstMadora, "madora-ui"), true);
-                        Log("  OK: Binario ARM64 madora-ui copiado desde " + foundBin);
+                        Log("  OK: Binario ARM64 instalado en la SD" + (downloaded ? " (actualizado)." : " (copia local)."));
                     }
                     else
                     {
-                        Log("  [ERROR] Falta el archivo 'madora-ui' (ARM64).");
-                        Log("          Descarga 'madora-ui-arm64' de GitHub Actions y pon 'madora-ui' junto a este .exe.");
+                        Log("  [ERROR] No se encontro 'madora-ui' ni se pudo descargar.");
                         MessageBox.Show(
-                            "Falta el ejecutable 'madora-ui' (ARM64).\n\nDescarga el artifact 'madora-ui-arm64' desde GitHub Actions, extrae 'madora-ui' junto a MADORA INSTALLER.exe (o en Descargas) y vuelve a instalar.",
+                            "No se pudo descargar 'madora-ui' de GitHub Releases ni se encontro una copia local.\nVerifica que el ultimo build en GitHub Actions haya terminado.",
                             "Falta binario ARM64",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Warning);

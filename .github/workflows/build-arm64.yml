@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-arm64:
     runs-on: ubuntu-24.04-arm
@@ -28,9 +31,17 @@ jobs:
           cp build/madora-ui dist/madora/
           cp -r assets dist/madora/
           cp -r boot dist/madora/
+          echo "${{ github.sha }}" > dist/version.txt
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: madora-ui-arm64
           path: dist/madora
+
+      - name: Publish Latest Release for MADORA INSTALLER
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Madora UI Latest" --notes "Auto-built ARM64 release for RK3326"
+          gh release upload latest dist/madora/madora-ui dist/version.txt --clobber
