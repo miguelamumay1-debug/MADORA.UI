@@ -30,6 +30,8 @@ public:
     std::function<void()> onOpenEditHome;
     std::function<void()> onRefreshPorts;
     std::function<void()> onQuitApp;
+    std::function<void()> onRebootAnim;
+    std::function<void()> onShutdownAnim;
     std::function<void(bool)> onSwapABChanged;
 
     void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
@@ -110,9 +112,9 @@ public:
         quit.options.push_back({"restart_ui", "Restart Madora", "Reload frontend", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onQuitApp) onQuitApp(); }});
         quit.options.push_back({"reboot", "Reboot System", "Restart handheld", SettingType::Action, false, 0, 0, 0, {}, "",
-            []() { SystemBackend::rebootSystem(); }});
+            [this]() { if (onRebootAnim) onRebootAnim(); else SystemBackend::rebootSystem(); }});
         quit.options.push_back({"poweroff", "Shutdown", "Power off safely", SettingType::Action, false, 0, 0, 0, {}, "",
-            []() { SystemBackend::shutdownSystem(); }});
+            [this]() { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }});
         categories.push_back(quit);
     }
 
@@ -259,7 +261,7 @@ public:
             else if (opts[i].type == SettingType::Info) valStr = opts[i].infoText;
             else if (opts[i].type == SettingType::Action) valStr = ">";
 
-            drawText(r, fontSm, valStr, rx + rw - 24, oy + 14, th.textPrimary, false, false, a);
+            drawTextRight(r, fontSm, valStr, rx + rw - 24, oy + 14, th.textPrimary, a);
         }
 
         if (wifiModalOpen) {

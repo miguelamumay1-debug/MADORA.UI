@@ -14,7 +14,9 @@ enum class ScreenState {
     EditHome,
     OnScreenKeyboard,
     LaunchingFadeOut,
-    ReturningFadeIn
+    ReturningFadeIn,
+    PowerOffFadeOut,
+    RebootFadeOut
 };
 
 enum class HomeFilter {

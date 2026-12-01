@@ -28,12 +28,15 @@ enum class NavAction {
     R1,
     Start,
     Select,
-    SearchCombo // FN+X or Y/F
+    SearchCombo, // FN+X or Y/F
+    QuitCombo    // START+SELECT
 };
 
 class InputManager {
 public:
     bool fnHeld = false;
+    bool startHeld = false;
+    bool selectHeld = false;
     bool swapAB = false;
 
     void init() {
@@ -248,11 +251,19 @@ private:
 
                         case 704: // 0x2C0 HBTN_SELECT
                         case 314: // BTN_SELECT
-                            if (down) out.push_back(NavAction::Select);
+                            selectHeld = down;
+                            if (down) {
+                                if (startHeld) out.push_back(NavAction::QuitCombo);
+                                else out.push_back(NavAction::Select);
+                            }
                             break;
                         case 705: // 0x2C1 HBTN_START
                         case 315: // BTN_START
-                            if (down) out.push_back(NavAction::Start);
+                            startHeld = down;
+                            if (down) {
+                                if (selectHeld) out.push_back(NavAction::QuitCombo);
+                                else out.push_back(NavAction::Start);
+                            }
                             break;
                         case 708: // 0x2C4 HGPIO BTN_F (FN)
                             fnHeld = down;

@@ -230,4 +230,20 @@ inline void drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, i
     SDL_FreeSurface(surf);
 }
 
+inline void drawTextRight(SDL_Renderer* r, TTF_Font* font, const std::string& text, int rightX, int y,
+                          SDL_Color col, float alphaMul = 1.0f) {
+    if (!font || text.empty()) return;
+    SDL_Surface* surf = TTF_RenderUTF8_Blended(font, text.c_str(), col);
+    if (!surf) return;
+    SDL_Texture* tex = SDL_CreateTextureFromSurface(r, surf);
+    if (tex) {
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
+        SDL_Rect dst{rightX - surf->w, y, surf->w, surf->h};
+        SDL_RenderCopy(r, tex, nullptr, &dst);
+        SDL_DestroyTexture(tex);
+    }
+    SDL_FreeSurface(surf);
+}
+
 } // namespace madora

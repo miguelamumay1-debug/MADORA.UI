@@ -52,31 +52,28 @@ int main(int argc, char* argv[]) {
     IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
     TTF_Init();
 
-    SDL_Window* window = SDL_CreateWindow(
-        "Madora UI",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        640, 480,
-        SDL_WINDOW_SHOWN
-    );
-    SDL_Renderer* renderer = SDL_CreateRenderer(
-        window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC
-    );
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_RenderSetLogicalSize(renderer, 640, 480);
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    auto createWindowAndRenderer = [&]() {
+        window = SDL_CreateWindow(
+            "Madora UI",
+            SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+            640, 480,
+            SDL_WINDOW_SHOWN
+        );
+        renderer = SDL_CreateRenderer(
+            window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC
+        );
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_RenderSetLogicalSize(renderer, 640, 480);
+    };
+    createWindowAndRenderer();
 
     std::string assetsRoot = findAssetsRoot();
     std::string fontPath = findFontPath(assetsRoot);
     TTF_Font* fontLg = TTF_OpenFont(fontPath.c_str(), 26);
     TTF_Font* fontMd = TTF_OpenFont(fontPath.c_str(), 17);
     TTF_Font* fontSm = TTF_OpenFont(fontPath.c_str(), 13);
-
-    AudioManager audio;
-    audio.init(assetsRoot);
-    audio.setMasterVolume(80);
-    audio.play("startup"); // Plays uploaded Madora voice/chime
-
-    InputManager input;
-    input.init();
 
     MadoraConfig cfg;
     if (fs::exists("/roms2") && !fs::exists("/roms/ports")) {
@@ -86,6 +83,14 @@ int main(int argc, char* argv[]) {
     }
     if (fs::exists("./ports")) cfg.portsDirectory = "./ports";
     if (fs::exists(assetsRoot + "/widgets")) cfg.widgetsDirectory = assetsRoot + "/widgets";
+
+    AudioManager audio;
+    audio.init(assetsRoot);
+    audio.setMasterVolume(cfg.systemVolume);
+    audio.play("startup");
+
+    InputManager input;
+    input.init();
 
     ThemeColors theme;
     TextureCache texCache;
@@ -103,9 +108,10 @@ int main(int argc, char* argv[]) {
 
     auto rebuildItems = [&]() {
         allItems.clear();
+        std::string aroaSh = PortManager::findAroaScript(cfg.portsDirectory);
         allItems.push_back({"store", "Madora Store", "Download Ports & Apps", assetsRoot + "/icons/glyph_store.png", "", "", "", ItemKind::StoreApp, 1, 1, true});
         allItems.push_back({"ports_hub", "PortMaster", "All Installed Ports", assetsRoot + "/icons/glyph_ports.png", "", "", "", ItemKind::PortsHub, 1, 1, true});
-        allItems.push_back({"music_player", "Music", "Ambient Audio", assetsRoot + "/icons/glyph_music.png", "", "", "", ItemKind::SystemApp, 1, 1, true});
+        allItems.push_back({"music_player", "Music (ArOa)", "ArOa Player", assetsRoot + "/icons/glyph_music.png", "", aroaSh, "", ItemKind::SystemApp, 1, 1, true});
         allItems.push_back({"apps_hub", "Apps", "Utilities & Media", assetsRoot + "/icons/glyph_apps.png", "", "", "", ItemKind::SystemApp, 1, 1, true});
 
         for (auto& p : PortManager::scanPorts(cfg.portsDirectory, assetsRoot)) {
@@ -124,6 +130,7 @@ int main(int argc, char* argv[]) {
     ScreenState state = ScreenState::BootIntro;
     float bootTimer = 0.0f;
     float tintFadeAlpha = 0.0f;
+    float powerFadeAlpha = 0.0f;
     std::string pendingLaunchCmd;
     bool pendingIsRom = false;
 
@@ -148,6 +155,20 @@ int main(int argc, char* argv[]) {
     settings.onSwapABChanged = [&](bool swapped) { input.swapAB = swapped; };
     settings.onRefreshPorts = rebuildItems;
     settings.onQuitApp = [&]() { running = false; };
+    settings.onRebootAnim = [&]() {
+        settings.anim.close();
+        audio.pauseBgm();
+        audio.play("back");
+        powerFadeAlpha = 0.0f;
+        state = ScreenState::RebootFadeOut;
+    };
+    settings.onShutdownAnim = [&]() {
+        settings.anim.close();
+        audio.pauseBgm();
+        audio.play("back");
+        powerFadeAlpha = 0.0f;
+        state = ScreenState::PowerOffFadeOut;
+    };
     store.onPortInstalled = rebuildItems;
     settings.buildCategories(cfg, audio);
 
@@ -178,9 +199,31 @@ int main(int argc, char* argv[]) {
 
         for (NavAction act : actions) {
             if (state == ScreenState::BootIntro) {
-                // Allow skipping intro after 0.5s with A/Start
                 if ((act == NavAction::A || act == NavAction::Start) && bootTimer > 0.5f) {
                     bootTimer = 2.6f;
+                }
+                continue;
+            }
+            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
+                continue;
+            }
+            if (act == NavAction::QuitCombo) {
+                audio.play("back");
+                if (state == ScreenState::EmulatorGames) {
+                    emuPopup.close();
+                    home.selectedIdx = 0;
+                    home.scrollY.snap(0.0f);
+                    state = ScreenState::Home;
+                } else if (state == ScreenState::Settings && settings.anim.active) {
+                    settings.anim.close();
+                    state = ScreenState::Home;
+                } else if (state == ScreenState::Store && store.anim.active) {
+                    store.anim.close();
+                    state = ScreenState::Home;
+                } else {
+                    audio.pauseBgm();
+                    powerFadeAlpha = 0.0f;
+                    state = ScreenState::PowerOffFadeOut;
                 }
                 continue;
             }
@@ -363,6 +406,8 @@ int main(int argc, char* argv[]) {
                                 pendingIsRom = false;
                                 tintFadeAlpha = 0.0f;
                                 state = ScreenState::LaunchingFadeOut;
+                            } else {
+                                audio.play("error");
                             }
                         }
                         break;
@@ -380,7 +425,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // Update animations
+        // Update animations & state transitions
         if (state == ScreenState::BootIntro) {
             bootTimer += dt;
             if (bootTimer >= 2.6f) {
@@ -390,16 +435,44 @@ int main(int argc, char* argv[]) {
         } else if (state == ScreenState::LaunchingFadeOut) {
             tintFadeAlpha = clamp01(tintFadeAlpha + dt * 3.5f);
             if (tintFadeAlpha >= 1.0f) {
+                // Release DRM/Video, Audio, and Evdev so child Port/Emulator owns hardware cleanly
+                input.shutdown();
+                audio.shutdown();
+                GlassCache::clear();
+                texCache.clear();
+                SDL_DestroyRenderer(renderer);
+                SDL_DestroyWindow(window);
+                SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+
                 if (pendingIsRom) EmulatorManager::launchRom(pendingLaunchCmd);
                 else PortManager::launchPort(pendingLaunchCmd);
                 pendingLaunchCmd.clear();
+
+                // Restore Madora UI display, audio, and input
+                SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+                createWindowAndRenderer();
+                audio.init(assetsRoot);
+                audio.setMasterVolume(cfg.systemVolume);
+                audio.setBgmEnabled(cfg.bgmEnabled);
+                audio.setSfxEnabled(cfg.uiSoundsEnabled);
                 audio.resumeBgm();
+                input.init();
+                input.swapAB = cfg.swapAB;
+
+                lastTick = SDL_GetPerformanceCounter();
                 state = ScreenState::ReturningFadeIn;
             }
         } else if (state == ScreenState::ReturningFadeIn) {
             tintFadeAlpha = clamp01(tintFadeAlpha - dt * 3.0f);
             if (tintFadeAlpha <= 0.0f) {
                 state = pendingIsRom ? ScreenState::EmulatorGames : ScreenState::Home;
+            }
+        } else if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
+            powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
+            if (powerFadeAlpha >= 1.0f) {
+                running = false;
+                if (state == ScreenState::RebootFadeOut) SystemBackend::rebootSystem();
+                else SystemBackend::shutdownSystem();
             }
         }
 
@@ -414,7 +487,6 @@ int main(int argc, char* argv[]) {
 
         // Render
         if (state == ScreenState::BootIntro) {
-            // Clean white intro matching xifan/madora boot logo + EILYN_(MV).mp4 style
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
             SDL_RenderClear(renderer);
 
@@ -473,6 +545,15 @@ int main(int argc, char* argv[]) {
 
             if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, tintFadeAlpha);
+            }
+
+            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
+                float p = easeOutCubic(powerFadeAlpha);
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {16, 20, 28, 255}, p);
+                GlassCache::drawGlass(renderer, 180, 188, 280, 104, 24, false, theme, 1.0f - p * 0.4f);
+                drawText(renderer, fontMd,
+                         state == ScreenState::RebootFadeOut ? "Restarting Madora..." : "Shutting down...",
+                         320, 240, theme.textPrimary, true, true, 1.0f - p * 0.3f);
             }
         }
 

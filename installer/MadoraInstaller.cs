@@ -474,12 +474,30 @@ namespace MadoraInstaller
 
                     string bin1 = Path.Combine(appDir, "madora-ui");
                     string bin2 = Path.Combine(appDir, "dist", "madora", "madora-ui");
-                    bool hasBin = false;
-                    if (File.Exists(bin1)) { File.Copy(bin1, Path.Combine(dstMadora, "madora-ui"), true); hasBin = true; }
-                    else if (File.Exists(bin2)) { File.Copy(bin2, Path.Combine(dstMadora, "madora-ui"), true); hasBin = true; }
-
+                    string dlDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                    string bin3 = Path.Combine(dlDir, "madora-ui");
+                    string bin4 = Path.Combine(dlDir, "madora-ui-arm64", "madora-ui");
+                    string foundBin = "";
+                    foreach (var cand in new[] { bin1, bin2, bin3, bin4 })
+                    {
+                        if (File.Exists(cand)) { foundBin = cand; break; }
+                    }
+                    if (!string.IsNullOrEmpty(foundBin))
+                    {
+                        File.Copy(foundBin, Path.Combine(dstMadora, "madora-ui"), true);
+                        Log("  OK: Binario ARM64 madora-ui copiado desde " + foundBin);
+                    }
+                    else
+                    {
+                        Log("  [ERROR] Falta el archivo 'madora-ui' (ARM64).");
+                        Log("          Descarga 'madora-ui-arm64' de GitHub Actions y pon 'madora-ui' junto a este .exe.");
+                        MessageBox.Show(
+                            "Falta el ejecutable 'madora-ui' (ARM64).\n\nDescarga el artifact 'madora-ui-arm64' desde GitHub Actions, extrae 'madora-ui' junto a MADORA INSTALLER.exe (o en Descargas) y vuelve a instalar.",
+                            "Falta binario ARM64",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                    }
                     File.WriteAllText(Path.Combine(dstMadora, "update.flag"), "1");
-                    Log(hasBin ? "  OK: Binario ARM64 madora-ui copiado." : "  AVISO: Falta 'madora-ui' ARM64 junto al .exe.");
                     progBar.Value = 85;
 
                     Log("[4/4] Instalando scripts auto-activables en EASYROMS\\tools...");
