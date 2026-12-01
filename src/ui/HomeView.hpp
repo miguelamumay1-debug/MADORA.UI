@@ -17,6 +17,11 @@ public:
     int selectedIdx = 0;
     int dockIdx = -1; // -1 = grid focused, 0..4 = dock icons, 5 = Edit home
     bool editMode = false;
+    int iconSizeMode = 1; // 0=Small(5 cols), 1=Normal(4 cols), 2=Large(3 cols)
+
+    int colsCount() const {
+        return (iconSizeMode == 0) ? 5 : ((iconSizeMode == 2) ? 3 : 4);
+    }
 
     AnimValue scrollY;
     AnimValue cardScales[128];
@@ -57,15 +62,18 @@ public:
         }
     }
 
-    void ensureVisible(int idx, int cols = 4) {
+    void ensureVisible(int idx) {
+        int cols = colsCount();
+        int cardSize = (iconSizeMode == 0) ? 104 : ((iconSizeMode == 2) ? 180 : 132);
+        int gap = (iconSizeMode == 0) ? 14 : ((iconSizeMode == 2) ? 18 : 16);
         int row = idx / cols;
-        int cellH = 148;
+        int cellH = cardSize + gap;
         int targetTop = row * cellH;
         int viewH = 296;
         if (targetTop < static_cast<int>(scrollY.target)) {
             scrollY.target = static_cast<float>(targetTop);
-        } else if (targetTop + 132 > static_cast<int>(scrollY.target) + viewH) {
-            scrollY.target = static_cast<float>(targetTop + 132 - viewH);
+        } else if (targetTop + cardSize > static_cast<int>(scrollY.target) + viewH) {
+            scrollY.target = static_cast<float>(targetTop + cardSize - viewH);
         }
         if (scrollY.target < 0.0f) scrollY.target = 0.0f;
     }
@@ -73,7 +81,8 @@ public:
     void renderTopBar(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontSm,
                       const ThemeColors& th, const std::string& assetsRoot,
                       const std::string& clockStr, int batteryPct, bool wifiOn, float alphaMul = 1.0f) {
-        SDL_Texture* wm = texCache.get(r, assetsRoot + "/icons/madora_wordmark.png");
+        bool isDark = (th.bgTop.r < 128);
+        SDL_Texture* wm = isDark ? nullptr : texCache.get(r, assetsRoot + "/icons/madora_wordmark.png");
         if (wm) {
             SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * alphaMul));
             SDL_Rect dst{32, 20, 120, 18};
@@ -102,13 +111,16 @@ public:
         SDL_Rect clip{0, startY - 8, 640, clipH + 16};
         SDL_RenderSetClipRect(r, &clip);
 
-        const int startX = 32, cardSize = 132, gap = 16;
+        const int cols = colsCount();
+        const int cardSize = (iconSizeMode == 0) ? 104 : ((iconSizeMode == 2) ? 180 : 132);
+        const int gap = (iconSizeMode == 0) ? 14 : ((iconSizeMode == 2) ? 18 : 16);
+        const int startX = 32;
         int col = 0, row = 0;
         int scrollOffset = static_cast<int>(scrollY.current);
 
         for (int i = 0; i < (int)items.size(); ++i) {
             int span = std::min(2, items[i].spanX);
-            if (col + span > 4) { col = 0; row++; }
+            if (col + span > cols) { col = 0; row++; }
 
             int baseW = cardSize * span + gap * (span - 1);
             int baseH = cardSize;
@@ -123,7 +135,7 @@ public:
                 int cy = by - (ch - baseH) / 2;
 
                 bool focused = (dockIdx == -1 && i == selectedIdx);
-                GlassCache::drawGlass(r, cx, cy, cw, ch, 24, focused, th);
+                GlassCache::drawGlass(r, cx, cy, cw, ch, (iconSizeMode == 0) ? 20 : 24, focused, th);
 
                 const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
                 SDL_Texture* tex = texCache.get(r, imgPath);
@@ -133,8 +145,8 @@ public:
                         SDL_Rect dst{cx + 8, cy + 8, cw - 16, ch - 16};
                         SDL_RenderCopy(r, tex, nullptr, &dst);
                     } else {
-                        int iconSz = 74;
-                        SDL_Rect dst{cx + (cw - iconSz) / 2, cy + 14, iconSz, iconSz};
+                        int iconSz = (cw * 56) / 100;
+                        SDL_Rect dst{cx + (cw - iconSz) / 2, cy + (ch - iconSz) / 2 - 10, iconSz, iconSz};
                         SDL_RenderCopy(r, tex, nullptr, &dst);
                     }
                 } else {
@@ -143,14 +155,15 @@ public:
 
                 if (items[i].kind != ItemKind::CustomWidget) {
                     std::string shortTitle = items[i].title;
-                    if (shortTitle.size() > 14) shortTitle = shortTitle.substr(0, 13) + ".";
-                    drawText(r, fontSm, shortTitle, cx + cw / 2, cy + ch - 20,
+                    int maxChars = (iconSizeMode == 0) ? 10 : ((iconSizeMode == 2) ? 18 : 14);
+                    if ((int)shortTitle.size() > maxChars) shortTitle = shortTitle.substr(0, maxChars - 1) + ".";
+                    drawText(r, fontSm, shortTitle, cx + cw / 2, cy + ch - 18,
                              focused ? th.textPrimary : th.textMuted, true, true);
                 }
             }
 
             col += span;
-            if (col >= 4) { col = 0; row++; }
+            if (col >= cols) { col = 0; row++; }
         }
         SDL_RenderSetClipRect(r, nullptr);
     }

@@ -28,6 +28,8 @@ enum class NavAction {
     R1,
     Start,
     Select,
+    VolUp,
+    VolDown,
     SearchCombo, // FN+X or Y/F
     QuitCombo    // START+SELECT
 };
@@ -168,6 +170,8 @@ private:
             case SDLK_e:      return NavAction::R1;
             case SDLK_f:      return NavAction::SearchCombo;
             case SDLK_SPACE:  return NavAction::Start;
+            case SDLK_EQUALS: return NavAction::VolUp;
+            case SDLK_MINUS:  return NavAction::VolDown;
             default:          return NavAction::None;
         }
     }
@@ -267,6 +271,12 @@ private:
                             break;
                         case 708: // 0x2C4 HGPIO BTN_F (FN)
                             fnHeld = down;
+                            break;
+                        case 115: // KEY_VOLUMEUP (rg351-keys)
+                            if (down) out.push_back(NavAction::VolUp);
+                            break;
+                        case 114: // KEY_VOLUMEDOWN (rg351-keys)
+                            if (down) out.push_back(NavAction::VolDown);
                             break;
                         default: break;
                     }

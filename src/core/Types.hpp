@@ -102,10 +102,15 @@ struct MadoraConfig {
     // UI Settings (ES equivalent)
     std::string transitionStyle = "Slide+Fade";
     std::string accentTint = "Sky Blue";
+    bool darkMode = false;
+    int iconSize = 1; // 0=Small (5 cols), 1=Normal (4 cols), 2=Large (3 cols)
     int screenSaverMinutes = 5;
     bool showFps = false;
     bool onScreenHelp = true;
     bool clock24h = true;
+
+    // Pinned emulator games / ports on Home
+    std::vector<std::string> pinnedIds;
 
     // Sound Settings (ES equivalent)
     int systemVolume = 80;

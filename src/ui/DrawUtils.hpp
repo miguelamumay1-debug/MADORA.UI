@@ -20,6 +20,25 @@ struct ThemeColors {
     SDL_Color textPrimary {24, 30, 40, 255};
     SDL_Color textMuted   {102, 116, 134, 255};
     SDL_Color tintOverlay {234, 244, 255, 255};
+
+    static ThemeColors light() {
+        return ThemeColors{};
+    }
+
+    static ThemeColors dark() {
+        ThemeColors d;
+        d.bgTop       = {18, 22, 30, 255};
+        d.bgBottom    = {12, 15, 22, 255};
+        d.cardBg      = {32, 38, 50, 232};
+        d.cardBorder  = {64, 78, 102, 210};
+        d.focusBorder = {96, 184, 255, 255};
+        d.focusGlow   = {80, 170, 255, 115};
+        d.shadow      = {0, 0, 0, 95};
+        d.textPrimary = {240, 244, 250, 255};
+        d.textMuted   = {150, 164, 184, 255};
+        d.tintOverlay = {14, 18, 26, 255};
+        return d;
+    }
 };
 
 inline void setColor(SDL_Renderer* r, SDL_Color c, float alphaMul = 1.0f) {
@@ -62,8 +81,9 @@ public:
     }
 
     static void drawGlass(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
-                          const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {255, 255, 255, 236}) {
+                          const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {0, 0, 0, 0}) {
         if (w <= 0 || h <= 0) return;
+        if (tintFill.a == 0) tintFill = th.cardBg;
         const int pad = 10;
         std::string key = std::to_string(w) + "x" + std::to_string(h) + "_r" + std::to_string(rad) +
                           "_f" + (focused ? "1" : "0") + "_" +
@@ -167,7 +187,12 @@ public:
     }
 
     static void drawBackdrop(SDL_Renderer* r, const ThemeColors& th) {
+        if (bgTex_ && lastBgR_ != th.bgTop.r) {
+            SDL_DestroyTexture(bgTex_);
+            bgTex_ = nullptr;
+        }
         if (!bgTex_) {
+            lastBgR_ = th.bgTop.r;
             SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, 640, 480, 32, SDL_PIXELFORMAT_RGBA32);
             if (surf) {
                 Uint32* px = static_cast<Uint32*>(surf->pixels);
@@ -207,6 +232,7 @@ public:
 private:
     static inline std::unordered_map<std::string, SDL_Texture*> cache_;
     static inline SDL_Texture* bgTex_ = nullptr;
+    static inline Uint8 lastBgR_ = 0;
 };
 
 inline void drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, int x, int y,

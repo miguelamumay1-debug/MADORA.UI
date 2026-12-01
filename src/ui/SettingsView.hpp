@@ -33,21 +33,27 @@ public:
     std::function<void()> onRebootAnim;
     std::function<void()> onShutdownAnim;
     std::function<void(bool)> onSwapABChanged;
+    std::function<void(bool)> onThemeChanged;
+    std::function<void(int)> onIconSizeChanged;
 
     void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
         categories.clear();
 
-        SettingCategory ui{"ui", "UI Settings", "Theme, transitions & Home", {}};
-        ui.options.push_back({"accent", "Theme Accent", "Glass border & tint", SettingType::Cycle, false, 0, 0, 0,
-            {"Sky Blue", "Mint", "Lavender", "Peach"}, "", [&cfg]() { (void)cfg; }});
-        ui.options.push_back({"trans", "Transitions", "Popup & fade style", SettingType::Cycle, false, 0, 0, 0,
-            {"Slide+Fade", "Tinted Pop", "Instant"}, "", nullptr});
+        SettingCategory ui{"ui", "UI Settings", "Theme, icon size & Home", {}};
+        ui.options.push_back({"theme_mode", "Theme Mode", "Light / Dark frosted glass", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
+            {"Light", "Dark"}, "", [&cfg, this]() {
+                cfg.darkMode = (categories[0].options[0].intVal == 1);
+                if (onThemeChanged) onThemeChanged(cfg.darkMode);
+            }});
+        ui.options.push_back({"icon_size", "Icon Size", "Grid card density", SettingType::Cycle, false, cfg.iconSize, 0, 0,
+            {"Small", "Normal", "Large"}, "", [&cfg, this]() {
+                cfg.iconSize = categories[0].options[1].intVal;
+                if (onIconSizeChanged) onIconSizeChanged(cfg.iconSize);
+            }});
         ui.options.push_back({"fps", "Show Framerate", "Live 60 FPS overlay", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
             [&cfg, this]() { cfg.showFps = categories[0].options[2].boolVal; }});
-        ui.options.push_back({"help", "On-Screen Help", "Show button hints", SettingType::Toggle, cfg.onScreenHelp, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.onScreenHelp = categories[0].options[3].boolVal; }});
         ui.options.push_back({"clock24", "24-Hour Clock", "Top bar clock format", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.clock24h = categories[0].options[4].boolVal; }});
+            [&cfg, this]() { cfg.clock24h = categories[0].options[3].boolVal; }});
         ui.options.push_back({"edithome", "Edit Home", "Widgets & layout", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
         categories.push_back(ui);
