@@ -1,13 +1,28 @@
 #pragma once
 #include <SDL2/SDL_mixer.h>
 #include <string>
+#include <vector>
 #include <unordered_map>
+#include <filesystem>
+#include <algorithm>
+
+namespace fs = std::filesystem;
 
 namespace madora {
 
+struct MusicTrack {
+    std::string title;
+    std::string path;
+};
+
 class AudioManager {
 public:
-    bool init(const std::string& assetsRoot) {
+    std::vector<MusicTrack> tracks;
+    int currentTrackIdx = 0;
+    bool isPaused = false;
+    bool bgmInGames = true;
+
+    bool init(const std::string& assetsRoot, const std::string& romsRoot = "/roms") {
         if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 1024) < 0) {
             return false;
         }
@@ -20,9 +35,37 @@ public:
         loadSfx("startup", assetsRoot + "/sounds/startup.wav");
         loadSfx("error",   assetsRoot + "/sounds/error.wav");
 
-        bgm_ = Mix_LoadMUS((assetsRoot + "/music/bgm.mp3").c_str());
+        scanTracks(assetsRoot, romsRoot);
+        if (!tracks.empty()) {
+            if (currentTrackIdx >= (int)tracks.size()) currentTrackIdx = 0;
+            bgm_ = Mix_LoadMUS(tracks[currentTrackIdx].path.c_str());
+        }
         initialized_ = true;
         return true;
+    }
+
+    void scanTracks(const std::string& assetsRoot, const std::string& romsRoot) {
+        tracks.clear();
+        std::vector<std::string> dirs = {
+            assetsRoot + "/music",
+            romsRoot + "/madora/music",
+            "/roms/madora/music",
+            "/roms2/madora/music"
+        };
+        for (const auto& d : dirs) {
+            if (!fs::exists(d) || !fs::is_directory(d)) continue;
+            for (const auto& e : fs::directory_iterator(d)) {
+                if (!e.is_regular_file()) continue;
+                std::string ext = e.path().extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+                if (ext == ".mp3" || ext == ".ogg" || ext == ".wav") {
+                    std::string p = e.path().string();
+                    bool dup = false;
+                    for (const auto& t : tracks) if (t.path == p) { dup = true; break; }
+                    if (!dup) tracks.push_back({e.path().stem().string(), p});
+                }
+            }
+        }
     }
 
     void shutdown() {
@@ -41,30 +84,77 @@ public:
     }
 
     void startBgm() {
-        if (bgm_ && bgmEnabled_ && !Mix_PlayingMusic()) {
-            Mix_FadeInMusic(bgm_, -1, 1200);
+        if (bgm_ && bgmEnabled_ && !isPaused && !Mix_PlayingMusic()) {
+            Mix_FadeInMusic(bgm_, -1, 1000);
         }
     }
 
     void pauseBgm() {
-        if (Mix_PlayingMusic()) Mix_FadeOutMusic(300);
+        if (Mix_PlayingMusic()) Mix_FadeOutMusic(250);
     }
 
     void resumeBgm() {
-        if (bgm_ && bgmEnabled_) Mix_FadeInMusic(bgm_, -1, 600);
+        if (bgm_ && bgmEnabled_ && !isPaused) Mix_FadeInMusic(bgm_, -1, 500);
+    }
+
+    void togglePlayPause() {
+        isPaused = !isPaused;
+        if (isPaused) {
+            Mix_PauseMusic();
+            stopExternalBgMusic();
+        } else {
+            if (Mix_PausedMusic()) Mix_ResumeMusic();
+            else startBgm();
+        }
+    }
+
+    void playTrack(int idx) {
+        if (tracks.empty()) return;
+        currentTrackIdx = (idx + (int)tracks.size()) % (int)tracks.size();
+        isPaused = false;
+        if (bgm_) {
+            Mix_HaltMusic();
+            Mix_FreeMusic(bgm_);
+            bgm_ = nullptr;
+        }
+        bgm_ = Mix_LoadMUS(tracks[currentTrackIdx].path.c_str());
+        if (bgm_ && bgmEnabled_) {
+            Mix_FadeInMusic(bgm_, -1, 400);
+        }
+    }
+
+    void startExternalBgMusic() {
+#ifdef __linux__
+        if (!bgmEnabled_ || !bgmInGames || isPaused || tracks.empty()) return;
+        std::string track = tracks[currentTrackIdx].path;
+        std::string cmd =
+            "(if command -v mpg123 >/dev/null 2>&1; then "
+            "  exec -a madora_bgm_loop mpg123 -q --loop -1 \"" + track + "\"; "
+            "elif command -v ffplay >/dev/null 2>&1; then "
+            "  exec -a madora_bgm_loop ffplay -nodisp -autoexit -loop 0 -loglevel quiet \"" + track + "\"; "
+            "fi) >/dev/null 2>&1 &";
+        std::system(cmd.c_str());
+#endif
+    }
+
+    void stopExternalBgMusic() {
+#ifdef __linux__
+        std::system("pkill -f madora_bgm_loop >/dev/null 2>&1 || true");
+#endif
     }
 
     void setBgmEnabled(bool enabled) {
         bgmEnabled_ = enabled;
-        if (!enabled) pauseBgm();
-        else startBgm();
+        if (!enabled) { pauseBgm(); stopExternalBgMusic(); }
+        else { isPaused = false; startBgm(); }
     }
 
+    bool isBgmEnabled() const { return bgmEnabled_; }
     void setSfxEnabled(bool enabled) { sfxEnabled_ = enabled; }
 
     void setMasterVolume(int percent) {
         int vol = (percent * MIX_MAX_VOLUME) / 100;
-        Mix_VolumeMusic(vol / 2); // Keep BGM warm and below SFX
+        Mix_VolumeMusic(vol / 2);
         Mix_Volume(-1, vol);
     }
 

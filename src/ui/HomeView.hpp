@@ -36,8 +36,16 @@ public:
         }
     }
 
-    std::vector<AppItem> filteredItems(const std::vector<AppItem>& all) const {
+    std::vector<AppItem> filteredItems(const std::vector<AppItem>& all, const std::vector<std::string>& recentIds = {}) const {
         std::vector<AppItem> out;
+        if (filter == HomeFilter::Continue) {
+            for (const auto& rid : recentIds) {
+                for (const auto& item : all) {
+                    if (item.id == rid) { out.push_back(item); break; }
+                }
+            }
+            return out;
+        }
         for (const auto& item : all) {
             if (filter == HomeFilter::All) {
                 out.push_back(item);
@@ -168,16 +176,17 @@ public:
     }
 
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
-                const ThemeColors& th, const std::vector<AppItem>& allItems, const std::string& assetsRoot) {
+                const ThemeColors& th, const std::vector<AppItem>& allItems, const std::string& assetsRoot,
+                const std::vector<std::string>& recentIds = {}) {
         (void)fontLg;
-        auto items = filteredItems(allItems);
+        auto items = filteredItems(allItems, recentIds);
 
-        // Filter pills centered symmetrically: All | Ports | Emulators
-        const char* tabs[] = {"All", "Ports", "Emulators"};
-        int widths[] = {68, 78, 108};
-        int totalW = 68 + 78 + 108 + 2 * 10;
+        // Filter pills centered symmetrically: All | Continue | Ports | Emulators
+        const char* tabs[] = {"All", "Continue", "Ports", "Emulators"};
+        int widths[] = {58, 92, 68, 98};
+        int totalW = 58 + 92 + 68 + 98 + 3 * 8;
         int tx = (640 - totalW) / 2;
-        for (int t = 0; t < 3; ++t) {
+        for (int t = 0; t < 4; ++t) {
             bool active = (static_cast<int>(filter) == t);
             int tw = widths[t], thH = 30;
             if (active) {
@@ -185,15 +194,19 @@ public:
             }
             drawText(r, fontSm, tabs[t], tx + tw / 2, 56 + thH / 2,
                      active ? th.textPrimary : th.textMuted, true, true);
-            tx += tw + 10;
+            tx += tw + 8;
         }
 
         if (editMode) {
-            std::string msg = (grabIdx >= 0) ? "EDIT: Move & A to Drop" : "EDIT: A Grab | L1/R1 Size";
+            std::string msg = (grabIdx >= 0) ? "EDIT: A Drop" : "EDIT: A Grab | L1/R1 Size";
             drawText(r, fontSm, msg, 32, 63, th.focusBorder);
         }
 
-        renderAndroidGrid(r, texCache, fontMd, fontSm, th, items, 98, 296);
+        if (items.empty() && filter == HomeFilter::Continue) {
+            drawText(r, fontMd, "No recent games yet. Launch a Port or ROM!", 320, 230, th.textMuted, true, true);
+        } else {
+            renderAndroidGrid(r, texCache, fontMd, fontSm, th, items, 98, 296);
+        }
 
         // Bottom Dock (centered frosted pill)
         int dx = 178, dy = 408, dw = 284, dh = 52;
@@ -202,7 +215,7 @@ public:
         const std::string dockIcons[5] = {
             assetsRoot + "/icons/glyph_home.png",
             assetsRoot + "/icons/glyph_ports.png",
-            assetsRoot + "/icons/glyph_emulators.png",
+            assetsRoot + "/icons/glyph_music.png",
             assetsRoot + "/icons/glyph_files.png",
             assetsRoot + "/icons/glyph_settings.png"
         };

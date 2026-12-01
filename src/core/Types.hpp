@@ -9,6 +9,9 @@ enum class ScreenState {
     BootIntro,
     Home,
     EmulatorGames,
+    FolderGames,
+    FolderPicker,
+    MusicPlayer,
     Settings,
     Store,
     Files,
@@ -22,8 +25,9 @@ enum class ScreenState {
 
 enum class HomeFilter {
     All = 0,
-    Ports = 1,
-    Emulators = 2
+    Continue = 1,
+    Ports = 2,
+    Emulators = 3
 };
 
 enum class ItemKind {
@@ -33,7 +37,8 @@ enum class ItemKind {
     EmulatorSystem,
     RomGame,
     SystemApp,
-    CustomWidget
+    CustomWidget,
+    UserFolder
 };
 
 struct AppItem {
@@ -42,12 +47,17 @@ struct AppItem {
     std::string subtitle;
     std::string iconPath;
     std::string coverPath;
-    std::string launchCmd; // .sh path for PortMaster or RetroArch/emu command
-    std::string systemId;  // e.g. "gba", "snes", "psx"
+    std::string launchCmd;
+    std::string systemId;
     ItemKind kind = ItemKind::PortGame;
-    int spanX = 1; // 1 = 1x1 card, 2 = 2x1 wide widget
+    int spanX = 1;
     int spanY = 1;
     bool pinnedToHome = true;
+};
+
+struct UserFolder {
+    std::string name;
+    std::vector<std::string> itemIds;
 };
 
 enum class SettingType {
@@ -99,34 +109,31 @@ struct StoreEntry {
 };
 
 struct MadoraConfig {
-    // UI Settings (ES equivalent)
+    // UI & Appearance
     std::string transitionStyle = "Slide+Fade";
     std::string accentTint = "Sky Blue";
     bool darkMode = false;
-    int accentIdx = 0;   // 0=Sky Blue, 1=Mint, 2=Coral, 3=Lavender, 4=Amber
-    int bgStyleIdx = 0;  // 0=Default, 1=Pure, 2=Mint, 3=Sunset
+    int accentIdx = 0;
+    int bgStyleIdx = 0;
     std::string wallpaperPath;
-    int iconSize = 1; // 0=Small (5 cols), 1=Normal (4 cols), 2=Large (3 cols)
+    int iconSize = 1; // 0=Small, 1=Normal, 2=Large
     int screenSaverMinutes = 5;
     bool showFps = false;
     bool onScreenHelp = true;
     bool clock24h = true;
 
-    // Pinned emulator games / ports & custom Home order
-    std::vector<std::string> pinnedIds;
-    std::vector<std::string> homeOrder;
-
-    // Sound Settings (ES equivalent)
+    // Sound & Music Player
     int systemVolume = 80;
     bool bgmEnabled = true;
+    bool bgmInGames = true; // Keep music playing when launching apps/games
     bool uiSoundsEnabled = true;
     std::string audioOutput = "Auto";
 
-    // Network Settings (ES equivalent)
+    // Network
     bool wifiEnabled = true;
     std::string savedSsid;
 
-    // System Settings (ES equivalent)
+    // System
     std::string language = "Español";
     bool swapAB = false;
     std::string timezone = "UTC-5";
@@ -136,6 +143,12 @@ struct MadoraConfig {
     std::string romsRoot = "/roms";
     std::string portsDirectory = "/roms/ports";
     std::string widgetsDirectory = "/roms/madora/widgets";
+
+    // User Data
+    std::vector<std::string> pinnedIds;
+    std::vector<std::string> recentIds;
+    std::vector<std::string> homeOrder;
+    std::vector<UserFolder> folders;
 };
 
 } // namespace madora

@@ -30,16 +30,20 @@ enum class NavAction {
     Select,
     VolUp,
     VolDown,
-    SearchCombo, // FN+X or Y/F
-    QuitCombo    // START+SELECT
+    SearchCombo,       // FN+X or F
+    CreateFolderCombo, // FN+Y
+    UninstallTrigger,  // Hold FN+R2
+    QuitCombo          // START+SELECT
 };
 
 class InputManager {
 public:
     bool fnHeld = false;
+    bool r2Held = false;
     bool startHeld = false;
     bool selectHeld = false;
     bool swapAB = false;
+    float uninstallHoldProgress = 0.0f; // 0..1 while holding FN+R2
 
     void init() {
 #ifdef __linux__
@@ -115,6 +119,18 @@ public:
 #ifdef __linux__
         pollEvdev(outActions);
 #endif
+
+        // Hold FN + R2 for 1.2s to uninstall selected game
+        if (fnHeld && r2Held) {
+            uninstallHoldProgress += dt / 1.2f;
+            if (uninstallHoldProgress >= 1.0f) {
+                uninstallHoldProgress = 0.0f;
+                r2Held = false;
+                outActions.push_back(NavAction::UninstallTrigger);
+            }
+        } else {
+            uninstallHoldProgress = 0.0f;
+        }
 
         // Smooth directional hold-to-repeat at 60 FPS
         for (int i = 0; i < 4; ++i) {
@@ -243,7 +259,7 @@ private:
                             if (down) out.push_back(fnHeld ? NavAction::SearchCombo : NavAction::X);
                             break;
                         case 308: // 0x134 HGPIO BTN-Y (BTN_WEST)
-                            if (down) out.push_back(NavAction::Y);
+                            if (down) out.push_back(fnHeld ? NavAction::CreateFolderCombo : NavAction::Y);
                             break;
 
                         case 310: // 0x136 HGPIO BTN_TL (L1)
@@ -251,6 +267,9 @@ private:
                             break;
                         case 311: // 0x137 HGPIO BTN_TR (R1)
                             if (down) out.push_back(NavAction::R1);
+                            break;
+                        case 313: // 0x139 HGPIO BTN_TR2 (R2)
+                            r2Held = down;
                             break;
 
                         case 704: // 0x2C0 HBTN_SELECT

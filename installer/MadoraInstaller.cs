@@ -480,6 +480,7 @@ namespace MadoraInstaller
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "widgets"));
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "covers"));
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "wallpapers"));
+                        Directory.CreateDirectory(Path.Combine(roms, "madora", "music"));
                         string[] emus = { "gba", "gbc", "gb", "snes", "nes", "n64", "nds", "psx", "psp", "megadrive", "arcade" };
                         foreach (var em in emus)
                         {

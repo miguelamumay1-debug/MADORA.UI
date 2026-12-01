@@ -24,6 +24,7 @@ fi
 sudo mkdir -p "$OPT_DIR"
 sudo cp -r "$MADORA_SRC/"* "$OPT_DIR/"
 sudo chmod +x "$OPT_DIR/madora-ui"
+sudo chown -R ark:ark "$OPT_DIR" 2>/dev/null || true
 
 # Detectar script real de EmulationStation en dArkOS / ArkOS
 ES_SH=""
