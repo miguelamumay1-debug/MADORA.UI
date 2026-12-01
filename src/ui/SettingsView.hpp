@@ -30,33 +30,49 @@ public:
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
     std::function<void()> onOpenEditHome;
     std::function<void()> onRefreshPorts;
+    std::function<void()> onLaunchPortMaster;
     std::function<void()> onQuitApp;
     std::function<void()> onRebootAnim;
     std::function<void()> onShutdownAnim;
     std::function<void(bool)> onSwapABChanged;
-    std::function<void(bool)> onThemeChanged;
+    std::function<void()> onAppearanceChanged;
     std::function<void(int)> onIconSizeChanged;
     std::function<void(const std::string&)> onLaunchTool;
 
     void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
         categories.clear();
 
-        SettingCategory ui{"ui", "UI Settings", "Theme, icon size & Home", {}};
+        SettingCategory ui{"ui", "UI & Appearance", "Theme, colors, wallpaper & size", {}};
         ui.options.push_back({"theme_mode", "Theme Mode", "Light / Dark frosted glass", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
             {"Light", "Dark"}, "", [&cfg, this]() {
                 cfg.darkMode = (categories[0].options[0].intVal == 1);
-                if (onThemeChanged) onThemeChanged(cfg.darkMode);
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        ui.options.push_back({"accent_col", "Accent Color", "Focus border & glow", SettingType::Cycle, false, cfg.accentIdx, 0, 0,
+            {"Sky Blue", "Mint", "Coral", "Lavender", "Amber"}, "", [&cfg, this]() {
+                cfg.accentIdx = categories[0].options[1].intVal;
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        ui.options.push_back({"bg_style", "Background", "Backdrop color gradient", SettingType::Cycle, false, cfg.bgStyleIdx, 0, 0,
+            {"Sky", "Pure", "Mint", "Sunset"}, "", [&cfg, this]() {
+                cfg.bgStyleIdx = categories[0].options[2].intVal;
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        ui.options.push_back({"clear_wp", "Clear Wallpaper", "Return to gradient backdrop", SettingType::Action, false, 0, 0, 0, {}, "",
+            [&cfg, this]() {
+                cfg.wallpaperPath.clear();
+                if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"icon_size", "Icon Size", "Grid card density", SettingType::Cycle, false, cfg.iconSize, 0, 0,
             {"Small", "Normal", "Large"}, "", [&cfg, this]() {
-                cfg.iconSize = categories[0].options[1].intVal;
+                cfg.iconSize = categories[0].options[4].intVal;
                 if (onIconSizeChanged) onIconSizeChanged(cfg.iconSize);
             }});
         ui.options.push_back({"fps", "Show Framerate", "Live 60 FPS overlay", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.showFps = categories[0].options[2].boolVal; }});
+            [&cfg, this]() { cfg.showFps = categories[0].options[5].boolVal; }});
         ui.options.push_back({"clock24", "24-Hour Clock", "Top bar clock format", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.clock24h = categories[0].options[3].boolVal; }});
-        ui.options.push_back({"edithome", "Edit Home", "Widgets & layout", SettingType::Action, false, 0, 0, 0, {}, "",
+            [&cfg, this]() { cfg.clock24h = categories[0].options[6].boolVal; }});
+        ui.options.push_back({"edithome", "Edit Home", "Reorder & resize icons", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
         categories.push_back(ui);
 
@@ -109,10 +125,13 @@ public:
         sys.options.push_back({"ver", "Madora Version", "dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(sys);
 
-        SettingCategory pm{"portmaster", "PortMaster", "Ports & Runtimes", {}};
-        pm.options.push_back({"pm_rescan", "Rescan Games", "Reload Ports & ROMs", SettingType::Action, false, 0, 0, 0, {}, "",
+        SettingCategory pm{"portmaster", "PortMaster", "Launch, rescan & covers", {}};
+        pm.options.push_back({"pm_launch", "Open PortMaster", "Download & manage ports", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onLaunchPortMaster) onLaunchPortMaster(); }});
+        pm.options.push_back({"pm_rescan", "Rescan Ports & Covers", "Reload all installed ports", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
-        pm.options.push_back({"pm_dir", "Ports Folder", "Active path", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
+        pm.options.push_back({"pm_dir", "Ports Folder", "Active PortMaster path", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
+        pm.options.push_back({"pm_cov", "Custom Covers", "Put PNG/JPG in covers/", SettingType::Info, false, 0, 0, 0, {}, "/roms/madora/covers", nullptr});
         pm.options.push_back({"wid_dir", "Widgets Folder", "Custom Home images", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
         categories.push_back(pm);
 

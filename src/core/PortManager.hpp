@@ -91,12 +91,21 @@ public:
                 std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
 
                 std::string covers[] = {
+                    "/roms/madora/covers/" + stem + ".png",
+                    "/roms/madora/covers/" + stem + ".jpg",
+                    "/roms2/madora/covers/" + stem + ".png",
+                    "/roms2/madora/covers/" + stem + ".jpg",
                     dir + "/" + stem + "/cover.png",
+                    dir + "/" + stem + "/cover.jpg",
                     dir + "/" + lower + "/cover.png",
+                    dir + "/" + lower + "/cover.jpg",
                     dir + "/" + stem + "/screenshot.png",
+                    dir + "/" + stem + "/screenshot.jpg",
                     dir + "/" + lower + "/screenshot.png",
+                    dir + "/" + lower + "/screenshot.jpg",
                     dir + "/imgs/" + stem + ".png",
-                    dir + "/images/" + stem + ".png"
+                    dir + "/images/" + stem + ".png",
+                    dir + "/imgs/" + lower + ".png"
                 };
                 item.iconPath = assetsRoot + "/icons/glyph_ports.png";
                 for (const auto& c : covers) {
@@ -104,6 +113,25 @@ public:
                         item.coverPath = c;
                         item.iconPath = c;
                         break;
+                    }
+                }
+                if (item.coverPath.empty()) {
+                    std::string xmlPath = dir + "/" + lower + "/gameinfo.xml";
+                    if (!fs::exists(xmlPath)) xmlPath = dir + "/" + stem + "/gameinfo.xml";
+                    if (fs::exists(xmlPath)) {
+                        std::ifstream xf(xmlPath);
+                        std::string xml((std::istreambuf_iterator<char>(xf)), std::istreambuf_iterator<char>());
+                        auto p1 = xml.find("<image>");
+                        auto p2 = xml.find("</image>");
+                        if (p1 != std::string::npos && p2 != std::string::npos && p2 > p1 + 7) {
+                            std::string rel = xml.substr(p1 + 7, p2 - (p1 + 7));
+                            if (rel.rfind("./", 0) == 0) rel = rel.substr(2);
+                            std::string cand = fs::path(xmlPath).parent_path().string() + "/" + rel;
+                            if (fs::exists(cand)) {
+                                item.coverPath = cand;
+                                item.iconPath = cand;
+                            }
+                        }
                     }
                 }
                 ports.push_back(item);

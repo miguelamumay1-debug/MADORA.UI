@@ -11,6 +11,7 @@ enum class ScreenState {
     EmulatorGames,
     Settings,
     Store,
+    Files,
     EditHome,
     OnScreenKeyboard,
     LaunchingFadeOut,
@@ -21,9 +22,8 @@ enum class ScreenState {
 
 enum class HomeFilter {
     All = 0,
-    Games = 1,
-    Emulators = 2,
-    Apps = 3
+    Ports = 1,
+    Emulators = 2
 };
 
 enum class ItemKind {
@@ -103,14 +103,18 @@ struct MadoraConfig {
     std::string transitionStyle = "Slide+Fade";
     std::string accentTint = "Sky Blue";
     bool darkMode = false;
+    int accentIdx = 0;   // 0=Sky Blue, 1=Mint, 2=Coral, 3=Lavender, 4=Amber
+    int bgStyleIdx = 0;  // 0=Default, 1=Pure, 2=Mint, 3=Sunset
+    std::string wallpaperPath;
     int iconSize = 1; // 0=Small (5 cols), 1=Normal (4 cols), 2=Large (3 cols)
     int screenSaverMinutes = 5;
     bool showFps = false;
     bool onScreenHelp = true;
     bool clock24h = true;
 
-    // Pinned emulator games / ports on Home
+    // Pinned emulator games / ports & custom Home order
     std::vector<std::string> pinnedIds;
+    std::vector<std::string> homeOrder;
 
     // Sound Settings (ES equivalent)
     int systemVolume = 80;

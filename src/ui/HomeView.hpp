@@ -17,6 +17,7 @@ public:
     int selectedIdx = 0;
     int dockIdx = -1; // -1 = grid focused, 0..4 = dock icons, 5 = Edit home
     bool editMode = false;
+    int grabIdx = -1; // Selected card index currently grabbed in editMode
     int iconSizeMode = 1; // 0=Small(5 cols), 1=Normal(4 cols), 2=Large(3 cols)
 
     int colsCount() const {
@@ -40,14 +41,11 @@ public:
         for (const auto& item : all) {
             if (filter == HomeFilter::All) {
                 out.push_back(item);
-            } else if (filter == HomeFilter::Games &&
+            } else if (filter == HomeFilter::Ports &&
                        (item.kind == ItemKind::PortGame || item.kind == ItemKind::PortsHub)) {
                 out.push_back(item);
             } else if (filter == HomeFilter::Emulators &&
                        item.kind == ItemKind::EmulatorSystem) {
-                out.push_back(item);
-            } else if (filter == HomeFilter::Apps &&
-                       (item.kind == ItemKind::StoreApp || item.kind == ItemKind::SystemApp || item.kind == ItemKind::CustomWidget)) {
                 out.push_back(item);
             }
         }
@@ -135,7 +133,8 @@ public:
                 int cy = by - (ch - baseH) / 2;
 
                 bool focused = (dockIdx == -1 && i == selectedIdx);
-                GlassCache::drawGlass(r, cx, cy, cw, ch, (iconSizeMode == 0) ? 20 : 24, focused, th);
+                bool grabbed = (editMode && i == grabIdx);
+                GlassCache::drawGlass(r, cx, cy, cw, ch, (iconSizeMode == 0) ? 20 : 24, focused || grabbed, th);
 
                 const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
                 SDL_Texture* tex = texCache.get(r, imgPath);
@@ -173,12 +172,12 @@ public:
         (void)fontLg;
         auto items = filteredItems(allItems);
 
-        // Filter pills centered symmetrically
-        const char* tabs[] = {"All", "Games", "Emulators", "Apps"};
-        int widths[] = {64, 78, 102, 68};
-        int totalW = 64 + 78 + 102 + 68 + 3 * 8;
+        // Filter pills centered symmetrically: All | Ports | Emulators
+        const char* tabs[] = {"All", "Ports", "Emulators"};
+        int widths[] = {68, 78, 108};
+        int totalW = 68 + 78 + 108 + 2 * 10;
         int tx = (640 - totalW) / 2;
-        for (int t = 0; t < 4; ++t) {
+        for (int t = 0; t < 3; ++t) {
             bool active = (static_cast<int>(filter) == t);
             int tw = widths[t], thH = 30;
             if (active) {
@@ -186,11 +185,12 @@ public:
             }
             drawText(r, fontSm, tabs[t], tx + tw / 2, 56 + thH / 2,
                      active ? th.textPrimary : th.textMuted, true, true);
-            tx += tw + 8;
+            tx += tw + 10;
         }
 
         if (editMode) {
-            drawText(r, fontSm, "EDIT HOME", 32, 63, th.focusBorder);
+            std::string msg = (grabIdx >= 0) ? "EDIT: Move & A to Drop" : "EDIT: A Grab | L1/R1 Size";
+            drawText(r, fontSm, msg, 32, 63, th.focusBorder);
         }
 
         renderAndroidGrid(r, texCache, fontMd, fontSm, th, items, 98, 296);

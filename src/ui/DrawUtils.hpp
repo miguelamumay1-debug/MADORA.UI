@@ -39,6 +39,32 @@ struct ThemeColors {
         d.tintOverlay = {14, 18, 26, 255};
         return d;
     }
+
+    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx) {
+        ThemeColors t = darkMode ? dark() : light();
+
+        if (!darkMode) {
+            if (bgStyleIdx == 1) { t.bgTop = {252, 253, 255, 255}; t.bgBottom = {246, 248, 252, 255}; }
+            else if (bgStyleIdx == 2) { t.bgTop = {240, 252, 246, 255}; t.bgBottom = {224, 244, 236, 255}; }
+            else if (bgStyleIdx == 3) { t.bgTop = {254, 244, 248, 255}; t.bgBottom = {248, 232, 242, 255}; }
+        } else {
+            if (bgStyleIdx == 1) { t.bgTop = {12, 14, 18, 255}; t.bgBottom = {8, 10, 14, 255}; }
+            else if (bgStyleIdx == 2) { t.bgTop = {14, 26, 24, 255}; t.bgBottom = {10, 18, 18, 255}; }
+            else if (bgStyleIdx == 3) { t.bgTop = {26, 18, 28, 255}; t.bgBottom = {16, 12, 20, 255}; }
+        }
+
+        const SDL_Color accents[] = {
+            {88, 174, 248, 255},  // Sky Blue
+            {78, 206, 152, 255},  // Mint
+            {242, 128, 168, 255}, // Coral Pink
+            {158, 138, 242, 255}, // Lavender
+            {242, 178, 84, 255}   // Amber
+        };
+        int idx = std::max(0, std::min(4, accentIdx));
+        t.focusBorder = accents[idx];
+        t.focusGlow = {accents[idx].r, accents[idx].g, accents[idx].b, 115};
+        return t;
+    }
 };
 
 inline void setColor(SDL_Renderer* r, SDL_Color c, float alphaMul = 1.0f) {
@@ -87,7 +113,8 @@ public:
         const int pad = 10;
         std::string key = std::to_string(w) + "x" + std::to_string(h) + "_r" + std::to_string(rad) +
                           "_f" + (focused ? "1" : "0") + "_" +
-                          std::to_string(tintFill.r) + "_" + std::to_string(tintFill.g) + "_" + std::to_string(tintFill.b);
+                          std::to_string(tintFill.r) + "_" + std::to_string(tintFill.g) + "_" + std::to_string(tintFill.b) +
+                          "_" + std::to_string(th.focusBorder.r) + "_" + std::to_string(th.focusBorder.g);
 
         SDL_Texture* tex = nullptr;
         auto it = cache_.find(key);
@@ -103,7 +130,7 @@ public:
                 float by = h * 0.5f;
                 float rClamped = static_cast<float>(std::min(rad, std::min(w, h) / 2));
                 SDL_Color borderCol = focused ? th.focusBorder : th.cardBorder;
-                float borderW = focused ? 2.0f : 1.35f;
+                float borderW = focused ? 2.1f : 1.35f;
 
                 for (int py = 0; py < thH; ++py) {
                     float fy = (py + 0.5f) - (pad + by);
@@ -112,7 +139,6 @@ public:
                         float fx = (px + 0.5f) - (pad + bx);
                         float d = sdRoundedBox(fx, fy, bx, by, rClamped);
 
-                        // Outer soft shadow (slightly shifted down by 2px)
                         float dShadow = sdRoundedBox(fx, fy - 2.2f, bx, by, rClamped);
                         float outR = 0, outG = 0, outB = 0, outA = 0;
 
@@ -121,14 +147,13 @@ public:
                             sFall = sFall * sFall;
                             if (focused) {
                                 outR = th.focusGlow.r; outG = th.focusGlow.g; outB = th.focusGlow.b;
-                                outA = sFall * 0.42f;
+                                outA = sFall * 0.44f;
                             } else {
                                 outR = th.shadow.r; outG = th.shadow.g; outB = th.shadow.b;
                                 outA = sFall * 0.18f;
                             }
                         }
 
-                        // Glass body inside SDF <= 0.5
                         float bodyCov = std::max(0.0f, std::min(1.0f, 0.5f - d));
                         if (bodyCov > 0.0f) {
                             float topShine = std::max(0.0f, 1.0f - gradT * 1.4f);
@@ -137,7 +162,6 @@ public:
                             float bodyB = tintFill.b;
                             float bodyA = (tintFill.a / 255.0f) * (0.94f - 0.06f * gradT);
 
-                            // Top inner highlight rim
                             if (d > -2.5f && fy < 0.0f) {
                                 float hi = (1.0f - std::fabs(d + 1.0f) / 1.5f) * topShine * 0.45f;
                                 bodyR = std::min(255.0f, bodyR + 255.0f * hi);
@@ -145,7 +169,6 @@ public:
                                 bodyB = std::min(255.0f, bodyB + 255.0f * hi);
                             }
 
-                            // Crisp AA border
                             float bDist = std::fabs(d + borderW * 0.5f) - borderW * 0.5f;
                             float bCov = std::max(0.0f, std::min(1.0f, 0.5f - bDist));
                             if (bCov > 0.0f) {
@@ -156,7 +179,6 @@ public:
                                 bodyA = std::max(bodyA, ba);
                             }
 
-                            // Composite over shadow
                             outR = bodyR * bodyCov + outR * (1.0f - bodyCov);
                             outG = bodyG * bodyCov + outG * (1.0f - bodyCov);
                             outB = bodyB * bodyCov + outB * (1.0f - bodyCov);
@@ -186,13 +208,20 @@ public:
         }
     }
 
-    static void drawBackdrop(SDL_Renderer* r, const ThemeColors& th) {
-        if (bgTex_ && lastBgR_ != th.bgTop.r) {
+    static void drawBackdrop(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {
+        if (wallpaperTex) {
+            SDL_RenderCopy(r, wallpaperTex, nullptr, nullptr);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.25f);
+            return;
+        }
+        if (bgTex_ && (lastBgR_ != th.bgTop.r || lastBgG_ != th.bgTop.g || lastBgB_ != th.bgTop.b)) {
             SDL_DestroyTexture(bgTex_);
             bgTex_ = nullptr;
         }
         if (!bgTex_) {
             lastBgR_ = th.bgTop.r;
+            lastBgG_ = th.bgTop.g;
+            lastBgB_ = th.bgTop.b;
             SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, 640, 480, 32, SDL_PIXELFORMAT_RGBA32);
             if (surf) {
                 Uint32* px = static_cast<Uint32*>(surf->pixels);
@@ -203,15 +232,14 @@ public:
                         float gCol = th.bgTop.g * (1.0f - t) + th.bgBottom.g * t;
                         float bCol = th.bgTop.b * (1.0f - t) + th.bgBottom.b * t;
 
-                        // Subtle ambient pastel orbs behind frosted glass
                         float dx1 = (x - 130.0f) / 220.0f, dy1 = (y - 120.0f) / 220.0f;
                         float orb1 = std::max(0.0f, 1.0f - (dx1 * dx1 + dy1 * dy1));
                         float dx2 = (x - 520.0f) / 240.0f, dy2 = (y - 360.0f) / 240.0f;
                         float orb2 = std::max(0.0f, 1.0f - (dx2 * dx2 + dy2 * dy2));
 
-                        rCol = std::min(255.0f, rCol - orb1 * 10.0f + orb2 * 6.0f);
-                        gCol = std::min(255.0f, gCol + orb1 * 4.0f - orb2 * 6.0f);
-                        bCol = std::min(255.0f, bCol + orb1 * 8.0f + orb2 * 4.0f);
+                        rCol = std::max(0.0f, std::min(255.0f, rCol - orb1 * 10.0f + orb2 * 6.0f));
+                        gCol = std::max(0.0f, std::min(255.0f, gCol + orb1 * 4.0f - orb2 * 6.0f));
+                        bCol = std::max(0.0f, std::min(255.0f, bCol + orb1 * 8.0f + orb2 * 4.0f));
                         px[y * (surf->pitch / 4) + x] = SDL_MapRGBA(surf->format,
                             static_cast<Uint8>(rCol), static_cast<Uint8>(gCol), static_cast<Uint8>(bCol), 255);
                     }
@@ -232,7 +260,7 @@ public:
 private:
     static inline std::unordered_map<std::string, SDL_Texture*> cache_;
     static inline SDL_Texture* bgTex_ = nullptr;
-    static inline Uint8 lastBgR_ = 0;
+    static inline Uint8 lastBgR_ = 0, lastBgG_ = 0, lastBgB_ = 0;
 };
 
 inline void drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, int x, int y,

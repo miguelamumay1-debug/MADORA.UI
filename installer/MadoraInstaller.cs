@@ -45,17 +45,40 @@ namespace MadoraInstaller
             Font = new Font("Segoe UI", 9.5f);
 
             // Header
-            var header = new Panel { Location = new Point(0, 0), Size = new Size(640, 96), BackColor = Color.White };
+            var header = new Panel { Location = new Point(0, 0), Size = new Size(640, 100), BackColor = Color.White };
             Controls.Add(header);
 
-            header.Controls.Add(new Label
+            string wmPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "icons", "madora_wordmark.png");
+            if (File.Exists(wmPath))
             {
-                Text = "madora installer",
-                Font = new Font("Segoe UI", 17f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(24, 30, 40),
-                Location = new Point(26, 14),
-                AutoSize = true
-            });
+                var pic = new PictureBox
+                {
+                    Image = Image.FromFile(wmPath),
+                    SizeMode = PictureBoxSizeMode.Zoom,
+                    Location = new Point(26, 16),
+                    Size = new Size(138, 22)
+                };
+                header.Controls.Add(pic);
+                header.Controls.Add(new Label
+                {
+                    Text = "installer",
+                    Font = new Font("Segoe UI", 12f, FontStyle.Regular),
+                    ForeColor = Color.FromArgb(100, 116, 134),
+                    Location = new Point(170, 14),
+                    AutoSize = true
+                });
+            }
+            else
+            {
+                header.Controls.Add(new Label
+                {
+                    Text = "madora installer",
+                    Font = new Font("Segoe UI", 17f, FontStyle.Bold),
+                    ForeColor = Color.FromArgb(24, 30, 40),
+                    Location = new Point(26, 14),
+                    AutoSize = true
+                });
+            }
 
             string[] titles = { "1. Unidades", "2. Opciones", "3. Instalando", "4. Listo" };
             int px = 26;
@@ -455,6 +478,8 @@ namespace MadoraInstaller
                         Log("[2/4] Preparando estructura EASYROMS para Ports, Emuladores y Widgets...");
                         Directory.CreateDirectory(Path.Combine(roms, "ports", "imgs"));
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "widgets"));
+                        Directory.CreateDirectory(Path.Combine(roms, "madora", "covers"));
+                        Directory.CreateDirectory(Path.Combine(roms, "madora", "wallpapers"));
                         string[] emus = { "gba", "gbc", "gb", "snes", "nes", "n64", "nds", "psx", "psp", "megadrive", "arcade" };
                         foreach (var em in emus)
                         {
