@@ -7,6 +7,7 @@
 #include <SDL2/SDL_ttf.h>
 #include <vector>
 #include <string>
+#include <algorithm>
 
 namespace madora {
 
