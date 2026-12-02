@@ -1222,22 +1222,37 @@ int main(int argc, char* argv[]) {
 
         // Render
         if (state == ScreenState::BootIntro) {
-            // R36s black boot -> madora wordmark
             if (bootTimer < 1.15f) {
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
                 SDL_RenderClear(renderer);
-                float a = clamp01(bootTimer / 0.4f);
-                drawText(renderer, fontLg, "R36s", 320, 240, {255, 255, 255, 255}, true, true, a);
+                float fadeIn = clamp01(bootTimer / 0.4f);
+                float sc = 0.92f + 0.08f * easeOutCubic(std::min(1.0f, bootTimer / 0.8f));
+                SDL_Texture* r36s = texCache.get(renderer, assetsRoot + "/icons/r36s_logo.png");
+                if (r36s) {
+                    int w = static_cast<int>(640 * sc);
+                    int h = static_cast<int>(480 * sc);
+                    SDL_SetTextureAlphaMod(r36s, static_cast<Uint8>(255 * fadeIn));
+                    SDL_Rect dst{320 - w / 2, 240 - h / 2, w, h};
+                    SDL_RenderCopy(renderer, r36s, nullptr, &dst);
+                } else {
+                    drawText(renderer, fontLg, "R36s", 320, 240, {255, 255, 255, 255}, true, true, fadeIn);
+                }
+                if (bootTimer > 0.9f) {
+                    float fOut = clamp01((bootTimer - 0.9f) / 0.25f);
+                    fillRoundedRect(renderer, 0, 0, 640, 480, 0, {255, 255, 255, 255}, fOut);
+                }
             } else {
-                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-                SDL_RenderClear(renderer);
+                GlassCache::drawBackdrop(renderer, theme);
                 float t = bootTimer - 1.15f;
                 float fadeIn = clamp01(t / 0.45f);
-                float scale  = 0.88f + 0.12f * easeOutBack(std::min(1.0f, t / 0.7f));
+                float scale  = 0.86f + 0.14f * easeOutBack(std::min(1.0f, t / 0.75f));
+                int pw = static_cast<int>(310 * scale);
+                int ph = static_cast<int>(92 * scale);
+                GlassCache::drawGlass(renderer, 320 - pw / 2, 240 - ph / 2, pw, ph, ph / 2, true, theme, fadeIn);
                 SDL_Texture* wm = texCache.get(renderer, assetsRoot + "/icons/madora_wordmark.png");
                 if (wm) {
-                    int w = static_cast<int>(250 * scale);
-                    int h = static_cast<int>(38 * scale);
+                    int w = static_cast<int>(210 * scale);
+                    int h = static_cast<int>(32 * scale);
                     SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * easeOutCubic(fadeIn)));
                     SDL_Rect dst{320 - w / 2, 240 - h / 2, w, h};
                     SDL_RenderCopy(renderer, wm, nullptr, &dst);
