@@ -34,6 +34,8 @@ public:
     std::function<void()> onQuitApp;
     std::function<void()> onRebootAnim;
     std::function<void()> onShutdownAnim;
+    std::function<void()> onOpenLockscreen;
+    std::function<void()> onSwitchProfile;
     std::function<void(bool)> onSwapABChanged;
     std::function<void()> onAppearanceChanged;
     std::function<void(int)> onIconSizeChanged;
@@ -76,21 +78,45 @@ public:
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
         categories.push_back(ui);
 
+        SettingCategory disp{"display", "Display & Brightness", "Brightness, night filter & contrast", {}};
+        disp.options.push_back({"bright", "Brightness", "Screen backlight level", SettingType::Slider, false, cfg.brightness, 10, 100, {}, "",
+            [&cfg, this]() {
+                cfg.brightness = categories[1].options[0].intVal;
+                SystemBackend::setBrightness(cfg.brightness);
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        disp.options.push_back({"night_en", "Night Mode", "Warm blue-light filter", SettingType::Toggle, cfg.nightMode, 0, 0, 0, {}, "",
+            [&cfg, this]() {
+                cfg.nightMode = categories[1].options[1].boolVal;
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        disp.options.push_back({"night_int", "Night Intensity", "Warm filter strength", SettingType::Slider, false, cfg.nightIntensity, 0, 100, {}, "",
+            [&cfg, this]() {
+                cfg.nightIntensity = categories[1].options[2].intVal;
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        disp.options.push_back({"contrast", "Contrast", "Display contrast level", SettingType::Slider, false, cfg.contrast, 50, 150, {}, "",
+            [&cfg, this]() {
+                cfg.contrast = categories[1].options[3].intVal;
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        categories.push_back(disp);
+
         SettingCategory snd{"sound", "Sound Settings", "Volume, BGM & SFX", {}};
         snd.options.push_back({"vol", "System Volume", "Master output level", SettingType::Slider, false, cfg.systemVolume, 0, 100, {}, "",
             [&cfg, &audio, this]() {
-                cfg.systemVolume = categories[1].options[0].intVal;
+                cfg.systemVolume = categories[2].options[0].intVal;
                 audio.setMasterVolume(cfg.systemVolume);
                 SystemBackend::setSystemVolume(cfg.systemVolume);
             }});
         snd.options.push_back({"bgm", "Frontend Music", "Play ambient BGM", SettingType::Toggle, cfg.bgmEnabled, 0, 0, 0, {}, "",
             [&cfg, &audio, this]() {
-                cfg.bgmEnabled = categories[1].options[1].boolVal;
+                cfg.bgmEnabled = categories[2].options[1].boolVal;
                 audio.setBgmEnabled(cfg.bgmEnabled);
             }});
         snd.options.push_back({"sfx", "UI Sound Effects", "Navigation chimes", SettingType::Toggle, cfg.uiSoundsEnabled, 0, 0, 0, {}, "",
             [&cfg, &audio, this]() {
-                cfg.uiSoundsEnabled = categories[1].options[2].boolVal;
+                cfg.uiSoundsEnabled = categories[2].options[2].boolVal;
                 audio.setSfxEnabled(cfg.uiSoundsEnabled);
             }});
         snd.options.push_back({"out", "Audio Output", "Speaker / Headphones", SettingType::Cycle, false, 0, 0, 0,
@@ -100,7 +126,7 @@ public:
         SettingCategory net{"network", "Network Settings", "Wi-Fi & IP status", {}};
         net.options.push_back({"wifi_en", "Enable Wi-Fi", "Wireless adapter", SettingType::Toggle, cfg.wifiEnabled, 0, 0, 0, {}, "",
             [&cfg, this]() {
-                cfg.wifiEnabled = categories[2].options[0].boolVal;
+                cfg.wifiEnabled = categories[3].options[0].boolVal;
                 SystemBackend::setWifiEnabled(cfg.wifiEnabled);
             }});
         net.options.push_back({"wifi_scan", "Scan & Connect", "Choose SSID", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -117,7 +143,7 @@ public:
             {"Español", "English"}, "", nullptr});
         sys.options.push_back({"swapab", "Swap A / B", "Invert confirm/back", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
             [&cfg, this]() {
-                cfg.swapAB = categories[3].options[1].boolVal;
+                cfg.swapAB = categories[4].options[1].boolVal;
                 if (onSwapABChanged) onSwapABChanged(cfg.swapAB);
             }});
         sys.options.push_back({"storage", "Storage Free", "Space on /roms", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
@@ -148,7 +174,11 @@ public:
         }
         categories.push_back(toolsCat);
 
-        SettingCategory quit{"quit", "Power & Quit", "Restart or Shutdown", {}};
+        SettingCategory quit{"quit", "Power & Profiles", "Lock, profiles & power", {}};
+        quit.options.push_back({"lock", "Lock Screen", "Show lockscreen", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onOpenLockscreen) onOpenLockscreen(); }});
+        quit.options.push_back({"profile", "Switch User", "Multi-user profiles", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onSwitchProfile) onSwitchProfile(); }});
         quit.options.push_back({"restart_ui", "Restart Madora", "Reload frontend", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onQuitApp) onQuitApp(); }});
         quit.options.push_back({"reboot", "Reboot System", "Restart handheld", SettingType::Action, false, 0, 0, 0, {}, "",

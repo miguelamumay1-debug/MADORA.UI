@@ -30,6 +30,8 @@ enum class NavAction {
     Select,
     VolUp,
     VolDown,
+    BrightUp,          // FN+Up or FN+VolUp
+    BrightDown,        // FN+Down or FN+VolDown
     SearchCombo,       // FN+X or F
     CreateFolderCombo, // FN+Y
     UninstallTrigger,  // Hold FN+R2
@@ -238,10 +240,14 @@ private:
                     switch (ev.code) {
                         case 544: // 0x220 HGPIO DPAD-UP
                         case KEY_UP:
-                            setDirHeld(0, down, out); break;
+                            if (fnHeld) { if (down) out.push_back(NavAction::BrightUp); }
+                            else setDirHeld(0, down, out);
+                            break;
                         case 545: // 0x221 HGPIO DPAD-DOWN
                         case KEY_DOWN:
-                            setDirHeld(1, down, out); break;
+                            if (fnHeld) { if (down) out.push_back(NavAction::BrightDown); }
+                            else setDirHeld(1, down, out);
+                            break;
                         case 546: // 0x222 HGPIO DPAD-LEFT
                         case KEY_LEFT:
                             setDirHeld(2, down, out); break;
@@ -292,10 +298,10 @@ private:
                             fnHeld = down;
                             break;
                         case 115: // KEY_VOLUMEUP (rg351-keys)
-                            if (down) out.push_back(NavAction::VolUp);
+                            if (down) out.push_back(fnHeld ? NavAction::BrightUp : NavAction::VolUp);
                             break;
                         case 114: // KEY_VOLUMEDOWN (rg351-keys)
-                            if (down) out.push_back(NavAction::VolDown);
+                            if (down) out.push_back(fnHeld ? NavAction::BrightDown : NavAction::VolDown);
                             break;
                         default: break;
                     }

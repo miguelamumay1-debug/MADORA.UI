@@ -131,6 +131,23 @@ public:
 #endif
     }
 
+    static void setBrightness(int percent) {
+#ifdef __linux__
+        int p = std::max(10, std::min(100, percent));
+        std::string cmd =
+            "for b in /sys/class/backlight/*; do "
+            "  if [ -f \"$b/max_brightness\" ] && [ -f \"$b/brightness\" ]; then "
+            "    max=$(cat \"$b/max_brightness\"); "
+            "    val=$(( max * " + std::to_string(p) + " / 100 )); "
+            "    echo $val | sudo tee \"$b/brightness\" >/dev/null 2>&1 || echo $val > \"$b/brightness\" 2>/dev/null; "
+            "  fi; "
+            "done";
+        runCmd(cmd);
+#else
+        (void)percent;
+#endif
+    }
+
     static std::string getIpAddress() {
 #ifdef __linux__
         std::string ip = runCmd("hostname -I | awk '{print $1}'");

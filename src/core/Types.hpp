@@ -7,14 +7,18 @@ namespace madora {
 
 enum class ScreenState {
     BootIntro,
-    Home,
+    Welcome,       // 13.png: Bienvenido a R36s
+    ProfileSelect, // 14.png: Multi-user circular avatars
+    Lockscreen,    // 11.png: Continue + push FN to Home
+    Home,          // 8.png / 9.png
     EmulatorGames,
     FolderGames,
     FolderPicker,
     MusicPlayer,
-    Settings,
-    Store,
+    Settings,      // 10.png
+    Store,         // 12.png
     Files,
+    SuspendPrompt, // Switch-style "Close active game?"
     EditHome,
     OnScreenKeyboard,
     LaunchingFadeOut,
@@ -24,10 +28,10 @@ enum class ScreenState {
 };
 
 enum class HomeFilter {
-    All = 0,
-    Continue = 1,
-    Ports = 2,
-    Emulators = 3
+    Home = 0,
+    Emus = 1,
+    Continue = 2,
+    Ports = 3
 };
 
 enum class ItemKind {
@@ -104,11 +108,13 @@ struct StoreEntry {
     std::string description;
     std::string downloadUrl;
     std::string iconPath;
-    std::string category;
+    std::string category; // "games" or "apps"
     bool installed = false;
 };
 
 struct MadoraConfig {
+    std::string activeUser = "m";
+
     // UI & Appearance
     std::string transitionStyle = "Slide+Fade";
     std::string accentTint = "Sky Blue";
@@ -116,7 +122,14 @@ struct MadoraConfig {
     int accentIdx = 0;
     int bgStyleIdx = 0;
     std::string wallpaperPath;
-    int iconSize = 1; // 0=Small, 1=Normal, 2=Large
+    int iconSize = 1;
+
+    // Display & Brightness (Section 4)
+    int brightness = 85;      // 10..100
+    bool nightMode = false;   // Warm blue-light filter
+    int nightIntensity = 45;  // 0..100
+    int contrast = 100;       // 50..150
+
     int screenSaverMinutes = 5;
     bool showFps = false;
     bool onScreenHelp = true;
@@ -125,7 +138,7 @@ struct MadoraConfig {
     // Sound & Music Player
     int systemVolume = 80;
     bool bgmEnabled = true;
-    bool bgmInGames = true; // Keep music playing when launching apps/games
+    bool bgmInGames = true;
     bool uiSoundsEnabled = true;
     std::string audioOutput = "Auto";
 
@@ -144,7 +157,7 @@ struct MadoraConfig {
     std::string portsDirectory = "/roms/ports";
     std::string widgetsDirectory = "/roms/madora/widgets";
 
-    // User Data
+    // User Data (saved per-profile!)
     std::vector<std::string> pinnedIds;
     std::vector<std::string> recentIds;
     std::vector<std::string> homeOrder;

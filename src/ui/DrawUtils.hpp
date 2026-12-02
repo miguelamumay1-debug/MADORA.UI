@@ -10,27 +10,27 @@
 namespace madora {
 
 struct ThemeColors {
-    SDL_Color bgTop       {244, 248, 254, 255};
-    SDL_Color bgBottom    {232, 241, 252, 255};
-    SDL_Color cardBg      {255, 255, 255, 232};
-    SDL_Color cardBorder  {198, 222, 246, 220};
+    SDL_Color bgTop       {248, 251, 255, 255};
+    SDL_Color bgBottom    {240, 246, 253, 255};
+    SDL_Color gridLine    {214, 224, 236, 255};
+    SDL_Color cardBg      {255, 255, 255, 218};
+    SDL_Color cardBorder  {196, 216, 238, 220};
     SDL_Color focusBorder {88, 174, 248, 255};
     SDL_Color focusGlow   {120, 198, 255, 110};
-    SDL_Color shadow      {115, 148, 188, 42};
-    SDL_Color textPrimary {24, 30, 40, 255};
-    SDL_Color textMuted   {102, 116, 134, 255};
-    SDL_Color tintOverlay {234, 244, 255, 255};
+    SDL_Color shadow      {115, 148, 188, 38};
+    SDL_Color textPrimary {22, 26, 34, 255};
+    SDL_Color textMuted   {102, 114, 130, 255};
+    SDL_Color tintOverlay {236, 244, 255, 255};
 
-    static ThemeColors light() {
-        return ThemeColors{};
-    }
+    static ThemeColors light() { return ThemeColors{}; }
 
     static ThemeColors dark() {
         ThemeColors d;
         d.bgTop       = {18, 22, 30, 255};
         d.bgBottom    = {12, 15, 22, 255};
-        d.cardBg      = {32, 38, 50, 232};
-        d.cardBorder  = {64, 78, 102, 210};
+        d.gridLine    = {34, 42, 56, 255};
+        d.cardBg      = {30, 36, 48, 218};
+        d.cardBorder  = {66, 80, 104, 210};
         d.focusBorder = {96, 184, 255, 255};
         d.focusGlow   = {80, 170, 255, 115};
         d.shadow      = {0, 0, 0, 95};
@@ -44,9 +44,9 @@ struct ThemeColors {
         ThemeColors t = darkMode ? dark() : light();
 
         if (!darkMode) {
-            if (bgStyleIdx == 1) { t.bgTop = {252, 253, 255, 255}; t.bgBottom = {246, 248, 252, 255}; }
-            else if (bgStyleIdx == 2) { t.bgTop = {240, 252, 246, 255}; t.bgBottom = {224, 244, 236, 255}; }
-            else if (bgStyleIdx == 3) { t.bgTop = {254, 244, 248, 255}; t.bgBottom = {248, 232, 242, 255}; }
+            if (bgStyleIdx == 1) { t.bgTop = {253, 254, 255, 255}; t.bgBottom = {249, 251, 254, 255}; }
+            else if (bgStyleIdx == 2) { t.bgTop = {240, 252, 246, 255}; t.bgBottom = {226, 245, 237, 255}; t.gridLine = {206, 232, 220, 255}; }
+            else if (bgStyleIdx == 3) { t.bgTop = {254, 244, 248, 255}; t.bgBottom = {248, 232, 242, 255}; t.gridLine = {234, 214, 226, 255}; }
         } else {
             if (bgStyleIdx == 1) { t.bgTop = {12, 14, 18, 255}; t.bgBottom = {8, 10, 14, 255}; }
             else if (bgStyleIdx == 2) { t.bgTop = {14, 26, 24, 255}; t.bgBottom = {10, 18, 18, 255}; }
@@ -54,11 +54,11 @@ struct ThemeColors {
         }
 
         const SDL_Color accents[] = {
-            {88, 174, 248, 255},  // Sky Blue
-            {78, 206, 152, 255},  // Mint
-            {242, 128, 168, 255}, // Coral Pink
-            {158, 138, 242, 255}, // Lavender
-            {242, 178, 84, 255}   // Amber
+            {88, 174, 248, 255},
+            {78, 206, 152, 255},
+            {242, 128, 168, 255},
+            {158, 138, 242, 255},
+            {242, 178, 84, 255}
         };
         int idx = std::max(0, std::min(4, accentIdx));
         t.focusBorder = accents[idx];
@@ -131,7 +131,7 @@ public:
                 float rClamped = static_cast<float>(std::min(rad, std::min(w, h) / 2));
                 SDL_Color borderCol = focused ? th.focusBorder : th.cardBorder;
                 SDL_Color borderCol2 = focused ? SDL_Color{178, 108, 248, 255} : th.cardBorder;
-                float borderW = focused ? 2.6f : 1.35f;
+                float borderW = focused ? 2.5f : 1.35f;
 
                 for (int py = 0; py < thH; ++py) {
                     float fy = (py + 0.5f) - (pad + by);
@@ -161,7 +161,7 @@ public:
                             float bodyR = tintFill.r * (1.0f - 0.03f * gradT);
                             float bodyG = tintFill.g * (1.0f - 0.02f * gradT);
                             float bodyB = tintFill.b;
-                            float bodyA = (tintFill.a / 255.0f) * (0.94f - 0.06f * gradT);
+                            float bodyA = (tintFill.a / 255.0f) * (0.90f - 0.08f * gradT);
 
                             if (d > -2.5f && fy < 0.0f) {
                                 float hi = (1.0f - std::fabs(d + 1.0f) / 1.5f) * topShine * 0.45f;
@@ -216,7 +216,7 @@ public:
     static void drawBackdrop(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {
         if (wallpaperTex) {
             SDL_RenderCopy(r, wallpaperTex, nullptr, nullptr);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.25f);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.22f);
             return;
         }
         if (bgTex_ && (lastBgR_ != th.bgTop.r || lastBgG_ != th.bgTop.g || lastBgB_ != th.bgTop.b)) {
@@ -232,26 +232,18 @@ public:
                 Uint32* px = static_cast<Uint32*>(surf->pixels);
                 for (int y = 0; y < 480; ++y) {
                     float t = static_cast<float>(y) / 479.0f;
+                    bool isHLine = (y % 20 == 0);
                     for (int x = 0; x < 640; ++x) {
+                        bool isVLine = (x % 20 == 0);
                         float rCol = th.bgTop.r * (1.0f - t) + th.bgBottom.r * t;
                         float gCol = th.bgTop.g * (1.0f - t) + th.bgBottom.g * t;
                         float bCol = th.bgTop.b * (1.0f - t) + th.bgBottom.b * t;
 
-                        float dx1 = (x - 130.0f) / 220.0f, dy1 = (y - 120.0f) / 220.0f;
-                        float orb1 = std::max(0.0f, 1.0f - (dx1 * dx1 + dy1 * dy1));
-                        float dx2 = (x - 520.0f) / 240.0f, dy2 = (y - 360.0f) / 240.0f;
-                        float orb2 = std::max(0.0f, 1.0f - (dx2 * dx2 + dy2 * dy2));
-
-                        rCol = std::max(0.0f, std::min(255.0f, rCol - orb1 * 10.0f + orb2 * 6.0f));
-                        gCol = std::max(0.0f, std::min(255.0f, gCol + orb1 * 4.0f - orb2 * 6.0f));
-                        bCol = std::max(0.0f, std::min(255.0f, bCol + orb1 * 8.0f + orb2 * 4.0f));
-
-                        // Subtle micro-dot grid (matching Flipnote/Switch-style canvas)
-                        if ((x % 16 == 8) && (y % 16 == 8)) {
-                            float dotShift = (th.bgTop.r < 128) ? 16.0f : -14.0f;
-                            rCol = std::max(0.0f, std::min(255.0f, rCol + dotShift));
-                            gCol = std::max(0.0f, std::min(255.0f, gCol + dotShift));
-                            bCol = std::max(0.0f, std::min(255.0f, bCol + dotShift));
+                        // Engineering graph-paper grid matching design.zip (8.png - 14.png)
+                        if (isHLine || isVLine) {
+                            rCol = rCol * 0.72f + th.gridLine.r * 0.28f;
+                            gCol = gCol * 0.72f + th.gridLine.g * 0.28f;
+                            bCol = bCol * 0.72f + th.gridLine.b * 0.28f;
                         }
                         px[y * (surf->pitch / 4) + x] = SDL_MapRGBA(surf->format,
                             static_cast<Uint8>(rCol), static_cast<Uint8>(gCol), static_cast<Uint8>(bCol), 255);
@@ -262,6 +254,20 @@ public:
             }
         }
         if (bgTex_) SDL_RenderCopy(r, bgTex_, nullptr, nullptr);
+    }
+
+    static void applyDisplayPostProcess(SDL_Renderer* r, bool nightMode, int nightIntensity, int contrast) {
+        if (nightMode && nightIntensity > 0) {
+            float a = std::min(0.45f, (nightIntensity / 100.0f) * 0.42f);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {255, 162, 68, 255}, a);
+        }
+        if (contrast < 100) {
+            float dim = (100 - contrast) / 100.0f * 0.38f;
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {128, 128, 128, 255}, dim);
+        } else if (contrast > 100) {
+            float boost = (contrast - 100) / 50.0f * 0.14f;
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {0, 0, 0, 255}, boost);
+        }
     }
 
     static void clear() {
