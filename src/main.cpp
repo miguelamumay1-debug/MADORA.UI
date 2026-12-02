@@ -74,11 +74,12 @@ static std::string resolveUsersDir(const std::string& romsRoot) {
         fs::create_directories(hDir, ec);
         return hDir;
     }
-#endif
+#else
     (void)romsRoot;
     std::error_code ec;
     fs::create_directories("./users", ec);
     return "./users";
+#endif
 }
 
 static std::vector<std::string> scanUsers(const std::string& usersDir) {
