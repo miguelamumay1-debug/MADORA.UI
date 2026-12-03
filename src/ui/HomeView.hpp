@@ -38,22 +38,13 @@ public:
     }
 
     std::vector<AppItem> filteredItems(const std::vector<AppItem>& all, const std::vector<std::string>& recentIds = {}) const {
+        (void)recentIds;
         std::vector<AppItem> out;
-        if (filter == HomeFilter::Continue) {
-            for (const auto& rid : recentIds) {
-                for (const auto& item : all) {
-                    if (item.id == rid) { out.push_back(item); break; }
-                }
-            }
-            return out;
-        }
         for (const auto& item : all) {
             if (filter == HomeFilter::Home) {
                 if (item.kind != ItemKind::EmulatorSystem) out.push_back(item);
             } else if (filter == HomeFilter::Emus) {
                 if (item.kind == ItemKind::EmulatorSystem) out.push_back(item);
-            } else if (filter == HomeFilter::Ports) {
-                if (item.kind == ItemKind::PortGame || item.kind == ItemKind::PortsHub) out.push_back(item);
             }
         }
         return out;
@@ -180,18 +171,18 @@ public:
         (void)fontLg;
         auto items = filteredItems(allItems, recentIds);
 
-        // Center pill tabs matching 8.png & 9.png: Home | Emus | Continue | Ports
-        const char* tabs[] = {"Home", "Emus", "Continue", "Ports"};
-        int widths[] = {76, 76, 88, 68};
-        int totalW = 76 + 76 + 88 + 68 + 3 * 8;
+        // Center pill tabs matching 8.png & 9.png: Home | Emus
+        const char* tabs[] = {"Home", "Emus"};
+        int widths[] = {92, 92};
+        int totalW = 92 + 92 + 12;
         int tx = (640 - totalW) / 2;
-        for (int t = 0; t < 4; ++t) {
+        for (int t = 0; t < 2; ++t) {
             bool active = (static_cast<int>(filter) == t);
             int tw = widths[t], thH = 30;
             if (active) GlassCache::drawGlass(r, tx, 58, tw, thH, 15, false, th);
             drawText(r, fontSm, tabs[t], tx + tw / 2, 58 + thH / 2,
                      active ? th.textPrimary : th.textMuted, true, true);
-            tx += tw + 8;
+            tx += tw + 12;
         }
 
         if (!suspendedTitle.empty()) {

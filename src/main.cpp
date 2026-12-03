@@ -238,9 +238,10 @@ int main(int argc, char* argv[]) {
     if (fs::exists(assetsRoot + "/widgets")) cfg.widgetsDirectory = assetsRoot + "/widgets";
 
     std::string usersDir = resolveUsersDir(cfg.romsRoot);
+    std::string oobeFlagPath = fs::path(usersDir).parent_path().string() + "/oobe.flag";
     std::vector<std::string> usersList = scanUsers(usersDir);
-    bool isFirstBoot = usersList.empty();
-    if (isFirstBoot) usersList.push_back("m");
+    bool isFirstBoot = !fs::exists(oobeFlagPath);
+    if (usersList.empty()) usersList.push_back("m");
     cfg.activeUser = usersList[0];
     std::string cfgPath = usersDir + "/" + cfg.activeUser + ".cfg";
 
@@ -608,32 +609,114 @@ int main(int argc, char* argv[]) {
                 continue;
             }
 
-            if (state == ScreenState::Welcome) {
-                if (act == NavAction::A || act == NavAction::Start) {
-                    audio.play("select");
-                    switchToProfile("m");
-                    state = ScreenState::Home;
+            if (state == ScreenState::ScreenAsleep) {
+                SystemBackend::setBrightness(cfg.brightness);
+                audio.resumeBgm();
+                audio.play("select");
+                state = ScreenState::Lockscreen;
+                continue;
+            }
+            if (act == NavAction::PowerTap) {
+                audio.pauseBgm();
+                SystemBackend::setBrightness(0);
+                GlassCache::clear();
+                texCache.clear();
+                state = ScreenState::ScreenAsleep;
+                continue;
+            }
+
+            if (state == ScreenState::Oobe) {
+                if (lockView.oobeStep == 0) {
+                    if (act == NavAction::A || act == NavAction::Start) {
+                        audio.play("select");
+                        lockView.oobeStep = 1;
+                    }
+                } else if (lockView.oobeStep == 1 || lockView.oobeStep == 2) {
+                    if (act == NavAction::A) {
+                        audio.play("select");
+                        lockView.oobeStep++;
+                        lockView.oobeChoice = 0;
+                    } else if (act == NavAction::B) {
+                        audio.play("back");
+                        lockView.oobeStep--;
+                    }
+                } else if (lockView.oobeStep == 3) {
+                    if (act == NavAction::Left || act == NavAction::Right) {
+                        lockView.oobeChoice = 1 - lockView.oobeChoice;
+                        audio.play("move");
+                    } else if (act == NavAction::A) {
+                        cfg.language = (lockView.oobeChoice == 0) ? "Español" : "English";
+                        audio.play("select");
+                        lockView.oobeStep = 4;
+                        lockView.oobeChoice = cfg.darkMode ? 1 : 0;
+                    } else if (act == NavAction::B) {
+                        audio.play("back");
+                        lockView.oobeStep = 2;
+                    }
+                } else if (lockView.oobeStep == 4) {
+                    if (act == NavAction::Left || act == NavAction::Right) {
+                        lockView.oobeChoice = 1 - lockView.oobeChoice;
+                        cfg.darkMode = (lockView.oobeChoice == 1);
+                        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+                        GlassCache::clear();
+                        audio.play("move");
+                    } else if (act == NavAction::A) {
+                        audio.play("select");
+                        lockView.oobeStep = 5;
+                    } else if (act == NavAction::B) {
+                        audio.play("back");
+                        lockView.oobeStep = 3;
+                    }
+                } else if (lockView.oobeStep == 5) {
+                    if (act == NavAction::A) {
+                        audio.play("select");
+                        keyboard.open("Crea tu Cuenta", "m", false,
+                            [&](const std::string& uname) {
+                                std::string finalName = uname.empty() ? "m" : uname;
+                                std::ofstream fOobe(oobeFlagPath);
+                                if (fOobe.is_open()) fOobe << "1\n";
+                                usersList.clear();
+                                usersList.push_back(finalName);
+                                cfg.activeUser = finalName;
+                                cfgPath = usersDir + "/" + finalName + ".cfg";
+                                persistNow();
+                                rebuildItems();
+                                settings.buildCategories(cfg, audio);
+                                state = ScreenState::Home;
+                            },
+                            nullptr);
+                    } else if (act == NavAction::B) {
+                        audio.play("back");
+                        lockView.oobeStep = 4;
+                    }
                 }
                 continue;
             }
 
             if (state == ScreenState::ProfileSelect) {
-                int total = static_cast<int>(usersList.size()) + 1;
+                bool canAdd = (static_cast<int>(usersList.size()) < LockAndProfileView::MAX_USERS);
+                int total = static_cast<int>(usersList.size()) + (canAdd ? 1 : 0);
                 if (act == NavAction::Left) {
                     lockView.selectedProfile = (lockView.selectedProfile - 1 + total) % total;
                     audio.play("move");
                 } else if (act == NavAction::Right) {
                     lockView.selectedProfile = (lockView.selectedProfile + 1) % total;
                     audio.play("move");
+                } else if (act == NavAction::Up && total > 5) {
+                    lockView.selectedProfile = (lockView.selectedProfile - 5 + total) % total;
+                    audio.play("move");
+                } else if (act == NavAction::Down && total > 5) {
+                    lockView.selectedProfile = (lockView.selectedProfile + 5) % total;
+                    audio.play("move");
                 } else if (act == NavAction::A) {
                     audio.play("select");
                     if (lockView.selectedProfile < (int)usersList.size()) {
                         switchToProfile(usersList[lockView.selectedProfile]);
                         state = ScreenState::Home;
-                    } else {
-                        keyboard.open("New User Name", "", false,
+                    } else if (canAdd) {
+                        keyboard.open("Nuevo Usuario (Max 9)", "", false,
                             [&](const std::string& uname) {
-                                if (!uname.empty()) {
+                                if (!uname.empty() && (int)usersList.size() < LockAndProfileView::MAX_USERS) {
                                     usersList.push_back(uname);
                                     switchToProfile(uname);
                                     state = ScreenState::Home;
@@ -908,26 +991,14 @@ int main(int argc, char* argv[]) {
                         audio.play("move");
                         break;
                     case NavAction::L1:
-                        if (home.editMode) {
-                            cfg.iconSize = (cfg.iconSize + 2) % 3;
-                            home.iconSizeMode = cfg.iconSize;
-                            home.scrollY.snap(0.0f);
-                            persistNow();
-                        } else {
-                            home.filter = static_cast<HomeFilter>((static_cast<int>(home.filter) + 3) % 4);
-                            home.selectedIdx = 0;
-                            home.scrollY.snap(0.0f);
-                        }
-                        audio.play("move");
-                        break;
                     case NavAction::R1:
                         if (home.editMode) {
-                            cfg.iconSize = (cfg.iconSize + 1) % 3;
+                            cfg.iconSize = (cfg.iconSize + (act == NavAction::R1 ? 1 : 2)) % 3;
                             home.iconSizeMode = cfg.iconSize;
                             home.scrollY.snap(0.0f);
                             persistNow();
                         } else {
-                            home.filter = static_cast<HomeFilter>((static_cast<int>(home.filter) + 1) % 4);
+                            home.filter = (home.filter == HomeFilter::Home) ? HomeFilter::Emus : HomeFilter::Home;
                             home.selectedIdx = 0;
                             home.scrollY.snap(0.0f);
                         }
@@ -1020,7 +1091,7 @@ int main(int argc, char* argv[]) {
                             home.grabIdx = -1;
                         } else if (home.dockIdx == 1) {
                             audio.play("select");
-                            home.filter = HomeFilter::Ports;
+                            home.filter = HomeFilter::Home;
                             home.dockIdx = -1;
                             home.selectedIdx = 0;
                             home.scrollY.snap(0.0f);
@@ -1062,7 +1133,7 @@ int main(int argc, char* argv[]) {
                                     requestGameLaunch(chosen, false, ScreenState::Home);
                                 } else {
                                     audio.play("select");
-                                    home.filter = HomeFilter::Ports;
+                                    home.filter = HomeFilter::Home;
                                     home.selectedIdx = 0;
                                     home.scrollY.snap(0.0f);
                                 }
@@ -1108,9 +1179,15 @@ int main(int argc, char* argv[]) {
             bootTimer += dt;
             if (bootTimer >= 2.5f) {
                 audio.startBgm();
-                if (isFirstBoot) state = ScreenState::Welcome;
-                else if (usersList.size() > 1) state = ScreenState::ProfileSelect;
-                else state = ScreenState::Home;
+                if (isFirstBoot) {
+                    lockView.oobeStep = 0;
+                    state = ScreenState::Oobe;
+                } else {
+                    usersList = scanUsers(usersDir);
+                    if (usersList.empty()) usersList.push_back("m");
+                    lockView.selectedProfile = 0;
+                    state = ScreenState::ProfileSelect;
+                }
             }
         } else if (state == ScreenState::LaunchingFadeOut) {
             tintFadeAlpha = clamp01(tintFadeAlpha + dt * 3.5f);
@@ -1259,10 +1336,15 @@ int main(int argc, char* argv[]) {
                     SDL_RenderCopy(renderer, wm, nullptr, &dst);
                 }
             }
-        } else if (state == ScreenState::Welcome) {
-            lockView.renderWelcome(renderer, fontLg, fontMd, fontSm, theme, SystemBackend::getClockString(cfg.clock24h));
+        } else if (state == ScreenState::ScreenAsleep) {
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            SDL_RenderClear(renderer);
+        } else if (state == ScreenState::Oobe) {
+            lockView.renderOobe(renderer, fontLg, fontMd, fontSm, theme, SystemBackend::getClockString(cfg.clock24h));
+            if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::ProfileSelect) {
             lockView.renderProfiles(renderer, fontLg, fontMd, fontSm, theme, usersList, SystemBackend::getClockString(cfg.clock24h));
+            if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::Lockscreen) {
             const AppItem* cont = nullptr;
             if (!suspendedId.empty()) {
@@ -1322,7 +1404,7 @@ int main(int argc, char* argv[]) {
                 musicView.render(renderer, texCache, fontLg, fontMd, fontSm, theme, audio, cfg, assetsRoot);
             }
             if (state == ScreenState::SuspendPrompt) {
-                lockView.renderSuspendPrompt(renderer, fontMd, fontSm, theme, suspendedTitle, queuedLaunchItem.title);
+                lockView.renderSuspendPrompt(renderer, fontMd, fontSm, theme, suspendedTitle);
             }
             if (keyboard.anim.active) {
                 keyboard.render(renderer, fontMd, fontSm, theme);

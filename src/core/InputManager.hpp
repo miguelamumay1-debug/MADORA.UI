@@ -32,6 +32,7 @@ enum class NavAction {
     VolDown,
     BrightUp,          // FN+Up or FN+VolUp
     BrightDown,        // FN+Down or FN+VolDown
+    PowerTap,          // Short press KEY_POWER (116) -> Sleep / Lockscreen
     SearchCombo,       // FN+X or F
     CreateFolderCombo, // FN+Y
     UninstallTrigger,  // Hold FN+R2
@@ -302,6 +303,9 @@ private:
                             break;
                         case 114: // KEY_VOLUMEDOWN (rg351-keys)
                             if (down) out.push_back(fnHeld ? NavAction::BrightDown : NavAction::VolDown);
+                            break;
+                        case 116: // KEY_POWER (pwrkey in rk3326 DTB)
+                            if (down) out.push_back(NavAction::PowerTap);
                             break;
                         default: break;
                     }

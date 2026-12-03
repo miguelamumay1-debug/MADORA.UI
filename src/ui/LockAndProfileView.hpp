@@ -13,9 +13,12 @@ namespace madora {
 
 class LockAndProfileView {
 public:
+    static constexpr int MAX_USERS = 9;
     PopupTransition anim;
+    int oobeStep = 0;       // 0..5
+    int oobeChoice = 0;     // Used for Language (0=ES,1=EN) & Theme (0=Light,1=Dark)
     int selectedProfile = 0;
-    int suspendBtnIdx = 0; // 0 = Close & Launch, 1 = Cancel
+    int suspendBtnIdx = 0;  // 0 = Si (A), 1 = No (B)
 
     static void renderClockPill(SDL_Renderer* r, TTF_Font* fontSm, const ThemeColors& th,
                                 const std::string& clockStr, float alpha = 1.0f) {
@@ -23,62 +26,113 @@ public:
         drawText(r, fontSm, clockStr, 575, 29, th.textPrimary, true, true, alpha);
     }
 
-    // 13.png: First-time welcome
-    void renderWelcome(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
-                       const ThemeColors& th, const std::string& clockStr) {
+    // 6-step First-Time OOBE (never shown again once completed)
+    void renderOobe(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+                    const ThemeColors& th, const std::string& clockStr) {
         GlassCache::drawBackdrop(r, th);
         renderClockPill(r, fontSm, th, clockStr);
 
-        drawText(r, fontLg, "Bienvenido a R36s", 320, 124, th.textPrimary, true, true);
-        drawText(r, fontSm, "Una nueva experiencia de uso para tu consola", 320, 162, th.textMuted, true, true);
+        // Step indicator dots (6 steps)
+        for (int s = 0; s < 6; ++s) {
+            int dx = 260 + s * 22;
+            fillRoundedRect(r, dx, 30, 12, 6, 3, s == oobeStep ? th.focusBorder : th.cardBorder);
+        }
 
-        GlassCache::drawGlass(r, 200, 316, 240, 60, 30, true, th);
-        drawText(r, fontMd, "empecemos", 320, 346, th.textPrimary, true, true);
+        if (oobeStep == 0) {
+            drawText(r, fontLg, "Bienvenido a R36s", 320, 130, th.textPrimary, true, true);
+            drawText(r, fontSm, "Una nueva experiencia de uso para tu consola", 320, 168, th.textMuted, true, true);
+            GlassCache::drawGlass(r, 200, 310, 240, 58, 29, true, th);
+            drawText(r, fontMd, "empecemos", 320, 339, th.textPrimary, true, true);
+        } else if (oobeStep == 1) {
+            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th);
+            drawText(r, fontLg, "Terminos de Uso", 320, 126, th.textPrimary, true, true);
+            drawText(r, fontSm, "Madora OS es una interfaz personalizada para consolas RK3326.", 320, 184, th.textMuted, true, true);
+            drawText(r, fontSm, "Cada perfil guarda su propia configuracion en EASYROMS/madora/users.", 320, 212, th.textMuted, true, true);
+            drawText(r, fontSm, "Al continuar aceptas el uso bajo tu propia responsabilidad.", 320, 240, th.textMuted, true, true);
+            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th);
+            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true);
+        } else if (oobeStep == 2) {
+            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th);
+            drawText(r, fontLg, "Terminos de Uso de Ports", 320, 126, th.textPrimary, true, true);
+            drawText(r, fontSm, "Los Ports y PortMaster ejecutan motores nativos en tu consola.", 320, 184, th.textMuted, true, true);
+            drawText(r, fontSm, "Algunos ports requieren archivos originales de tus juegos legales.", 320, 212, th.textMuted, true, true);
+            drawText(r, fontSm, "Madora no incluye ROMs ni archivos protegidos por derechos.", 320, 240, th.textMuted, true, true);
+            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th);
+            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true);
+        } else if (oobeStep == 3) {
+            drawText(r, fontLg, "Lenguaje / Language", 320, 126, th.textPrimary, true, true);
+            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th);
+            drawText(r, fontMd, "Espanol", 205, 254, th.textPrimary, true, true);
+            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th);
+            drawText(r, fontMd, "English", 435, 254, th.textPrimary, true, true);
+            drawText(r, fontSm, "Left/Right to choose  ·  (A) Confirm", 320, 356, th.textMuted, true, true);
+        } else if (oobeStep == 4) {
+            drawText(r, fontLg, "Modo Claro u Oscuro", 320, 126, th.textPrimary, true, true);
+            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th);
+            drawText(r, fontMd, "Claro (Light)", 205, 254, th.textPrimary, true, true);
+            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th);
+            drawText(r, fontMd, "Oscuro (Dark)", 435, 254, th.textPrimary, true, true);
+            drawText(r, fontSm, "Left/Right to preview  ·  (A) Confirm", 320, 356, th.textMuted, true, true);
+        } else {
+            drawText(r, fontLg, "Crea tu Cuenta", 320, 130, th.textPrimary, true, true);
+            drawText(r, fontSm, "Tu perfil guardara tema, juegos, carpetas y partidas.", 320, 172, th.textMuted, true, true);
+            GlassCache::drawGlass(r, 180, 260, 280, 62, 31, true, th);
+            drawText(r, fontMd, "(A) Crear usuario", 320, 291, th.textPrimary, true, true);
+        }
     }
 
-    // 14.png: Multi-user profile selector
+    // 14.png: Multi-user profile selector (up to 9 users + "+" button)
     void renderProfiles(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                         const ThemeColors& th, const std::vector<std::string>& users,
                         const std::string& clockStr) {
+        (void)fontMd;
         GlassCache::drawBackdrop(r, th);
         renderClockPill(r, fontSm, th, clockStr);
 
-        drawText(r, fontLg, "Bienvenido de vuelta a R36s", 320, 108, th.textPrimary, true, true);
+        drawText(r, fontLg, "Bienvenido de vuelta a R36s", 320, 82, th.textPrimary, true, true);
 
-        int count = static_cast<int>(users.size()) + 1; // +1 for "+" button
-        int circleSz = 116;
-        int gap = 28;
-        int totalW = count * circleSz + (count - 1) * gap;
-        int startX = std::max(24, (640 - totalW) / 2);
-        int cy = 190;
+        bool canAdd = (static_cast<int>(users.size()) < MAX_USERS);
+        int total = static_cast<int>(users.size()) + (canAdd ? 1 : 0);
+        int cols = std::min(5, total);
+        int circleSz = (total <= 4) ? 104 : 84;
+        int gapX = (total <= 4) ? 26 : 18;
+        int gapY = 34;
+        int rows = (total + cols - 1) / cols;
+        int startY = (rows == 1) ? 190 : 142;
 
-        for (int i = 0; i < count && i < 4; ++i) {
-            int cx = startX + i * (circleSz + gap);
+        for (int i = 0; i < total; ++i) {
+            int row = i / cols;
+            int col = i % cols;
+            int rowCount = (row == rows - 1) ? (total - row * cols) : cols;
+            int rowW = rowCount * circleSz + (rowCount - 1) * gapX;
+            int startX = (640 - rowW) / 2;
+            int cx = startX + col * (circleSz + gapX);
+            int cy = startY + row * (circleSz + gapY);
+
             bool sel = (i == selectedProfile);
             GlassCache::drawGlass(r, cx, cy, circleSz, circleSz, circleSz / 2, sel, th);
             if (i < (int)users.size()) {
                 std::string initial = users[i].empty() ? "m" : users[i].substr(0, 1);
                 drawText(r, fontLg, initial, cx + circleSz / 2, cy + circleSz / 2, th.textPrimary, true, true);
-                drawText(r, fontSm, users[i], cx + circleSz / 2, cy + circleSz + 18,
+                drawText(r, fontSm, users[i], cx + circleSz / 2, cy + circleSz + 15,
                          sel ? th.textPrimary : th.textMuted, true, true);
             } else {
                 drawText(r, fontLg, "+", cx + circleSz / 2, cy + circleSz / 2, th.textPrimary, true, true);
-                drawText(r, fontSm, "New User", cx + circleSz / 2, cy + circleSz + 18,
+                drawText(r, fontSm, "Nuevo", cx + circleSz / 2, cy + circleSz + 15,
                          sel ? th.textPrimary : th.textMuted, true, true);
             }
         }
     }
 
-    // 11.png: Lockscreen with Continue sidebar + push "FN" to Home
+    // 11.png: Lockscreen with Continue sidebar (3DS/Switch style) + push "FN" to Home
     void renderLockscreen(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                           const ThemeColors& th, const AppItem* continueItem, bool isSuspended,
                           const std::string& clockStr, const std::string& assetsRoot) {
         GlassCache::drawBackdrop(r, th);
         renderClockPill(r, fontSm, th, clockStr);
 
-        // Left frosted glass sidebar (matching 11.png)
         GlassCache::drawGlass(r, 12, 12, 210, 456, 28, false, th);
-        drawText(r, fontMd, isSuspended ? "Suspended" : "Continue", 117, 68, th.textPrimary, true, true);
+        drawText(r, fontMd, isSuspended ? "Continue" : "Recent", 117, 68, th.textPrimary, true, true);
 
         if (continueItem) {
             GlassCache::drawGlass(r, 44, 114, 146, 146, 24, true, th);
@@ -91,12 +145,11 @@ public:
             std::string title = continueItem->title;
             if (title.size() > 18) title = title.substr(0, 17) + ".";
             drawText(r, fontSm, title, 117, 290, th.textPrimary, true, true);
-            drawText(r, fontSm, isSuspended ? "(A) Resume Game" : "(A) Launch", 117, 316, th.focusBorder, true, true);
+            drawText(r, fontSm, isSuspended ? "(A) Reanudar" : "(A) Abrir", 117, 316, th.focusBorder, true, true);
         } else {
-            drawText(r, fontSm, "No active game", 117, 210, th.textMuted, true, true);
+            drawText(r, fontSm, "Sin juego activo", 117, 210, th.textMuted, true, true);
         }
 
-        // Right unlock prompt: push "FN" to [Home circle]
         drawText(r, fontLg, "push \"FN\" to", 434, 174, th.textPrimary, true, true);
         GlassCache::drawGlass(r, 384, 214, 100, 100, 50, true, th);
         SDL_Texture* hTex = texCache.get(r, assetsRoot + "/icons/glyph_home.png");
@@ -104,23 +157,23 @@ public:
             SDL_Rect dst{406, 236, 56, 56};
             SDL_RenderCopy(r, hTex, nullptr, &dst);
         }
-        drawText(r, fontSm, "or press B to unlock", 434, 344, th.textMuted, true, true);
+        drawText(r, fontSm, "o pulsa B para ir a Home", 434, 344, th.textMuted, true, true);
     }
 
-    // Switch-style prompt when a game is suspended and user launches another game
+    // 3DS/Switch-style prompt: "¿DESEAS SALIR DE [JUEGO]?" (Si con A, No con B)
     void renderSuspendPrompt(SDL_Renderer* r, TTF_Font* fontMd, TTF_Font* fontSm,
-                             const ThemeColors& th, const std::string& activeTitle, const std::string& nextTitle) {
+                             const ThemeColors& th, const std::string& activeTitle) {
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f);
-        GlassCache::drawGlass(r, 95, 130, 450, 220, 26, true, th);
+        GlassCache::drawGlass(r, 85, 130, 470, 220, 26, true, th);
 
-        drawText(r, fontMd, "Suspend Software Active", 320, 168, th.textPrimary, true, true);
-        drawText(r, fontSm, "Close '" + activeTitle + "' to open '" + nextTitle + "'?", 320, 206, th.textMuted, true, true);
+        drawText(r, fontMd, "¿DESEAS SALIR DE " + activeTitle + "?", 320, 176, th.textPrimary, true, true);
+        drawText(r, fontSm, "El juego actual esta pausado en segundo plano.", 320, 212, th.textMuted, true, true);
 
-        GlassCache::drawGlass(r, 135, 256, 170, 46, 23, suspendBtnIdx == 0, th);
-        drawText(r, fontSm, "Close & Open", 220, 279, th.textPrimary, true, true);
+        GlassCache::drawGlass(r, 130, 260, 175, 46, 23, suspendBtnIdx == 0, th);
+        drawText(r, fontSm, "(A) Si, salir", 217, 283, th.textPrimary, true, true);
 
-        GlassCache::drawGlass(r, 335, 256, 170, 46, 23, suspendBtnIdx == 1, th);
-        drawText(r, fontSm, "Cancel", 420, 279, th.textPrimary, true, true);
+        GlassCache::drawGlass(r, 335, 260, 175, 46, 23, suspendBtnIdx == 1, th);
+        drawText(r, fontSm, "(B) No", 422, 283, th.textPrimary, true, true);
     }
 };
 

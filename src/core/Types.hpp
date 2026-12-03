@@ -7,9 +7,9 @@ namespace madora {
 
 enum class ScreenState {
     BootIntro,
-    Welcome,       // 13.png: Bienvenido a R36s
-    ProfileSelect, // 14.png: Multi-user circular avatars
-    Lockscreen,    // 11.png: Continue + push FN to Home
+    Oobe,          // 6-step First-Time Setup (never shown again once done)
+    ProfileSelect, // 14.png: Multi-user circular avatars (up to 9 users)
+    Lockscreen,    // 11.png: Continue + push FN to Home (on screen wake)
     Home,          // 8.png / 9.png
     EmulatorGames,
     FolderGames,
@@ -18,7 +18,8 @@ enum class ScreenState {
     Settings,      // 10.png
     Store,         // 12.png
     Files,
-    SuspendPrompt, // Switch-style "Close active game?"
+    SuspendPrompt, // 3DS/Switch-style: "¿DESEAS SALIR DE [JUEGO]?"
+    ScreenAsleep,  // Backlight off until wake -> Lockscreen
     EditHome,
     OnScreenKeyboard,
     LaunchingFadeOut,
@@ -29,9 +30,7 @@ enum class ScreenState {
 
 enum class HomeFilter {
     Home = 0,
-    Emus = 1,
-    Continue = 2,
-    Ports = 3
+    Emus = 1
 };
 
 enum class ItemKind {

@@ -131,6 +131,23 @@ public:
 #endif
     }
 
+    static std::string findDarkosWifiScript() {
+#ifdef __linux__
+        const char* cands[] = {
+            "/opt/system/Tools/Wifi.sh",
+            "/opt/system/Tools/WiFi.sh",
+            "/opt/tools/Wifi.sh",
+            "/roms/tools/Wifi.sh",
+            "/roms2/tools/Wifi.sh",
+            "/usr/local/bin/wifi.sh"
+        };
+        for (const char* p : cands) {
+            if (std::ifstream(p).good()) return std::string(p);
+        }
+#endif
+        return "";
+    }
+
     static void setBrightness(int percent) {
 #ifdef __linux__
         int p = std::max(10, std::min(100, percent));

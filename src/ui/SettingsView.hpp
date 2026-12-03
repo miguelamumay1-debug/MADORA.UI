@@ -123,10 +123,21 @@ public:
             {"Auto", "Speaker", "Headphones"}, "", nullptr});
         categories.push_back(snd);
 
-        SettingCategory net{"network", "Network Settings", "Wi-Fi & IP status", {}};
+        SettingCategory net{"network", "Network Settings", "dArkOS Wi-Fi & IP status", {}};
+        net.options.push_back({"wifi_darkos", "dArkOS Wi-Fi (Wifi.sh)", "Launch official Wi-Fi tool", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() {
+                std::string wsh = SystemBackend::findDarkosWifiScript();
+                if (!wsh.empty() && onLaunchTool) {
+                    onLaunchTool(wsh);
+                } else {
+                    wifiList = SystemBackend::scanWifi();
+                    selectedWifi = 0;
+                    wifiModalOpen = true;
+                }
+            }});
         net.options.push_back({"wifi_en", "Enable Wi-Fi", "Wireless adapter", SettingType::Toggle, cfg.wifiEnabled, 0, 0, 0, {}, "",
             [&cfg, this]() {
-                cfg.wifiEnabled = categories[3].options[0].boolVal;
+                cfg.wifiEnabled = categories[3].options[1].boolVal;
                 SystemBackend::setWifiEnabled(cfg.wifiEnabled);
             }});
         net.options.push_back({"wifi_scan", "Scan & Connect", "Choose SSID", SettingType::Action, false, 0, 0, 0, {}, "",
