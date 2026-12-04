@@ -1326,7 +1326,7 @@ int main(int argc, char* argv[]) {
                 else if (act == NavAction::A && appsDrawerIdx >= 0 && appsDrawerIdx < drawerCount) {
                     audio.play("select");
                     const auto item = drawerItems[appsDrawerIdx];
-                    if (item.id == "drawer_store") { subPopup.close(); store.anim.open(); state = ScreenState::Store; }
+                    if (item.id == "drawer_store") { subPopup.close(); store.refreshCatalog(cfg.portsDirectory); store.anim.open(); state = ScreenState::Store; }
                     else if (item.id == "drawer_portmaster") {
                         if (!item.launchCmd.empty()) { subPopup.close(); requestGameLaunch(item, false, ScreenState::Home); }
                         else showToast("No se encontró PortMaster");
@@ -1602,6 +1602,7 @@ int main(int argc, char* argv[]) {
                                 openMusicPlayer();
                             } else if (chosen.kind == ItemKind::StoreApp) {
                                 audio.play("select");
+                                store.refreshCatalog(cfg.portsDirectory);
                                 store.anim.open();
                                 state = ScreenState::Store;
                             } else if (chosen.kind == ItemKind::UserFolder) {
@@ -1900,6 +1901,7 @@ int main(int argc, char* argv[]) {
         home.update(dt, static_cast<int>(activeList.size()), activeList);
         subPopup.update(dt);
         settings.anim.update(dt);
+        store.update();
         store.anim.update(dt);
         filesView.anim.update(dt);
         musicView.anim.update(dt);

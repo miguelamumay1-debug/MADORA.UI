@@ -5,12 +5,16 @@
 #include "../core/Types.hpp"
 #include "../core/AudioManager.hpp"
 #include "../core/InputManager.hpp"
+#include "../core/PortMasterStore.hpp"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
-#include <vector>
-#include <string>
 #include <algorithm>
+#include <atomic>
 #include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
 
 namespace madora {
 
@@ -18,38 +22,78 @@ class StoreView {
 public:
     PopupTransition anim;
     std::vector<StoreEntry> entries;
-    int tabIdx = 1; // 0=apps, 1=games (PortMaster), 2=search (matching 12.png)
+    int tabIdx = 1; // 0=installed, 1=all ports, 2=search
     int selected = 0;
     std::string searchQuery;
-    std::string statusMsg = "PortMaster Catalog  ·  A: Install  ·  L1/R1: Tab  ·  B: Back";
+    std::string statusMsg = "Catálogo oficial de PortMaster · A: Instalar · L1/R1: Sección · B: Volver";
     std::function<void()> onPortInstalled;
     std::function<void()> onOpenSearch;
 
-    void loadCatalog(const std::string& assetsRoot) {
-        entries = {
-            {"celeste", "Celeste", "PortMaster", "1.4.0", "Precision platformer", "", assetsRoot + "/icons/glyph_ports.png", "games", false},
-            {"stardew", "Stardew Valley", "PortMaster", "1.6", "Farming & life RPG", "", assetsRoot + "/icons/glyph_ports.png", "games", false},
-            {"am2r", "AM2R", "PortMaster", "1.5.5", "Metroid 2 Remake", "", assetsRoot + "/icons/glyph_ports.png", "games", false},
-            {"sm64", "Super Mario 64", "PortMaster", "Render96", "60 FPS native port", "", assetsRoot + "/icons/glyph_ports.png", "games", false},
-            {"tmnt", "TMNT: Shredder", "PortMaster", "1.0", "Arcade beat-em-up", "", assetsRoot + "/icons/glyph_ports.png", "games", false},
-            {"balatro", "Balatro", "PortMaster", "1.0", "Poker roguelike port", "", assetsRoot + "/icons/glyph_ports.png", "games", false},
-            {"moonlight", "Moonlight", "Streaming", "4.3", "60 FPS PC Stream", "", assetsRoot + "/icons/glyph_apps.png", "apps", false},
-            {"portmaster_app", "PortMaster", "Utility", "Latest", "Ports Manager", "", assetsRoot + "/icons/glyph_store.png", "apps", false},
-            {"aroa", "ArOa Music", "PortMaster", "1.2", "Handheld music player", "", assetsRoot + "/icons/glyph_music.png", "apps", false}
-        };
+    StoreView() = default;
+    ~StoreView() { if (worker.joinable()) worker.join(); }
+    StoreView(const StoreView&) = delete;
+    StoreView& operator=(const StoreView&) = delete;
+
+    void loadCatalog(const std::string&) {}
+
+    void refreshCatalog(const std::string& portsDir) {
+        if (busy.load()) return;
+        if (worker.joinable()) worker.join();
+        busy.store(true);
+        completed.store(false);
+        {
+            std::lock_guard<std::mutex> lock(resultMutex);
+            workerStatus = "Conectando con el catálogo oficial de PortMaster…";
+            workerEntries.clear();
+            operationSucceeded = false;
+            wasInstall = false;
+        }
+        worker = std::thread([this, portsDir]() {
+            std::vector<StoreEntry> catalog;
+            std::string error;
+            bool ok = PortMasterStore::loadOfficialCatalog(portsDir, catalog, error);
+            {
+                std::lock_guard<std::mutex> lock(resultMutex);
+                workerEntries = std::move(catalog);
+                workerStatus = ok ? "Catálogo actualizado: " + std::to_string(workerEntries.size()) + " ports oficiales" : error;
+                operationSucceeded = ok;
+                wasInstall = false;
+            }
+            completed.store(true);
+        });
+    }
+
+    // Called on the UI thread each frame to consume results from background I/O.
+    void update() {
+        if (!completed.exchange(false)) return;
+        if (worker.joinable()) worker.join();
+        std::string message;
+        bool installed = false;
+        bool success = false;
+        std::string installedId;
+        {
+            std::lock_guard<std::mutex> lock(resultMutex);
+            message = workerStatus;
+            success = operationSucceeded;
+            installed = wasInstall;
+            installedId = workerTargetId;
+            if (!workerEntries.empty()) entries = std::move(workerEntries);
+        }
+        if (installed && success) {
+            for (auto& entry : entries) if (entry.id == installedId) entry.installed = true;
+        }
+        statusMsg = message;
+        busy.store(false);
+        clampSelection();
+        if (installed && success && onPortInstalled) onPortInstalled();
     }
 
     std::vector<StoreEntry*> filtered() {
         std::vector<StoreEntry*> out;
+        std::string query = lower(searchQuery);
         for (auto& e : entries) {
-            if (tabIdx == 0 && e.category != "apps") continue;
-            if (tabIdx == 1 && e.category != "games") continue;
-            if (tabIdx == 2 && !searchQuery.empty()) {
-                std::string lowN = e.name, lowQ = searchQuery;
-                std::transform(lowN.begin(), lowN.end(), lowN.begin(), ::tolower);
-                std::transform(lowQ.begin(), lowQ.end(), lowQ.begin(), ::tolower);
-                if (lowN.find(lowQ) == std::string::npos) continue;
-            }
+            if (tabIdx == 0 && !e.installed) continue;
+            if (tabIdx == 2 && !query.empty() && lower(e.name + " " + e.description + " " + e.author).find(query) == std::string::npos) continue;
             out.push_back(&e);
         }
         return out;
@@ -59,107 +103,125 @@ public:
         if (!anim.active || anim.closing) return false;
         auto list = filtered();
         int n = static_cast<int>(list.size());
-
         switch (act) {
-            case NavAction::L1:
-                tabIdx = (tabIdx + 2) % 3;
-                selected = 0;
-                audio.play("move");
-                return true;
-            case NavAction::R1:
-                tabIdx = (tabIdx + 1) % 3;
-                selected = 0;
-                audio.play("move");
-                return true;
+            case NavAction::L1: tabIdx = (tabIdx + 2) % 3; selected = 0; audio.play("move"); return true;
+            case NavAction::R1: tabIdx = (tabIdx + 1) % 3; selected = 0; audio.play("move"); return true;
             case NavAction::SearchCombo:
-            case NavAction::Y:
-                tabIdx = 2;
-                audio.play("select");
-                if (onOpenSearch) onOpenSearch();
-                return true;
-            case NavAction::Left:
-                if (n > 0) selected = (selected - 1 + n) % n;
-                audio.play("move");
-                return true;
-            case NavAction::Right:
-                if (n > 0) selected = (selected + 1) % n;
-                audio.play("move");
-                return true;
-            case NavAction::Up:
-                if (selected - 3 >= 0) selected -= 3;
-                audio.play("move");
-                return true;
-            case NavAction::Down:
-                if (selected + 3 < n) selected += 3;
-                audio.play("move");
-                return true;
+            case NavAction::Y: tabIdx = 2; selected = 0; audio.play("select"); if (onOpenSearch) onOpenSearch(); return true;
+            case NavAction::Left: if (n > 0) selected = (selected - 1 + n) % n; audio.play("move"); return true;
+            case NavAction::Right: if (n > 0) selected = (selected + 1) % n; audio.play("move"); return true;
+            case NavAction::Up: if (selected > 0) selected = std::max(0, selected - 3); audio.play("move"); return true;
+            case NavAction::Down: if (selected + 3 < n) selected += 3; else if (selected + 1 < n) selected = n - 1; audio.play("move"); return true;
             case NavAction::A:
+                if (busy.load()) { audio.play("error"); return true; }
                 if (n > 0 && selected < n) {
+                    StoreEntry entry = *list[selected];
+                    if (entry.installed) { statusMsg = entry.name + " ya está instalado"; audio.play("select"); return true; }
+                    if (entry.downloadUrl.empty()) { statusMsg = "Este port no tiene un paquete descargable"; audio.play("error"); return true; }
+                    startInstall(portsDir, entry);
                     audio.play("open");
-                    list[selected]->installed = !list[selected]->installed;
-                    statusMsg = (list[selected]->installed ? "Installed " : "Removed ") + list[selected]->name + " (" + portsDir + ")";
-                    if (onPortInstalled) onPortInstalled();
                 }
                 return true;
-            case NavAction::B:
-                audio.play("back");
-                anim.close();
-                return false;
+            case NavAction::B: audio.play("back"); anim.close(); return false;
             default: break;
         }
         return true;
     }
 
-    // 12.png layout: circular 'm' top-left + apps | games | search + 3x2 grid
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                 const ThemeColors& th, const std::string& activeUser) {
         if (!anim.active) return;
         float a = anim.alpha();
         float s = anim.scale();
         int offsetY = static_cast<int>((1.0f - s) * 80.0f);
-
         GlassCache::drawBackdrop(r, th);
-
-        // Top-left circular user avatar ('m')
         GlassCache::drawGlass(r, 24, 24 + offsetY, 48, 48, 24, false, th, a);
         std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
         drawText(r, fontLg, init, 48, 48 + offsetY, th.textPrimary, true, true, a);
 
-        // Center tabs: apps | games | search (matching 12.png)
-        const char* tabs[] = {"apps", "games", "search"};
-        int widths[] = {92, 114, 96};
-        int tx = 178;
+        const char* tabs[] = {"Installed", "All ports", "Search"};
+        int widths[] = {116, 112, 90};
+        int tx = 126;
         for (int t = 0; t < 3; ++t) {
-            bool active = (tabIdx == t);
+            bool active = tabIdx == t;
             if (active) GlassCache::drawGlass(r, tx, 30 + offsetY, widths[t], 36, 18, false, th, a);
             drawText(r, fontMd, tabs[t], tx + widths[t] / 2, 48 + offsetY,
                      active ? th.textPrimary : th.textMuted, true, true, a);
-            tx += widths[t] + 10;
+            tx += widths[t] + 8;
         }
 
         auto list = filtered();
-        int startX = 64, startY = 104 + offsetY, cardW = 156, cardH = 148, gap = 22;
-        for (int i = 0; i < (int)list.size() && i < 6; ++i) {
-            int col = i % 3;
-            int row = i / 3;
-            int cx = startX + col * (cardW + gap);
-            int cy = startY + row * (cardH + gap);
-            bool sel = (i == selected);
-
-            GlassCache::drawGlass(r, cx, cy, cardW, cardH, 24, sel, th, a);
-
-            SDL_Texture* tex = texCache.get(r, list[i]->iconPath);
-            if (tex) {
-                SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(255 * a));
-                SDL_Rect dst{cx + (cardW - 64) / 2, cy + 16, 64, 64};
-                SDL_RenderCopy(r, tex, nullptr, &dst);
+        clampSelection(static_cast<int>(list.size()));
+        const int pageStart = (selected / 6) * 6;
+        int startX = 46, startY = 92 + offsetY, cardW = 170, cardH = 145, gapX = 18, gapY = 12;
+        for (int slot = 0; slot < 6 && pageStart + slot < static_cast<int>(list.size()); ++slot) {
+            int i = pageStart + slot;
+            int col = slot % 3, row = slot / 3;
+            int cx = startX + col * (cardW + gapX), cy = startY + row * (cardH + gapY);
+            bool sel = i == selected;
+            GlassCache::drawGlass(r, cx, cy, cardW, cardH, 22, sel, th, a);
+            SDL_Texture* icon = list[i]->iconPath.empty() ? nullptr : texCache.get(r, list[i]->iconPath);
+            if (icon) {
+                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255 * a));
+                SDL_Rect dst{cx + (cardW - 58) / 2, cy + 10, 58, 58};
+                SDL_RenderCopy(r, icon, nullptr, &dst);
+            } else {
+                GlassCache::drawGlass(r, cx + (cardW - 54) / 2, cy + 12, 54, 54, 16, sel, th, a);
+                drawText(r, fontMd, "P", cx + cardW / 2, cy + 39, th.focusBorder, true, true, a);
             }
-            drawText(r, fontSm, list[i]->name, cx + cardW / 2, cy + 98, th.textPrimary, true, true, a);
-            std::string badge = list[i]->installed ? "Installed" : list[i]->author;
-            drawText(r, fontSm, badge, cx + cardW / 2, cy + 124, sel ? th.focusBorder : th.textMuted, true, true, a);
+            drawText(r, fontSm, list[i]->name, cx + cardW / 2, cy + 82, th.textPrimary, true, true, a);
+            drawText(r, fontSm, list[i]->installed ? "Instalado" : (list[i]->author.empty() ? "PortMaster" : list[i]->author),
+                     cx + cardW / 2, cy + 105, sel ? th.focusBorder : th.textMuted, true, true, a);
+            if (sel && !list[i]->description.empty()) drawText(r, fontSm, list[i]->description, cx + cardW / 2, cy + 127, th.textMuted, true, true, a);
         }
+        std::string message = busy.load() ? getWorkerStatus() : statusMsg;
+        if (list.empty() && !busy.load()) message = searchQuery.empty() ? "No se encontraron ports en esta sección" : "No hay resultados para: " + searchQuery;
+        drawText(r, fontSm, message, 320, 430 + offsetY, th.textMuted, true, true, a);
+    }
 
-        drawText(r, fontSm, statusMsg, 320, 444 + offsetY, th.textMuted, true, true, a);
+private:
+    std::atomic<bool> busy{false};
+    std::atomic<bool> completed{false};
+    std::thread worker;
+    mutable std::mutex resultMutex;
+    std::vector<StoreEntry> workerEntries;
+    std::string workerStatus;
+    bool operationSucceeded = false;
+    bool wasInstall = false;
+    std::string workerTargetId;
+
+    static std::string lower(std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    }
+    void clampSelection(int size = -1) {
+        if (size < 0) size = static_cast<int>(filtered().size());
+        selected = size <= 0 ? 0 : std::clamp(selected, 0, size - 1);
+    }
+    std::string getWorkerStatus() const { std::lock_guard<std::mutex> lock(resultMutex); return workerStatus; }
+    void startInstall(const std::string& portsDir, const StoreEntry& entry) {
+        if (worker.joinable()) worker.join();
+        busy.store(true);
+        completed.store(false);
+        {
+            std::lock_guard<std::mutex> lock(resultMutex);
+            workerStatus = "Descargando e instalando " + entry.name + " con PortMaster…";
+            workerEntries.clear();
+            operationSucceeded = false;
+            wasInstall = true;
+            workerTargetId = entry.id;
+        }
+        worker = std::thread([this, portsDir, entry]() {
+            std::string error;
+            bool ok = PortMasterStore::install(portsDir, entry, error);
+            {
+                std::lock_guard<std::mutex> lock(resultMutex);
+                workerStatus = ok ? entry.name + " se instaló correctamente" : error;
+                operationSucceeded = ok;
+                wasInstall = true;
+            }
+            completed.store(true);
+        });
     }
 };
 
