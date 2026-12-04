@@ -9,6 +9,7 @@
 #include <sstream>
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <unordered_map>
 
 #ifdef __linux__
@@ -42,6 +43,62 @@ using namespace madora;
 namespace fs = std::filesystem;
 
 #ifdef __linux__
+static std::vector<std::pair<pid_t, char>> listSessionProcesses(pid_t sessionId) {
+    std::vector<std::pair<pid_t, char>> members;
+    std::error_code ec;
+    for (fs::directory_iterator it("/proc", ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c); })) continue;
+        const pid_t pid = static_cast<pid_t>(std::strtol(name.c_str(), nullptr, 10));
+        std::ifstream stat(it->path() / "stat");
+        std::string line;
+        if (!std::getline(stat, line)) continue;
+        const auto close = line.rfind(')');
+        if (close == std::string::npos || close + 2 >= line.size()) continue;
+        std::istringstream fields(line.substr(close + 2));
+        char state = 0;
+        long parent = 0, group = 0, session = 0;
+        if (fields >> state >> parent >> group >> session && session == sessionId)
+            members.emplace_back(pid, state);
+    }
+    return members;
+}
+
+static bool signalGameSession(pid_t sessionId, int signal) {
+    bool sent = kill(-sessionId, signal) == 0;
+    for (const auto& member : listSessionProcesses(sessionId))
+        if (kill(member.first, signal) == 0) sent = true;
+    return sent;
+}
+
+static bool stopGameSession(pid_t sessionId) {
+    auto members = listSessionProcesses(sessionId);
+    if (members.empty()) return false;
+    signalGameSession(sessionId, SIGSTOP);
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        members = listSessionProcesses(sessionId);
+        if (members.empty()) return false;
+        bool allStopped = true;
+        for (const auto& member : members) {
+            if (member.second == 'Z' || member.second == 'X') continue;
+            if (member.second != 'T' && member.second != 't') {
+                allStopped = false;
+                kill(member.first, SIGSTOP);
+            }
+        }
+        if (allStopped) return true;
+        usleep(2000);
+    }
+    signalGameSession(sessionId, SIGCONT);
+    return false;
+}
+
+static bool resumeGameSession(pid_t sessionId) {
+    const auto members = listSessionProcesses(sessionId);
+    if (members.empty()) return false;
+    return signalGameSession(sessionId, SIGCONT);
+}
+
 static bool captureSuspendedFrame(const std::string& path) {
     int fd = open("/dev/fb0", O_RDONLY);
     if (fd < 0) return false;
@@ -1064,9 +1121,9 @@ int main(int argc, char* argv[]) {
 #ifdef __linux__
                         if (suspendedPid > 0) {
                             const pid_t oldGameGroup = suspendedPid;
-                            kill(-oldGameGroup, SIGKILL);
+                            signalGameSession(oldGameGroup, SIGKILL);
                             waitpid(oldGameGroup, nullptr, 0);
-                            for (int attempt = 0; attempt < 40 && kill(-oldGameGroup, 0) == 0; ++attempt)
+                            for (int attempt = 0; attempt < 100 && !listSessionProcesses(oldGameGroup).empty(); ++attempt)
                                 usleep(5000);
                         }
 #endif
@@ -1597,12 +1654,20 @@ int main(int argc, char* argv[]) {
                 if (keepMusic) audio.startExternalBgMusic();
 
 #ifdef __linux__
-                if (pendingResume && suspendedPid > 0) {
-                    kill(-suspendedPid, SIGCONT);
-                } else {
+                bool resumedGame = pendingResume && suspendedPid > 0 && resumeGameSession(suspendedPid);
+                if (!resumedGame) {
+                    if (pendingResume) {
+                        suspendedPid = -1;
+                        suspendedId.clear();
+                        suspendedTitle.clear();
+                        suspendedFramePath.clear();
+                    }
+                    pendingResume = false;
                     pid_t pid = fork();
                     if (pid == 0) {
-                        setpgid(0, 0);
+                        // Keep every emulator child in an isolated session so suspend/resume
+                        // reaches the renderer even if its launcher changes process groups.
+                        if (setsid() < 0) _exit(126);
                         std::string cmd = pendingIsRom
                             ? pendingLaunchCmd
                             : ("chmod +x \"" + pendingLaunchCmd + "\" && bash \"" + pendingLaunchCmd + "\"");
@@ -1615,8 +1680,7 @@ int main(int argc, char* argv[]) {
                     }
                 }
 
-                // Watch the entire game process group, not only the launcher shell.
-                // Some ArkOS scripts exit while the emulator they started stays alive.
+                // Watch the isolated game session, including children that change process groups.
                 if (suspendedPid > 0) {
                     InputManager supInput;
                     supInput.init();
@@ -1633,9 +1697,9 @@ int main(int argc, char* argv[]) {
                         // FN+START remains available for emulators using that shortcut.
                         if ((supInput.startHeld && supInput.selectHeld) ||
                             (supInput.fnHeld && supInput.startHeld)) {
-                            const std::string framePath = "/tmp/madora-suspended-game-" + std::to_string(++suspendedFrameSerial) + ".bmp";
-                            suspendedFramePath = captureSuspendedFrame(framePath) ? framePath : std::string();
-                            if (kill(-gameGroup, SIGSTOP) == 0) {
+                            if (stopGameSession(gameGroup)) {
+                                const std::string framePath = "/tmp/madora-suspended-game-" + std::to_string(++suspendedFrameSerial) + ".bmp";
+                                suspendedFramePath = captureSuspendedFrame(framePath) ? framePath : std::string();
                                 didSuspend = true;
                                 break;
                             }
@@ -1649,11 +1713,20 @@ int main(int argc, char* argv[]) {
                             else if (res < 0 && errno == ECHILD)
                                 leaderExited = true;
                         }
-                        if (kill(-gameGroup, 0) < 0 && errno == ESRCH) {
-                            suspendedPid = -1;
-                            suspendedId.clear();
-                            suspendedTitle.clear();
-                            break;
+                        static int sessionCheckCounter = 0;
+                        if (++sessionCheckCounter >= 50) {
+                            sessionCheckCounter = 0;
+                            const auto members = listSessionProcesses(gameGroup);
+                            const bool hasLiveProcess = std::any_of(members.begin(), members.end(), [](const auto& member) {
+                                return member.second != 'Z' && member.second != 'X';
+                            });
+                            if (!hasLiveProcess) {
+                                suspendedPid = -1;
+                                suspendedId.clear();
+                                suspendedTitle.clear();
+                                suspendedFramePath.clear();
+                                break;
+                            }
                         }
                         usleep(1000);
                     }
