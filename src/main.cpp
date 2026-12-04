@@ -567,6 +567,8 @@ int main(int argc, char* argv[]) {
     rebuildItems();
 
     bool running = true;
+    bool restartRequested = false;
+    bool factoryResetRequested = false;
     ScreenState state = ScreenState::BootIntro;
     float bootTimer = 0.0f;
     float tintFadeAlpha = 0.0f;
@@ -678,6 +680,41 @@ int main(int argc, char* argv[]) {
         rebuildItems();
         settings.buildCategories(cfg, audio);
         persistNow();
+    };
+
+    auto resetUiToDefaults = [&]() {
+        const std::string activeUser = cfg.activeUser;
+        const std::string avatarPath = cfg.avatarPath;
+        const std::string romsRoot = cfg.romsRoot;
+        const std::string portsDirectory = cfg.portsDirectory;
+        const std::string widgetsDirectory = cfg.widgetsDirectory;
+        const bool wifiEnabled = cfg.wifiEnabled;
+        const std::string savedSsid = cfg.savedSsid;
+        cfg = MadoraConfig{};
+        cfg.activeUser = activeUser;
+        cfg.avatarPath = avatarPath;
+        cfg.romsRoot = romsRoot;
+        cfg.portsDirectory = portsDirectory;
+        cfg.widgetsDirectory = widgetsDirectory;
+        cfg.wifiEnabled = wifiEnabled;
+        cfg.savedSsid = savedSsid;
+        audio.currentTrackIdx = 0;
+        audio.setMasterVolume(cfg.systemVolume);
+        audio.setBgmEnabled(cfg.bgmEnabled);
+        audio.setSfxEnabled(cfg.uiSoundsEnabled);
+        SystemBackend::setSystemVolume(cfg.systemVolume);
+        SystemBackend::setBrightness(cfg.brightness);
+        SystemBackend::setPowerSaver(cfg.powerSaver);
+        input.swapAB = cfg.swapAB;
+        home.iconSizeMode = cfg.iconSize;
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
+        GlassCache::clear();
+        rebuildItems();
+        settings.buildCategories(cfg, audio);
+        settings.anim.close();
+        state = ScreenState::Home;
+        persistNow();
+        showToast("Interfaz restablecida");
     };
 
     auto recordRecent = [&](const std::string& itemId) {
@@ -833,7 +870,17 @@ int main(int argc, char* argv[]) {
     };
     settings.onQuitApp = [&]() {
         persistNow();
+        restartRequested = true;
         running = false;
+    };
+    settings.onFactoryReset = [&]() { factoryResetRequested = true; };
+    settings.onSuspendAnim = [&]() {
+        persistNow();
+        settings.anim.close();
+        audio.pauseBgm();
+        audio.play("back");
+        powerFadeAlpha = 0.0f;
+        state = ScreenState::SystemSuspendFadeOut;
     };
     settings.onRebootAnim = [&]() {
         persistNow();
@@ -1190,7 +1237,11 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             if (state == ScreenState::Settings && settings.anim.active) {
-                if (!settings.handleAction(act, audio)) {
+                bool handled = settings.handleAction(act, audio);
+                if (factoryResetRequested) {
+                    factoryResetRequested = false;
+                    resetUiToDefaults();
+                } else if (!handled) {
                     persistNow();
                     state = ScreenState::Home;
                 }
@@ -1762,6 +1813,17 @@ int main(int argc, char* argv[]) {
                 if (returnTargetState == ScreenState::Lockscreen) enterLockscreen();
                 else state = returnTargetState;
             }
+        } else if (state == ScreenState::SystemSuspendFadeOut) {
+            powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
+            if (powerFadeAlpha >= 1.0f) {
+                SystemBackend::setBrightness(0);
+                SystemBackend::suspendSystem();
+                SystemBackend::setBrightness(cfg.brightness);
+                audio.resumeBgm();
+                powerFadeAlpha = 0.0f;
+                settings.anim.open();
+                state = ScreenState::Settings;
+            }
         } else if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
             if (powerFadeAlpha >= 1.0f) {
@@ -1940,12 +2002,13 @@ int main(int argc, char* argv[]) {
                 drawText(renderer, fontSm, std::to_string(fps) + " FPS", 295, 452, theme.textMuted);
             }
 
-            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
+            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut || state == ScreenState::SystemSuspendFadeOut) {
                 float p = easeOutCubic(powerFadeAlpha);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {16, 20, 28, 255}, p);
                 GlassCache::drawGlass(renderer, 180, 188, 280, 104, 24, false, theme, 1.0f - p * 0.4f);
                 drawText(renderer, fontMd,
-                         state == ScreenState::RebootFadeOut ? "Restarting Madora..." : "Shutting down...",
+                         state == ScreenState::RebootFadeOut ? "Reiniciando consola..." :
+                         (state == ScreenState::SystemSuspendFadeOut ? "Suspendiendo..." : "Apagando consola..."),
                          320, 240, theme.textPrimary, true, true, 1.0f - p * 0.3f);
             }
         }
@@ -2007,5 +2070,10 @@ int main(int argc, char* argv[]) {
     TTF_Quit();
     IMG_Quit();
     SDL_Quit();
+#ifdef __linux__
+    if (restartRequested) {
+        execl("/proc/self/exe", "madora-ui", static_cast<char*>(nullptr));
+    }
+#endif
     return 0;
 }

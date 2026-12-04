@@ -289,6 +289,12 @@ public:
         runCmd("sudo systemctl poweroff || poweroff");
 #endif
     }
+
+    static void suspendSystem() {
+#ifdef __linux__
+        runCmd("sudo systemctl suspend || systemctl suspend || sudo sh -c 'echo mem > /sys/power/state'");
+#endif
+    }
 };
 
 } // namespace madora

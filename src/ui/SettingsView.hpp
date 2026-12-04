@@ -25,6 +25,7 @@ public:
     std::vector<WifiNetwork> wifiList;
     bool wifiModalOpen = false;
     int selectedWifi = 0;
+    bool factoryResetConfirm = false;
 
     std::function<void()> onOpenSearch;
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
@@ -36,6 +37,8 @@ public:
     std::function<void()> onQuitApp;
     std::function<void()> onRebootAnim;
     std::function<void()> onShutdownAnim;
+    std::function<void()> onSuspendAnim;
+    std::function<void()> onFactoryReset;
     std::function<void()> onOpenLockscreen;
     std::function<void()> onSwitchProfile;
     std::function<void(bool)> onSwapABChanged;
@@ -188,6 +191,23 @@ public:
         sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(sys);
 
+        SettingCategory quit{"quit", "Perfiles y energía", "Bloqueo, usuarios y controles de energía", {}};
+        quit.options.push_back({"lock", "Bloquear pantalla", "Mostrar la pantalla de bloqueo", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onOpenLockscreen) onOpenLockscreen(); }});
+        quit.options.push_back({"profile", "Cambiar usuario", "Perfiles de usuario", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onSwitchProfile) onSwitchProfile(); }});
+        quit.options.push_back({"restart_ui", "Reiniciar interfaz", "Cerrar y volver a abrir Madora", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onQuitApp) onQuitApp(); }});
+        quit.options.push_back({"suspend_system", "Suspender consola", "Poner el sistema en reposo hasta reactivarlo", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onSuspendAnim) onSuspendAnim(); }});
+        quit.options.push_back({"reboot", "Reiniciar consola", "Reiniciar dArkOS", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onRebootAnim) onRebootAnim(); else SystemBackend::rebootSystem(); }});
+        quit.options.push_back({"poweroff", "Apagar consola", "Apagar el sistema de forma segura", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }});
+        quit.options.push_back({"factory_reset_ui", "Restablecer interfaz", "Volver a los ajustes iniciales de este usuario", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { factoryResetConfirm = true; }});
+        categories.push_back(quit);
+
         SettingCategory pm{"portmaster", "PortMaster", "Ports, contenido y carátulas", {}};
         pm.options.push_back({"pm_launch", "Open PortMaster", "Download & manage ports", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onLaunchPortMaster) onLaunchPortMaster(); }});
@@ -210,19 +230,6 @@ public:
             }
         }
         categories.push_back(toolsCat);
-
-        SettingCategory quit{"quit", "Perfiles y apagado", "Bloqueo, usuarios y energía", {}};
-        quit.options.push_back({"lock", "Lock Screen", "Show lockscreen", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onOpenLockscreen) onOpenLockscreen(); }});
-        quit.options.push_back({"profile", "Switch User", "Multi-user profiles", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onSwitchProfile) onSwitchProfile(); }});
-        quit.options.push_back({"restart_ui", "Restart Madora", "Reload frontend", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onQuitApp) onQuitApp(); }});
-        quit.options.push_back({"reboot", "Reboot System", "Restart handheld", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onRebootAnim) onRebootAnim(); else SystemBackend::rebootSystem(); }});
-        quit.options.push_back({"poweroff", "Shutdown", "Power off safely", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }});
-        categories.push_back(quit);
 
         auto pref = [&cfg](const std::string& id, const std::string& fallback) {
             const std::string prefix = id + "=";
@@ -310,16 +317,29 @@ public:
         advanced.options.push_back({"timezone", "Zona horaria", "Se hereda de la configuración de dArkOS", SettingType::Info, false, 0, 0, 0, {}, cfg.timezone, nullptr});
         advanced.options.push_back({"updates", "Actualizaciones", "Madora se actualiza con el instalador; dArkOS por su gestor", SettingType::Info, false, 0, 0, 0, {}, "Gestionado por sistema", nullptr});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "Copia esa carpeta", nullptr});
-        advanced.options.push_back({"defaults", "Restaurar valores", "Requiere confirmación; conserva perfiles y juegos", SettingType::Info, false, 0, 0, 0, {}, "No disponible", nullptr});
+        advanced.options.push_back({"defaults", "Restablecer interfaz", "Vuelve a los ajustes iniciales del usuario activo", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { factoryResetConfirm = true; }});
         advanced.options.push_back({"reset_ra", "Restablecer RetroArch", "Se administra desde RetroArch/dArkOS", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
-        advanced.options.push_back({"restart_ui", "Reiniciar interfaz", "Está disponible en Perfiles y apagado", SettingType::Info, false, 0, 0, 0, {}, "Madora", nullptr});
-        advanced.options.push_back({"restart_system", "Reiniciar sistema", "Está disponible en Perfiles y apagado", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
-        advanced.options.push_back({"power_off", "Apagar consola", "Está disponible en Perfiles y apagado", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
+        advanced.options.push_back({"restart_ui", "Reiniciar interfaz", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "Madora", nullptr});
+        advanced.options.push_back({"restart_system", "Reiniciar sistema", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
+        advanced.options.push_back({"power_off", "Apagar consola", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
         categories.push_back(advanced);
     }
 
     bool handleAction(NavAction act, AudioManager& audio) {
         if (!anim.active || anim.closing) return false;
+
+        if (factoryResetConfirm) {
+            if (act == NavAction::A) {
+                factoryResetConfirm = false;
+                audio.play("select");
+                if (onFactoryReset) onFactoryReset();
+            } else if (act == NavAction::B) {
+                factoryResetConfirm = false;
+                audio.play("back");
+            }
+            return true;
+        }
 
         if (wifiModalOpen) {
             switch (act) {
@@ -483,6 +503,16 @@ public:
                 drawText(r, fontSm, label, wx + 28, ny + 11, th.textPrimary, false, false, a);
                 drawText(r, fontSm, std::to_string(wifiList[i].signal) + "%", wx + ww - 64, ny + 11, th.textMuted, false, false, a);
             }
+        }
+
+        if (factoryResetConfirm) {
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.78f * a);
+            const int mx = 92, my = 156, mw = 456, mh = 168;
+            GlassCache::drawGlass(r, mx, my, mw, mh, 24, true, th, a);
+            drawText(r, fontMd, "¿Restablecer la interfaz?", mx + mw / 2, my + 34, th.textPrimary, true, true, a);
+            drawText(r, fontSm, "Se reinician los ajustes de este usuario.", mx + mw / 2, my + 76, th.textMuted, true, true, a);
+            drawText(r, fontSm, "Tus juegos y perfiles se conservarán.", mx + mw / 2, my + 100, th.textMuted, true, true, a);
+            drawText(r, fontSm, "A: Restablecer     B: Cancelar", mx + mw / 2, my + 138, th.focusBorder, true, true, a);
         }
     }
 
