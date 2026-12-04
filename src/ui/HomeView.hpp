@@ -23,6 +23,7 @@ public:
     int iconSizeMode = 1; // 0=Small, 1=Normal, 2=Large
 
     AnimValue scrollX;
+    AnimValue drawerScrollY;
     AnimValue bgFade;
     AnimValue oldBgFade;
     std::string activeBgPath;
@@ -33,6 +34,8 @@ public:
     void initAnims() {
         scrollX.snap(0.0f);
         scrollX.speed = 13.0f;
+        drawerScrollY.snap(0.0f);
+        drawerScrollY.speed = 18.0f;
         bgFade.snap(0.0f);
         bgFade.speed = 6.0f;
         oldBgFade.snap(0.0f);
@@ -78,6 +81,7 @@ public:
 
     void update(float dt, int itemCount, const std::vector<AppItem>& visibleItems) {
         scrollX.update(dt);
+        drawerScrollY.update(dt);
         bgFade.update(dt);
         oldBgFade.update(dt);
         if (oldBgFade.current <= 0.01f && oldBgFade.target <= 0.0f) previousBgPath.clear();
@@ -106,6 +110,21 @@ public:
         }
     }
 
+    void ensureDrawerVisible(int index, int itemCount, int columns = 4) {
+        const int rowHeight = 108;
+        const int viewportHeight = 312;
+        if (itemCount <= 0) { drawerScrollY.target = 0.0f; return; }
+        int row = index / columns;
+        float top = static_cast<float>(row * rowHeight);
+        float bottom = top + rowHeight;
+        float current = drawerScrollY.target;
+        if (top < current) current = top;
+        else if (bottom > current + viewportHeight) current = bottom - viewportHeight;
+        int rows = (itemCount + columns - 1) / columns;
+        float maxScroll = std::max(0.0f, static_cast<float>(rows * rowHeight - viewportHeight));
+        drawerScrollY.target = std::max(0.0f, std::min(maxScroll, current));
+    }
+
     void renderDynamicBackground(SDL_Renderer* r, TextureCache& texCache, const ThemeColors& th) {
         auto drawLayer = [&](const std::string& path, float opacity) {
             if (path.empty() || opacity <= 0.01f) return;
@@ -118,6 +137,65 @@ public:
         drawLayer(activeBgPath, bgFade.current);
         float veil = std::max(bgFade.current, oldBgFade.current);
         if (veil > 0.01f) fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.18f * veil);
+    }
+
+    void renderLibraryGrid(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontUi,
+                           const ThemeColors& th, const std::vector<AppItem>& items, int selected,
+                           const std::string& assetsRoot, float alpha = 1.0f) {
+        drawText(r, fontTitle, "TODO", 320, 78, th.textPrimary, true, true, alpha);
+        drawText(r, fontUi, "A Abrir   ·   Y Fijar en Home   ·   B Volver", 320, 103,
+                 th.textMuted, true, true, alpha);
+
+        const int columns = 4;
+        const int rowHeight = 108;
+        const int startY = 120;
+        const int startX = 34;
+        const int cellWidth = 146;
+        const int cardWidth = 134;
+        const int cardHeight = 98;
+        const int iconSize = 56;
+        const int totalRows = (static_cast<int>(items.size()) + columns - 1) / columns;
+        const int viewportHeight = 312;
+        const float maxScroll = std::max(0.0f, static_cast<float>(totalRows * rowHeight - viewportHeight));
+
+        SDL_Rect clip{0, startY - 2, 640, viewportHeight + 4};
+        SDL_RenderSetClipRect(r, &clip);
+        int first = std::max(0, static_cast<int>(drawerScrollY.current / rowHeight) * columns - columns);
+        int last = std::min(static_cast<int>(items.size()), first + 5 * columns);
+        for (int i = first; i < last; ++i) {
+            int row = i / columns;
+            int col = i % columns;
+            int x = startX + col * cellWidth;
+            int y = startY + row * rowHeight - static_cast<int>(drawerScrollY.current);
+            bool focused = i == selected;
+            GlassCache::drawGlass(r, x, y, cardWidth, cardHeight, 20, focused, th, alpha);
+
+            SDL_Texture* icon = texCache.get(r, !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath);
+            if (icon) {
+                SDL_SetTextureAlphaMod(icon, 255);
+                SDL_Rect dst{x + (cardWidth - iconSize) / 2, y + 7, iconSize, iconSize};
+                SDL_RenderCopy(r, icon, nullptr, &dst);
+            } else {
+                drawText(r, fontTitle, items[i].title, x + cardWidth / 2, y + 36,
+                         th.textPrimary, true, true, alpha);
+            }
+
+            std::string label = items[i].title;
+            if (label.size() > 18) label = label.substr(0, 15) + "...";
+            drawText(r, fontUi, label, x + cardWidth / 2, y + 82,
+                     focused ? th.textPrimary : th.textMuted, true, true, alpha);
+        }
+        SDL_RenderSetClipRect(r, nullptr);
+
+        if (maxScroll > 0.0f) {
+            const int trackY = startY + 4;
+            const int trackH = viewportHeight - 8;
+            fillRoundedRect(r, 628, trackY, 4, trackH, 2, th.cardBorder, alpha * 0.55f);
+            int thumbH = std::max(28, static_cast<int>(trackH * viewportHeight / (totalRows * rowHeight)));
+            int thumbY = trackY + static_cast<int>((trackH - thumbH) * (drawerScrollY.current / maxScroll));
+            fillRoundedRect(r, 628, thumbY, 4, thumbH, 2, th.focusBorder, alpha * 0.9f);
+        }
+        (void)assetsRoot;
     }
 
     void renderTopBar(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontSm,
@@ -146,7 +224,7 @@ public:
     }
 
     // Horizontal single-row 60 FPS carousel (matching 8.png & 9.png)
-    void renderHorizontalCarousel(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontMd, TTF_Font* fontSm,
+    void renderHorizontalCarousel(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontMd, TTF_Font* fontSm,
                                   const ThemeColors& th, const std::vector<AppItem>& items, int baseY) {
         const int cardSize = (iconSizeMode == 0) ? 112 : ((iconSizeMode == 2) ? 164 : 136);
         const int gap = 18;
@@ -181,7 +259,7 @@ public:
                     SDL_RenderCopy(r, tex, nullptr, &dst);
                 }
             } else {
-                drawText(r, fontMd, items[i].title, cx + cw / 2, cy + ch / 2, th.textPrimary, true, true);
+                drawText(r, fontTitle, items[i].title, cx + cw / 2, cy + ch / 2, th.textPrimary, true, true);
             }
 
             // Show custom game logo or title pill below focused card
@@ -193,7 +271,7 @@ public:
                         SDL_RenderCopy(r, lTex, nullptr, &ldst);
                     }
                 } else {
-                    drawText(r, fontSm, items[i].title, cx + cw / 2, cy + ch + 18, th.textPrimary, true, true);
+                    drawText(r, fontMd, items[i].title, cx + cw / 2, cy + ch + 18, th.textPrimary, true, true);
                 }
             }
         }
@@ -225,7 +303,7 @@ public:
             drawText(r, fontSm, msg, 320, 108, th.focusBorder, true, true);
         }
 
-        renderHorizontalCarousel(r, texCache, fontMd, fontSm, th, items, 150);
+        renderHorizontalCarousel(r, texCache, fontLg, fontMd, fontSm, th, items, 150);
 
         // Bottom Dock matching 8.png & 9.png
         int dx = 174, dy = 344, dw = 292, dh = 54;
@@ -234,7 +312,7 @@ public:
         const std::string dockIcons[5] = {
             assetsRoot + "/icons/glyph_home.png",
             assetsRoot + "/icons/glyph_ports.png",
-            assetsRoot + "/icons/glyph_music.png",
+            assetsRoot + "/icons/glyph_media.png",
             assetsRoot + "/icons/glyph_files.png",
             assetsRoot + "/icons/glyph_settings.png"
         };

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <cctype>
 #include <unordered_map>
 
 #ifdef __linux__
@@ -44,8 +45,8 @@ static std::string findAssetsRoot() {
 
 static std::string findFontPath(const std::string& assetsRoot, bool bold) {
     const std::vector<std::string> localCandidates = bold
-        ? std::vector<std::string>{assetsRoot + "/fonts/Agrandir-Bold.otf", assetsRoot + "/fonts/Agrandir Bold.otf", assetsRoot + "/fonts/madora-bold.ttf", assetsRoot + "/fonts/madora.ttf"}
-        : std::vector<std::string>{assetsRoot + "/fonts/Agrandir-Regular.otf", assetsRoot + "/fonts/Agrandir Regular.otf", assetsRoot + "/fonts/madora-regular.ttf", assetsRoot + "/fonts/madora.ttf"};
+        ? std::vector<std::string>{assetsRoot + "/fonts/Agrandir-Bold.otf", assetsRoot + "/fonts/Agrandir Bold.otf", assetsRoot + "/fonts/Poppins-Bold.ttf", assetsRoot + "/fonts/madora-bold.ttf", assetsRoot + "/fonts/madora.ttf"}
+        : std::vector<std::string>{assetsRoot + "/fonts/Agrandir-Regular.otf", assetsRoot + "/fonts/Agrandir Regular.otf", assetsRoot + "/fonts/Poppins-Regular.ttf", assetsRoot + "/fonts/madora-regular.ttf", assetsRoot + "/fonts/madora.ttf"};
     for (const auto& path : localCandidates) if (fs::exists(path)) return path;
     const std::vector<std::string> candidates = bold
         ? std::vector<std::string>{"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf"}
@@ -83,14 +84,31 @@ static std::string resolveUsersDir(const std::string& romsRoot) {
 
 static std::vector<std::string> scanUsers(const std::string& usersDir) {
     std::vector<std::string> users;
-    if (!fs::exists(usersDir)) return users;
-    for (const auto& e : fs::directory_iterator(usersDir)) {
-        if (e.is_regular_file() && e.path().extension() == ".cfg") {
-            users.push_back(e.path().stem().string());
+    std::error_code ec;
+    if (!fs::exists(usersDir, ec) || ec) return users;
+    fs::directory_iterator it(usersDir, ec), end;
+    while (!ec && it != end) {
+        if (it->is_regular_file(ec) && !ec && it->path().extension() == ".cfg") {
+            const auto name = it->path().stem().string();
+            if (!name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) {
+                return std::isalnum(c) || c == '_' || c == '-';
+            })) users.push_back(name);
         }
+        it.increment(ec);
     }
     std::sort(users.begin(), users.end());
+    users.erase(std::unique(users.begin(), users.end()), users.end());
+    if (users.size() > LockAndProfileView::MAX_USERS) users.resize(LockAndProfileView::MAX_USERS);
     return users;
+}
+
+static std::string normalizeUserName(const std::string& raw) {
+    std::string out;
+    for (unsigned char c : raw) {
+        if (out.size() == 16) break;
+        if (std::isalnum(c) || c == '_' || c == '-') out.push_back(static_cast<char>(c));
+    }
+    return out;
 }
 
 static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path) {
@@ -109,6 +127,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
         std::string v = line.substr(eq + 1);
         try {
             if (k == "darkMode") cfg.darkMode = (v == "1");
+            else if (k == "language") cfg.language = (v == "English") ? "English" : "Español";
             else if (k == "accentIdx") cfg.accentIdx = std::max(0, std::min(4, std::stoi(v)));
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;
@@ -148,6 +167,7 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     std::ofstream f(path, std::ios::trunc);
     if (!f.is_open()) return;
     f << "darkMode=" << (cfg.darkMode ? 1 : 0) << "\n";
+    f << "language=" << cfg.language << "\n";
     f << "accentIdx=" << cfg.accentIdx << "\n";
     f << "bgStyleIdx=" << cfg.bgStyleIdx << "\n";
     f << "wallpaper=" << cfg.wallpaperPath << "\n";
@@ -202,7 +222,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
-    TTF_Init();
+    if (TTF_Init() < 0) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_ttf initialization failed: %s", TTF_GetError());
+        SDL_Quit();
+        return 1;
+    }
 
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
@@ -227,6 +251,16 @@ int main(int argc, char* argv[]) {
     TTF_Font* fontLg = TTF_OpenFont(boldFontPath.c_str(), 26);
     TTF_Font* fontMd = TTF_OpenFont(regularFontPath.c_str(), 17);
     TTF_Font* fontSm = TTF_OpenFont(regularFontPath.c_str(), 13);
+    if (!fontLg || !fontMd || !fontSm) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Font load failed (bold='%s', regular='%s'): %s",
+                     boldFontPath.c_str(), regularFontPath.c_str(), TTF_GetError());
+        if (fontLg) TTF_CloseFont(fontLg);
+        if (fontMd) TTF_CloseFont(fontMd);
+        if (fontSm) TTF_CloseFont(fontSm);
+        TTF_Quit();
+        SDL_Quit();
+        return 1;
+    }
 
     MadoraConfig cfg;
     if (fs::exists("/roms2") && !fs::exists("/roms/ports")) {
@@ -277,6 +311,7 @@ int main(int argc, char* argv[]) {
     KeyboardModal keyboard;
 
     std::vector<AppItem> allItems;
+    std::vector<AppItem> drawerItems;
     std::vector<AppItem> currentRoms;
     std::vector<AppItem> currentFolderItems;
     std::string currentEmuTitle;
@@ -296,37 +331,70 @@ int main(int argc, char* argv[]) {
 
     auto rebuildItems = [&]() {
         allItems.clear();
+        drawerItems.clear();
         // Card #0: Apps & Store Drawer (□□□+ matching 8.png)
         allItems.push_back({"apps_drawer", "Apps & Store", "Store, PortMaster & Tools", assetsRoot + "/icons/glyph_apps_plus.png", "", "", "", "", "", ItemKind::StoreApp, 1, 1, true});
 
+        auto addUtility = [&](const std::string& id, const std::string& title, const std::string& icon, ItemKind kind) {
+            AppItem item;
+            item.id = id;
+            item.title = title;
+            item.subtitle = "Madora";
+            item.iconPath = assetsRoot + "/icons/" + icon;
+            item.kind = kind;
+            drawerItems.push_back(item);
+        };
+        addUtility("drawer_store", "Tienda", "glyph_store.png", ItemKind::StoreApp);
+        AppItem portMaster;
+        portMaster.id = "drawer_portmaster";
+        portMaster.title = "PortMaster";
+        portMaster.subtitle = "Ports";
+        portMaster.iconPath = assetsRoot + "/icons/glyph_ports.png";
+        portMaster.launchCmd = findPortMasterScript();
+        portMaster.kind = ItemKind::PortsHub;
+        drawerItems.push_back(portMaster);
+        addUtility("drawer_music", "Música", "glyph_music.png", ItemKind::SystemApp);
+        addUtility("drawer_gallery", "Galería", "glyph_media.png", ItemKind::SystemApp);
+        addUtility("drawer_files", "Archivos", "glyph_files.png", ItemKind::SystemApp);
+        addUtility("drawer_settings", "Ajustes", "glyph_settings.png", ItemKind::SystemApp);
+
         for (size_t fi = 0; fi < cfg.folders.size(); ++fi) {
-            allItems.push_back({"folder_" + std::to_string(fi), cfg.folders[fi].name, "Folder", assetsRoot + "/icons/glyph_files.png", "", "", "", "", "", ItemKind::UserFolder, 1, 1, true});
+            AppItem folder{"folder_" + std::to_string(fi), cfg.folders[fi].name, "Folder", assetsRoot + "/icons/glyph_files.png", "", "", "", "", "", ItemKind::UserFolder, 1, 1, true};
+            allItems.push_back(folder);
+            drawerItems.push_back(folder);
         }
 
         for (auto& p : PortManager::scanPorts(cfg.portsDirectory, assetsRoot)) {
-            if (p.id != "portmaster_client") allItems.push_back(p);
+            if (p.id != "portmaster_client") {
+                allItems.push_back(p);
+                drawerItems.push_back(p);
+            }
         }
         for (auto& tool : PortManager::scanTools()) {
             std::string title = tool.title;
             std::transform(title.begin(), title.end(), title.begin(), ::tolower);
-            if (title != "portmaster") allItems.push_back(tool);
+            if (title != "portmaster") {
+                allItems.push_back(tool);
+                drawerItems.push_back(tool);
+            }
         }
 
         auto emus = EmulatorManager::scanInstalledEmulators(cfg.romsRoot, assetsRoot);
         for (auto& emu : emus) {
             allItems.push_back(emu);
-            if (!cfg.pinnedIds.empty()) {
-                auto roms = EmulatorManager::scanSystemRoms(cfg.romsRoot, emu.systemId, assetsRoot);
-                for (auto& r : roms) {
-                    if (std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), r.id) != cfg.pinnedIds.end()) {
-                        r.kind = ItemKind::PortGame;
-                        allItems.push_back(r);
-                    }
+            drawerItems.push_back(emu);
+            auto roms = EmulatorManager::scanSystemRoms(cfg.romsRoot, emu.systemId, assetsRoot);
+            for (auto& r : roms) {
+                drawerItems.push_back(r);
+                if (std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), r.id) != cfg.pinnedIds.end()) {
+                    r.kind = ItemKind::PortGame;
+                    allItems.push_back(r);
                 }
             }
         }
         for (auto& w : PortManager::scanCustomWidgets(cfg.widgetsDirectory)) {
             allItems.push_back(w);
+            drawerItems.push_back(w);
         }
 
         if (!cfg.homeOrder.empty()) {
@@ -678,7 +746,12 @@ int main(int argc, char* argv[]) {
                         audio.play("select");
                         keyboard.open("Crea tu Cuenta", "m", false,
                             [&](const std::string& uname) {
-                                std::string finalName = uname.empty() ? "m" : uname;
+                                std::string finalName = normalizeUserName(uname);
+                                if (finalName.empty()) finalName = "m";
+                                if (fs::exists(usersDir + "/" + finalName + ".cfg")) {
+                                    showToast("Ese usuario ya existe");
+                                    return;
+                                }
                                 std::ofstream fOobe(oobeFlagPath);
                                 if (fOobe.is_open()) fOobe << "1\n";
                                 usersList.clear();
@@ -722,11 +795,13 @@ int main(int argc, char* argv[]) {
                     } else if (canAdd) {
                         keyboard.open("Nuevo Usuario (Max 9)", "", false,
                             [&](const std::string& uname) {
-                                if (!uname.empty() && (int)usersList.size() < LockAndProfileView::MAX_USERS) {
-                                    usersList.push_back(uname);
-                                    switchToProfile(uname);
+                                std::string safeName = normalizeUserName(uname);
+                                bool exists = std::find(usersList.begin(), usersList.end(), safeName) != usersList.end();
+                                if (!safeName.empty() && !exists && (int)usersList.size() < LockAndProfileView::MAX_USERS) {
+                                    usersList.push_back(safeName);
+                                    switchToProfile(safeName);
                                     state = ScreenState::Home;
-                                }
+                                } else showToast(exists ? "Ese usuario ya existe" : "Nombre no válido o máximo de 9 usuarios");
                             },
                             nullptr);
                     }
@@ -885,42 +960,39 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::AppsDrawer) {
-                std::vector<AppItem> catalog;
-                for (const auto& item : allItems) if (item.id != "apps_drawer") catalog.push_back(item);
-                int drawerCount = 5 + static_cast<int>(catalog.size());
-                if (act == NavAction::Left || act == NavAction::Right) {
-                    int delta = (act == NavAction::Right) ? 1 : -1;
-                    appsDrawerIdx = (appsDrawerIdx + delta + drawerCount) % drawerCount;
+                const int drawerCount = static_cast<int>(drawerItems.size());
+                if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
+                    int next = appsDrawerIdx;
+                    if (act == NavAction::Left) next = (appsDrawerIdx / 4) * 4 + (appsDrawerIdx % 4 + 3) % 4;
+                    if (act == NavAction::Right) next = (appsDrawerIdx / 4) * 4 + (appsDrawerIdx % 4 + 1) % 4;
+                    if (act == NavAction::Up) next = std::max(0, appsDrawerIdx - 4);
+                    if (act == NavAction::Down) next = std::min(drawerCount - 1, appsDrawerIdx + 4);
+                    if (next >= drawerCount && drawerCount > 0) next = drawerCount - 1;
+                    if (drawerCount > 0) appsDrawerIdx = next;
+                    home.ensureDrawerVisible(appsDrawerIdx, drawerCount, 4);
                     audio.play("move");
-                } else if (act == NavAction::Y && appsDrawerIdx >= 5 && appsDrawerIdx - 5 < (int)catalog.size()) {
-                    const auto& item = catalog[appsDrawerIdx - 5];
-                    auto pin = std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), item.id);
-                    if (pin == cfg.pinnedIds.end()) {
-                        cfg.pinnedIds.push_back(item.id);
-                        showToast("Fijado en Home: " + item.title);
-                    } else {
-                        cfg.pinnedIds.erase(pin);
-                        showToast("Quitado de Home: " + item.title);
-                    }
-                    persistNow();
+                } else if (act == NavAction::Y && appsDrawerIdx >= 6 && appsDrawerIdx < drawerCount) {
+                    const auto& item = drawerItems[appsDrawerIdx];
+                    if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame || item.kind == ItemKind::CustomWidget) {
+                        auto pin = std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), item.id);
+                        if (pin == cfg.pinnedIds.end()) { cfg.pinnedIds.push_back(item.id); showToast("Fijado en Home: " + item.title); }
+                        else { cfg.pinnedIds.erase(pin); showToast("Quitado de Home: " + item.title); }
+                        persistNow(); rebuildItems();
+                    } else showToast("Este elemento no se puede fijar en Home");
                     audio.play("select");
-                }
-                else if (act == NavAction::B) { audio.play("back"); subPopup.close(); state = ScreenState::Home; }
-                else if (act == NavAction::A) {
+                } else if (act == NavAction::B) { audio.play("back"); subPopup.close(); state = ScreenState::Home; }
+                else if (act == NavAction::A && appsDrawerIdx >= 0 && appsDrawerIdx < drawerCount) {
                     audio.play("select");
-                    if (appsDrawerIdx == 0) { subPopup.close(); store.anim.open(); state = ScreenState::Store; }
-                    else if (appsDrawerIdx == 1) {
-                        std::string pm = findPortMasterScript();
-                        if (!pm.empty()) {
-                            subPopup.close();
-                            AppItem pmItem; pmItem.id = "ports_hub"; pmItem.title = "PortMaster"; pmItem.launchCmd = pm;
-                            requestGameLaunch(pmItem, false, ScreenState::Home);
-                        } else { showToast("PortMaster.sh not found"); state = ScreenState::Home; }
-                    } else if (appsDrawerIdx == 2) { subPopup.close(); musicView.open(audio); state = ScreenState::MusicPlayer; }
-                    else if (appsDrawerIdx == 3) { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
-                    else if (appsDrawerIdx == 4) { subPopup.close(); settings.buildCategories(cfg, audio); settings.anim.open(); state = ScreenState::Settings; }
-                    else if (appsDrawerIdx - 5 < (int)catalog.size()) {
-                        const auto& item = catalog[appsDrawerIdx - 5];
+                    const auto item = drawerItems[appsDrawerIdx];
+                    if (item.id == "drawer_store") { subPopup.close(); store.anim.open(); state = ScreenState::Store; }
+                    else if (item.id == "drawer_portmaster") {
+                        if (!item.launchCmd.empty()) { subPopup.close(); requestGameLaunch(item, false, ScreenState::Home); }
+                        else showToast("No se encontró PortMaster");
+                    } else if (item.id == "drawer_music") { subPopup.close(); musicView.open(audio); state = ScreenState::MusicPlayer; }
+                    else if (item.id == "drawer_gallery") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
+                    else if (item.id == "drawer_files") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
+                    else if (item.id == "drawer_settings") { subPopup.close(); settings.buildCategories(cfg, audio); settings.anim.open(); state = ScreenState::Settings; }
+                    else {
                         if (item.kind == ItemKind::EmulatorSystem) {
                             currentEmuTitle = item.title;
                             currentRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, item.systemId, assetsRoot);
@@ -1178,6 +1250,8 @@ int main(int argc, char* argv[]) {
                             if (chosen.id == "apps_drawer") {
                                 audio.play("select");
                                 appsDrawerIdx = 0;
+                                home.drawerScrollY.snap(0.0f);
+                                home.ensureDrawerVisible(appsDrawerIdx, static_cast<int>(drawerItems.size()), 4);
                                 subPopup.open();
                                 state = ScreenState::AppsDrawer;
                             } else if (chosen.id == "music_player") {
@@ -1274,6 +1348,7 @@ int main(int argc, char* argv[]) {
                 input.shutdown();
                 audio.shutdown();
                 GlassCache::clear();
+                TextTextureCache::clear();
                 texCache.clear();
                 SDL_DestroyRenderer(renderer);
                 SDL_DestroyWindow(window);
@@ -1435,45 +1510,14 @@ int main(int argc, char* argv[]) {
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             GlassCache::drawBackdrop(renderer, theme, wpTex);
-            home.renderDynamicBackground(renderer, texCache, theme);
-            home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle);
-
             if (state == ScreenState::AppsDrawer) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.72f * a);
-                GlassCache::drawGlass(renderer, 30, 104, 580, 286, 28, true, theme, a);
-                drawText(renderer, fontMd, "Biblioteca, Tienda y Utilidades", 320, 134, theme.textPrimary, true, true, a);
-                const char* names[5] = {"Store", "PortMaster", "Music", "Files", "Settings"};
-                const std::string icons[5] = {
-                    assetsRoot + "/icons/glyph_store.png",
-                    assetsRoot + "/icons/glyph_ports.png",
-                    assetsRoot + "/icons/glyph_music.png",
-                    assetsRoot + "/icons/glyph_files.png",
-                    assetsRoot + "/icons/glyph_settings.png"
-                };
-                for (int i = 0; i < 5; ++i) {
-                    int cx = 66 + i * 102;
-                    GlassCache::drawGlass(renderer, cx, 164, 92, 96, 20, appsDrawerIdx == i, theme, a);
-                    SDL_Texture* it = texCache.get(renderer, icons[i]);
-                    if (it) { SDL_Rect d{cx + 24, 174, 44, 44}; SDL_RenderCopy(renderer, it, nullptr, &d); }
-                    drawText(renderer, fontSm, names[i], cx + 46, 242, theme.textPrimary, true, true, a);
-                }
-                std::vector<AppItem> catalog;
-                for (const auto& item : allItems) if (item.id != "apps_drawer") catalog.push_back(item);
-                drawText(renderer, fontSm, "Catálogo instalado  ·  A: Abrir  ·  Y: Fijar/Desfijar  ·  B: Volver", 320, 285, theme.textMuted, true, true, a);
-                int chosen = appsDrawerIdx - 5;
-                for (int slot = 0; slot < 5; ++slot) {
-                    int index = chosen - 2 + slot;
-                    if (index < 0 || index >= (int)catalog.size()) continue;
-                    int cx = 72 + slot * 104;
-                    bool focused = appsDrawerIdx >= 5 && index == chosen;
-                    GlassCache::drawGlass(renderer, cx, 306, 88, 66, 16, focused, theme, a);
-                    SDL_Texture* icon = texCache.get(renderer, catalog[index].iconPath);
-                    if (icon) { SDL_Rect d{cx + 26, 312, 36, 36}; SDL_RenderCopy(renderer, icon, nullptr, &d); }
-                    std::string title = catalog[index].title;
-                    if (title.size() > 12) title = title.substr(0, 11) + ".";
-                    drawText(renderer, fontSm, title, cx + 44, 362, theme.textPrimary, true, true, a);
-                }
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.96f * a);
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgBottom, 0.16f);
+                home.renderLibraryGrid(renderer, texCache, fontLg, fontSm, theme, drawerItems, appsDrawerIdx, assetsRoot, a);
+            } else {
+                home.renderDynamicBackground(renderer, texCache, theme);
+                home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle);
             }
 
             if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames || (subPopup.active && state != ScreenState::AppsDrawer)) {
@@ -1485,7 +1529,7 @@ int main(int argc, char* argv[]) {
                 const auto& itemsRef = (state == ScreenState::EmulatorGames) ? currentRoms : currentFolderItems;
                 drawText(renderer, fontLg, hdr, 32, 62, theme.textPrimary, false, false, a);
                 drawText(renderer, fontSm, "Y: Pin   ·   B: Back", 460, 70, theme.textMuted, false, false, a);
-                home.renderHorizontalCarousel(renderer, texCache, fontMd, fontSm, theme, itemsRef, 150);
+                home.renderHorizontalCarousel(renderer, texCache, fontLg, fontMd, fontSm, theme, itemsRef, 150);
             }
 
             if (state == ScreenState::FolderPicker && activeFolderIdx >= 0 && activeFolderIdx < (int)cfg.folders.size()) {
@@ -1578,6 +1622,7 @@ int main(int argc, char* argv[]) {
     persistNow();
     input.shutdown();
     GlassCache::clear();
+    TextTextureCache::clear();
     texCache.clear();
     audio.shutdown();
     if (fontLg) TTF_CloseFont(fontLg);

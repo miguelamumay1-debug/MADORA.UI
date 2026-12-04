@@ -14,7 +14,12 @@ public:
     SDL_Texture* get(SDL_Renderer* r, const std::string& path) {
         if (path.empty()) return nullptr;
         auto it = cache_.find(path);
-        if (it != cache_.end()) return it->second;
+        if (it != cache_.end()) {
+            auto pos = std::find(lruOrder_.begin(), lruOrder_.end(), path);
+            if (pos != lruOrder_.end()) lruOrder_.erase(pos);
+            lruOrder_.push_back(path);
+            return it->second;
+        }
 
         if (cache_.size() >= MAX_CACHED_TEXTURES && !lruOrder_.empty()) {
             std::string oldest = lruOrder_.front();

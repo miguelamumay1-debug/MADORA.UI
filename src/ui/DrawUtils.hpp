@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <cstdint>
+#include <vector>
 
 namespace madora {
 
@@ -282,41 +283,97 @@ private:
     static inline Uint8 lastBgR_ = 0, lastBgG_ = 0, lastBgB_ = 0;
 };
 
+struct CachedTextTexture {
+    SDL_Texture* texture = nullptr;
+    int width = 0;
+    int height = 0;
+};
+
+class TextTextureCache {
+public:
+    static constexpr size_t MAX_ENTRIES = 192;
+
+    static CachedTextTexture get(SDL_Renderer* renderer, TTF_Font* font, const std::string& text, SDL_Color color) {
+        if (!renderer || !font || text.empty()) return {};
+        std::string key = std::to_string(reinterpret_cast<std::uintptr_t>(font)) + "|" +
+                          std::to_string(color.r) + "," + std::to_string(color.g) + "," +
+                          std::to_string(color.b) + "," + text;
+        auto it = entries_.find(key);
+        if (it != entries_.end()) {
+            auto pos = std::find(order_.begin(), order_.end(), key);
+            if (pos != order_.end()) order_.erase(pos);
+            order_.push_back(key);
+            return it->second;
+        }
+
+        SDL_Surface* surface = TTF_RenderUTF8_Blended(font, text.c_str(), color);
+        if (!surface) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Text render failed: %s", TTF_GetError());
+            return {};
+        }
+        CachedTextTexture entry;
+        entry.texture = SDL_CreateTextureFromSurface(renderer, surface);
+        entry.width = surface->w;
+        entry.height = surface->h;
+        SDL_FreeSurface(surface);
+        if (!entry.texture) return {};
+
+        SDL_SetTextureBlendMode(entry.texture, SDL_BLENDMODE_BLEND);
+        if (entries_.size() >= MAX_ENTRIES && !order_.empty()) {
+            auto oldest = entries_.find(order_.front());
+            if (oldest != entries_.end()) {
+                if (oldest->second.texture) SDL_DestroyTexture(oldest->second.texture);
+                entries_.erase(oldest);
+            }
+            order_.erase(order_.begin());
+        }
+        entries_[key] = entry;
+        order_.push_back(key);
+        return entry;
+    }
+
+    static void clear() {
+        for (auto& entry : entries_) if (entry.second.texture) SDL_DestroyTexture(entry.second.texture);
+        entries_.clear();
+        order_.clear();
+    }
+
+private:
+    static inline std::unordered_map<std::string, CachedTextTexture> entries_;
+    static inline std::vector<std::string> order_;
+};
+
 inline void drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, int x, int y,
                      SDL_Color col, bool centerX = false, bool centerY = false, float alphaMul = 1.0f) {
     if (!font || text.empty()) return;
-    SDL_Surface* surf = TTF_RenderUTF8_Blended(font, text.c_str(), col);
-    if (!surf) return;
-    SDL_Texture* tex = SDL_CreateTextureFromSurface(r, surf);
-    if (tex) {
-        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
-        SDL_Rect dst{
-            centerX ? x - surf->w / 2 : x,
-            centerY ? y - surf->h / 2 : y,
-            surf->w,
-            surf->h
-        };
-        SDL_RenderCopy(r, tex, nullptr, &dst);
-        SDL_DestroyTexture(tex);
+    CachedTextTexture cached = TextTextureCache::get(r, font, text, col);
+    if (!cached.texture) return;
+    SDL_Rect dst{centerX ? x - cached.width / 2 : x,
+                 centerY ? y - cached.height / 2 : y,
+                 cached.width, cached.height};
+    const int luminance = (col.r * 299 + col.g * 587 + col.b * 114) / 1000;
+    if (luminance > 185) {
+        SDL_SetTextureColorMod(cached.texture, 0, 0, 0);
+        SDL_SetTextureAlphaMod(cached.texture, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 80.0f))));
+        SDL_Rect shadow = dst;
+        shadow.x += 1;
+        shadow.y += 1;
+        SDL_RenderCopy(r, cached.texture, nullptr, &shadow);
     }
-    SDL_FreeSurface(surf);
+    SDL_SetTextureColorMod(cached.texture, col.r, col.g, col.b);
+    SDL_SetTextureAlphaMod(cached.texture, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
+    SDL_RenderCopy(r, cached.texture, nullptr, &dst);
 }
 
 inline void drawTextRight(SDL_Renderer* r, TTF_Font* font, const std::string& text, int rightX, int y,
                           SDL_Color col, float alphaMul = 1.0f) {
     if (!font || text.empty()) return;
-    SDL_Surface* surf = TTF_RenderUTF8_Blended(font, text.c_str(), col);
-    if (!surf) return;
-    SDL_Texture* tex = SDL_CreateTextureFromSurface(r, surf);
-    if (tex) {
-        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
-        SDL_Rect dst{rightX - surf->w, y, surf->w, surf->h};
-        SDL_RenderCopy(r, tex, nullptr, &dst);
-        SDL_DestroyTexture(tex);
-    }
-    SDL_FreeSurface(surf);
+    CachedTextTexture cached = TextTextureCache::get(r, font, text, col);
+    if (!cached.texture) return;
+    SDL_SetTextureColorMod(cached.texture, col.r, col.g, col.b);
+    SDL_SetTextureAlphaMod(cached.texture, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
+    SDL_Rect dst{rightX - cached.width, y, cached.width, cached.height};
+    SDL_RenderCopy(r, cached.texture, nullptr, &dst);
 }
 
 } // namespace madora

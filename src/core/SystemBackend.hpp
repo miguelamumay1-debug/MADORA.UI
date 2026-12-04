@@ -150,7 +150,7 @@ public:
 
     static void setBrightness(int percent) {
 #ifdef __linux__
-        int p = std::max(10, std::min(100, percent));
+        int p = std::max(0, std::min(100, percent));
         std::string cmd =
             "for b in /sys/class/backlight/*; do "
             "  if [ -f \"$b/max_brightness\" ] && [ -f \"$b/brightness\" ]; then "
