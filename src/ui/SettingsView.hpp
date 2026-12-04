@@ -46,7 +46,7 @@ public:
     void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
         categories.clear();
 
-        SettingCategory ui{"ui", "UI & Appearance", "Theme, colors, wallpaper & size", {}};
+        SettingCategory ui{"ui", "Interfaz", "Tema, fondo, iconos y cristal", {}};
         ui.options.push_back({"theme_mode", "Theme Mode", "Light / Dark frosted glass", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
             {"Light", "Dark"}, "", [&cfg, this]() {
                 cfg.darkMode = (categories[0].options[0].intVal == 1);
@@ -94,7 +94,7 @@ public:
             [this]() { if (onOpenSetIcon) onOpenSetIcon(); }});
         categories.push_back(ui);
 
-        SettingCategory disp{"display", "Display & Brightness", "Brightness, night filter & contrast", {}};
+        SettingCategory disp{"display", "Pantalla y energía", "Brillo, bloqueo y batería", {}};
         disp.options.push_back({"bright", "Brightness", "Screen backlight level", SettingType::Slider, false, cfg.brightness, 10, 100, {}, "",
             [&cfg, this]() {
                 cfg.brightness = categories[1].options[0].intVal;
@@ -118,9 +118,14 @@ public:
             }});
         disp.options.push_back({"screensaver", "Lock After Inactivity", "Minutes without input (0 = off)", SettingType::Slider, false, cfg.screenSaverMinutes, 0, 60, {}, "",
             [&cfg, this]() { cfg.screenSaverMinutes = categories[1].options[4].intVal; }});
+        disp.options.push_back({"power_saver", "Ahorro de batería", "Reduce el perfil de CPU para alargar la batería", SettingType::Toggle, cfg.powerSaver, 0, 0, 0, {}, "",
+            [&cfg, this]() {
+                cfg.powerSaver = categories[1].options[5].boolVal;
+                SystemBackend::setPowerSaver(cfg.powerSaver);
+            }});
         categories.push_back(disp);
 
-        SettingCategory snd{"sound", "Sound Settings", "Volume, BGM & SFX", {}};
+        SettingCategory snd{"sound", "Sonido", "Volumen, música y efectos", {}};
         snd.options.push_back({"vol", "System Volume", "Master output level", SettingType::Slider, false, cfg.systemVolume, 0, 100, {}, "",
             [&cfg, &audio, this]() {
                 cfg.systemVolume = categories[2].options[0].intVal;
@@ -141,7 +146,7 @@ public:
             {"Auto", "Speaker", "Headphones"}, "", nullptr});
         categories.push_back(snd);
 
-        SettingCategory net{"network", "Network Settings", "dArkOS Wi-Fi & IP status", {}};
+        SettingCategory net{"network", "Red", "Wi-Fi, conexión e IP", {}};
         net.options.push_back({"wifi_darkos", "dArkOS Wi-Fi (Wifi.sh)", "Launch official Wi-Fi tool", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() {
                 std::string wsh = SystemBackend::findDarkosWifiScript();
@@ -167,7 +172,7 @@ public:
         net.options.push_back({"ip", "IP Address", "Local network IP", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getIpAddress(), nullptr});
         categories.push_back(net);
 
-        SettingCategory sys{"system", "System Settings", "Hardware & OS", {}};
+        SettingCategory sys{"system", "Sistema", "Consola y controles", {}};
         sys.options.push_back({"lang", "Language", "Interface language", SettingType::Cycle, false, 0, 0, 0,
             {"Español", "English"}, "", nullptr});
         sys.options.push_back({"swapab", "Swap A / B", "Invert confirm/back", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
@@ -180,7 +185,7 @@ public:
         sys.options.push_back({"ver", "Madora Version", "dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(sys);
 
-        SettingCategory pm{"portmaster", "PortMaster", "Launch, rescan & covers", {}};
+        SettingCategory pm{"portmaster", "PortMaster", "Ports, contenido y carátulas", {}};
         pm.options.push_back({"pm_launch", "Open PortMaster", "Download & manage ports", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onLaunchPortMaster) onLaunchPortMaster(); }});
         pm.options.push_back({"pm_rescan", "Rescan Ports & Covers", "Reload all installed ports", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -190,7 +195,7 @@ public:
         pm.options.push_back({"wid_dir", "Widgets Folder", "Custom Home images", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
         categories.push_back(pm);
 
-        SettingCategory toolsCat{"tools", "Tools (dArkOS)", "System scripts & PortMaster", {}};
+        SettingCategory toolsCat{"tools", "Herramientas", "Utilidades del sistema dArkOS", {}};
         auto scannedTools = PortManager::scanTools();
         if (scannedTools.empty()) {
             toolsCat.options.push_back({"no_tools", "No Tools Found", "/opt/system/Tools or /roms/tools", SettingType::Info, false, 0, 0, 0, {}, "Empty", nullptr});
@@ -203,7 +208,7 @@ public:
         }
         categories.push_back(toolsCat);
 
-        SettingCategory quit{"quit", "Power & Profiles", "Lock, profiles & power", {}};
+        SettingCategory quit{"quit", "Perfiles y apagado", "Bloqueo, usuarios y energía", {}};
         quit.options.push_back({"lock", "Lock Screen", "Show lockscreen", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenLockscreen) onOpenLockscreen(); }});
         quit.options.push_back({"profile", "Switch User", "Multi-user profiles", SettingType::Action, false, 0, 0, 0, {}, "",

@@ -167,84 +167,61 @@ public:
         }
     }
 
-    // 11.png: Lockscreen with Continue sidebar (3DS/Switch style) + push "FN" to Home
+    // Minimal lock screen inspired by the supplied graph-paper reference.
     void renderLockscreen(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                           const ThemeColors& th, const std::vector<AppItem>& recommendations, bool isSuspended,
                           const std::string& activeUser, const std::string& avatarPath,
                           const std::string& clockStr, const std::string& assetsRoot,
-                          const std::string& nowPlaying, int availableMemoryMb, SDL_Texture* wallpaperTex = nullptr) {
+                          const std::string& nowPlaying, int availableMemoryMb, SDL_Texture* wallpaperTex = nullptr,
+                          SDL_Texture* pausedFrameTex = nullptr) {
         SDL_Texture* art = nullptr;
         if (lockRecommendationIdx >= 0 && lockRecommendationIdx < static_cast<int>(recommendations.size())) {
             const auto& selected = recommendations[lockRecommendationIdx];
             if (!selected.bgPath.empty()) art = texCache.get(r, selected.bgPath);
             else if (!selected.coverPath.empty()) art = texCache.get(r, selected.coverPath);
         }
+        if (pausedFrameTex) art = pausedFrameTex;
         if (!art) art = wallpaperTex;
         GlassCache::drawBackdrop(r, th, art);
         if (art) {
-            SDL_SetTextureAlphaMod(art, 38);
-            SDL_Rect blur1{-10, -8, 660, 496}, blur2{10, 8, 660, 496};
+            SDL_SetTextureAlphaMod(art, pausedFrameTex ? 105 : 36);
+            SDL_Rect blur1{-8, -6, 656, 492};
             SDL_RenderCopy(r, art, nullptr, &blur1);
-            SDL_RenderCopy(r, art, nullptr, &blur2);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, {8, 12, 26, 255}, 0.45f);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {235, 242, 248, 255}, pausedFrameTex ? 0.48f : 0.12f);
             SDL_SetTextureAlphaMod(art, 255);
         }
+        // Fine graph-paper grid and a subtle warm white veil, matching the reference.
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 95, 125, 150, 54);
+        for (int x = 0; x <= 640; x += 20) SDL_RenderDrawLine(r, x, 0, x, 480);
+        for (int y = 0; y <= 480; y += 20) SDL_RenderDrawLine(r, 0, y, 640, y);
+        SDL_SetRenderDrawColor(r, 30, 48, 65, 255);
+        drawText(r, fontLg, clockStr, 42, 56, th.textPrimary, false, true);
 
-        fillRoundedRect(r, 0, 0, 640, 480, 0, {7, 12, 28, 255}, 0.25f);
-        renderClockPill(r, fontMd, th, clockStr);
-
-        GlassCache::drawGlass(r, 20, 18, 298, 72, 27, false, th);
-        GlassCache::drawGlass(r, 34, 31, 48, 48, 24, false, th);
-        SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.get(r, avatarPath);
-        if (avatar) {
-            SDL_Rect dst{39, 36, 38, 38};
-            SDL_RenderCopy(r, avatar, nullptr, &dst);
-        } else {
-            drawText(r, fontLg, activeUser.empty() ? "m" : activeUser.substr(0, 1), 58, 55,
-                     th.textPrimary, true, true);
-        }
-        drawText(r, fontMd, "Bienvenido, " + activeUser, 98, 43, th.textPrimary);
-        const bool pausedMusic = isSuspended && !recommendations.empty() && recommendations[0].id == "drawer_music";
-        drawText(r, fontSm, pausedMusic ? "ArOa Music en pausa · listo para reanudar" :
-                 (isSuspended ? "Juego en pausa · estado guardado en memoria" : "Elige algo para continuar"),
-                 98, 69, th.textMuted);
-
-        drawText(r, fontMd, "Recomendado para ti", 36, 128, th.textPrimary);
-        const int cardW = 174, cardH = 206, gap = 18, startX = 32;
-        for (int i = 0; i < static_cast<int>(recommendations.size()) && i < 3; ++i) {
-            const int x = startX + i * (cardW + gap);
-            const int y = 150;
-            const bool selected = i == lockRecommendationIdx;
-            const int lift = selected ? 8 : 0;
-            GlassCache::drawGlass(r, x, y - lift, cardW, cardH, 24, selected, th);
-            const auto& item = recommendations[i];
-            const std::string& artPath = !item.coverPath.empty() ? item.coverPath : item.iconPath;
-            SDL_Texture* tex = artPath.empty() ? nullptr : texCache.get(r, artPath);
-            if (tex) {
-                SDL_Rect dst{x + 10, y + 10 - lift, cardW - 20, 144};
-                SDL_RenderCopy(r, tex, nullptr, &dst);
-            }
-            std::string title = item.title;
-            if (title.size() > 21) title = title.substr(0, 18) + "...";
-            drawText(r, fontSm, title, x + cardW / 2, y + 169 - lift,
-                     selected ? th.textPrimary : th.textMuted, true, true);
-            if (isSuspended && item.id.rfind("rom_", 0) == 0 && selected) {
-                drawText(r, fontSm, "A · Reanudar", x + cardW / 2, y + 191 - lift,
-                         th.focusBorder, true, true);
+        // Recommendations stay in a vertical rail on the right.
+        if (!recommendations.empty()) {
+            drawText(r, fontSm, "JUEGOS", 518, 64, th.textMuted, true, true);
+            for (int i = 0; i < static_cast<int>(recommendations.size()) && i < 4; ++i) {
+                int y = 86 + i * 82;
+                bool selected = i == lockRecommendationIdx;
+                GlassCache::drawGlass(r, 452, y, 164, 70, 18, selected, th);
+                const auto& item = recommendations[i];
+                const std::string& p = !item.coverPath.empty() ? item.coverPath : item.iconPath;
+                SDL_Texture* icon = p.empty() ? nullptr : texCache.get(r, p);
+                if (icon) { SDL_Rect dst{460, y + 8, 54, 54}; SDL_RenderCopy(r, icon, nullptr, &dst); }
+                std::string title = item.title.size() > 12 ? item.title.substr(0, 10) + "…" : item.title;
+                drawText(r, fontSm, title, 522, y + 20, th.textPrimary, true, true);
             }
         }
-        if (recommendations.empty()) drawText(r, fontSm, "Instala juegos para ver recomendaciones", 320, 250, th.textMuted, true, true);
 
-        GlassCache::drawGlass(r, 574, 18, 46, 46, 23, false, th);
+        // Home glyph and the actual two-tap function-key instruction.
         SDL_Texture* homeIcon = texCache.get(r, assetsRoot + "/icons/glyph_home.png");
-        if (homeIcon) { SDL_Rect dst{582, 26, 30, 30}; SDL_RenderCopy(r, homeIcon, nullptr, &dst); }
-        drawText(r, fontSm, "B · Inicio", 596, 78, th.textMuted, true, true);
-
-        GlassCache::drawGlass(r, 32, 390, 576, 56, 20, false, th);
-        if (!nowPlaying.empty()) drawText(r, fontSm, "♫  Ahora suena: " + nowPlaying, 50, 414, th.textPrimary);
-        else drawText(r, fontSm, "A · Abrir    B · Inicio    L/R · Recomendaciones", 50, 414, th.textMuted);
-        std::string memory = availableMemoryMb >= 0 ? ("RAM libre: " + std::to_string(availableMemoryMb) + " MB") : "RAM libre: —";
-        drawTextRight(r, fontSm, memory, 590, 414, th.textMuted);
+        if (homeIcon) { SDL_Rect dst{300, 410, 40, 40}; SDL_RenderCopy(r, homeIcon, nullptr, &dst); }
+        else drawText(r, fontLg, "⌂", 320, 430, th.textPrimary, true, true);
+        drawText(r, fontSm, "pulsa FN dos veces", 320, 394, th.textPrimary, true, true);
+        if (isSuspended && lockRecommendationIdx >= 0 && lockRecommendationIdx < static_cast<int>(recommendations.size()))
+            drawText(r, fontSm, "Reanudar: A", 535, 420, th.textMuted, true, true);
+        if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 42, 454, th.textMuted);
     }
 
     // 3DS/Switch-style prompt: "¿DESEAS SALIR DE [JUEGO]?" (Si con A, No con B)

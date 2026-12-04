@@ -33,6 +33,7 @@ enum class NavAction {
     BrightUp,          // FN+Up or FN+VolUp
     BrightDown,        // FN+Down or FN+VolDown
     PowerTap,          // Short press KEY_POWER (116) -> Sleep / Lockscreen
+    FunctionTap,       // FN tap, used twice to unlock
     SearchCombo,       // FN+X or F
     CreateFolderCombo, // FN+Y
     UninstallTrigger,  // Hold FN+R2
@@ -307,6 +308,7 @@ private:
                             break;
                         case 708: // 0x2C4 HGPIO BTN_F (FN)
                             fnHeld = down;
+                            if (down) out.push_back(NavAction::FunctionTap);
                             break;
                         case 115: // KEY_VOLUMEUP (rg351-keys)
                             if (down) out.push_back(fnHeld ? NavAction::BrightUp : NavAction::VolUp);

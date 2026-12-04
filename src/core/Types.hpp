@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <unordered_map>
 
 namespace madora {
 
@@ -134,6 +135,7 @@ struct MadoraConfig {
     bool nightMode = false;   // Warm blue-light filter
     int nightIntensity = 45;  // 0..100
     int contrast = 100;       // 50..150
+    bool powerSaver = false;
 
     int screenSaverMinutes = 5;
     bool showFps = false;

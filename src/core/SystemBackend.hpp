@@ -199,6 +199,16 @@ public:
         return "42 C";
     }
 
+    static void setPowerSaver(bool enabled) {
+#ifdef __linux__
+        const char* governor = enabled ? "powersave" : "ondemand";
+        runCmd(std::string("for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do "
+                           "[ -w \"$g\" ] && echo ") + governor + " > \"$g\"; done");
+#else
+        (void)enabled;
+#endif
+    }
+
     static std::string getStorageFree(const std::string& path) {
 #ifdef __linux__
         struct statvfs st{};
