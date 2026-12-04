@@ -1739,6 +1739,8 @@ int main(int argc, char* argv[]) {
                     InputManager supInput;
                     bool guardPaused = false;
                     Uint32 guardStartedAt = 0;
+                    bool guardSawStart = false;
+                    bool guardSawSelect = false;
                     // Start/Select is also the emulator's own quit shortcut. Pause its
                     // process group on the first button event so it cannot consume the
                     // second button and exit before Madora confirms the chord.
@@ -1746,6 +1748,8 @@ int main(int argc, char* argv[]) {
                         if (!guardPaused && signalGameSession(gameGroup, SIGSTOP)) {
                             guardPaused = true;
                             guardStartedAt = SDL_GetTicks();
+                            guardSawStart = false;
+                            guardSawSelect = false;
                         }
                     };
                     supInput.init();
@@ -1756,11 +1760,21 @@ int main(int argc, char* argv[]) {
                         bool sq = false;
                         supInput.poll(0.002f, sa, sq);
 
+                        // Controllers often deliver the two button edges in
+                        // separate frames, and some users tap them in quick
+                        // succession rather than holding both at once. Keep
+                        // the first press latched during the short guard window.
+                        if (guardPaused) {
+                            guardSawStart = guardSawStart || supInput.startPressedThisPoll;
+                            guardSawSelect = guardSawSelect || supInput.selectPressedThisPoll;
+                        }
+
                         // START+SELECT is the console's normal quit shortcut. Catch it
                         // before treating a fast launcher exit as the end of the game.
                         // FN+START remains available for emulators using that shortcut.
                         const bool exitChord = std::find(sa.begin(), sa.end(), NavAction::QuitCombo) != sa.end() ||
                             (supInput.startHeld && supInput.selectHeld) ||
+                            (guardSawStart && guardSawSelect) ||
                             (supInput.fnHeld && supInput.startHeld);
                         if (exitChord) {
                             if (stopGameSession(gameGroup)) {
@@ -1771,9 +1785,9 @@ int main(int argc, char* argv[]) {
                             }
                             guardPaused = false;
                         } else if (guardPaused &&
-                                   (!(supInput.startHeld || supInput.selectHeld) ||
-                                    static_cast<Uint32>(SDL_GetTicks() - guardStartedAt) >= 1200)) {
-                            // A lone Start or Select remains a normal game button.
+                                   static_cast<Uint32>(SDL_GetTicks() - guardStartedAt) >= 650) {
+                            // If this was a lone Start or Select, resume after
+                            // the pairing window so the game receives its tap.
                             resumeGameSession(gameGroup);
                             guardPaused = false;
                         }

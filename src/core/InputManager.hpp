@@ -47,6 +47,10 @@ public:
     bool r2Held = false;
     bool startHeld = false;
     bool selectHeld = false;
+    // Press edges stay true for the current poll, even if a quick tap also
+    // released before the poll finished draining the input queue.
+    bool startPressedThisPoll = false;
+    bool selectPressedThisPoll = false;
     bool swapAB = false;
     std::function<void()> onStartSelectPress;
     float uninstallHoldProgress = 0.0f; // 0..1 while holding FN+R2
@@ -84,6 +88,8 @@ public:
     void poll(float dt, std::vector<NavAction>& outActions, bool& outQuit) {
         outActions.clear();
         outQuit = false;
+        startPressedThisPoll = false;
+        selectPressedThisPoll = false;
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -94,8 +100,8 @@ public:
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 if ((e.key.keysym.sym == SDLK_SPACE || e.key.keysym.sym == SDLK_BACKSPACE) && onStartSelectPress)
                     onStartSelectPress();
-                if (e.key.keysym.sym == SDLK_SPACE) startHeld = true;
-                if (e.key.keysym.sym == SDLK_BACKSPACE) selectHeld = true;
+                if (e.key.keysym.sym == SDLK_SPACE) { startHeld = true; startPressedThisPoll = true; }
+                if (e.key.keysym.sym == SDLK_BACKSPACE) { selectHeld = true; selectPressedThisPoll = true; }
                 NavAction a = mapKeyboard(e.key.keysym.sym);
                 if (a != NavAction::None) outActions.push_back(a);
             } else if (e.type == SDL_KEYUP) {
@@ -105,8 +111,8 @@ public:
             if (e.type == SDL_CONTROLLERBUTTONDOWN) {
                 if ((e.cbutton.button == SDL_CONTROLLER_BUTTON_START || e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) && onStartSelectPress)
                     onStartSelectPress();
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) startHeld = true;
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) selectHeld = true;
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) { startHeld = true; startPressedThisPoll = true; }
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) { selectHeld = true; selectPressedThisPoll = true; }
                 if (
 #ifdef __linux__
                     evdevs_.empty()
@@ -301,6 +307,7 @@ private:
                             if (down && onStartSelectPress) onStartSelectPress();
                             selectHeld = down;
                             if (down) {
+                                selectPressedThisPoll = true;
                                 if (startHeld) out.push_back(NavAction::QuitCombo);
                                 else out.push_back(NavAction::Select);
                             }
@@ -310,6 +317,7 @@ private:
                             if (down && onStartSelectPress) onStartSelectPress();
                             startHeld = down;
                             if (down) {
+                                startPressedThisPoll = true;
                                 if (selectHeld) out.push_back(NavAction::QuitCombo);
                                 else out.push_back(NavAction::Start);
                             }
