@@ -33,18 +33,18 @@ public:
 
     void initAnims() {
         scrollX.snap(0.0f);
-        scrollX.speed = 13.0f;
+        scrollX.speed = 25.0f;
         drawerScrollY.snap(0.0f);
-        drawerScrollY.speed = 18.0f;
+        drawerScrollY.speed = 28.0f;
         bgFade.snap(0.0f);
-        bgFade.speed = 6.0f;
+        bgFade.speed = 12.0f;
         oldBgFade.snap(0.0f);
-        oldBgFade.speed = 6.0f;
+        oldBgFade.speed = 12.0f;
         for (int i = 0; i < 128; ++i) {
             cardScales[i].snap(1.0f);
-            cardScales[i].speed = 16.0f;
+            cardScales[i].speed = 26.0f;
             cardLifts[i].snap(0.0f);
-            cardLifts[i].speed = 15.0f;
+            cardLifts[i].speed = 25.0f;
         }
     }
 
@@ -142,7 +142,7 @@ public:
     void renderLibraryGrid(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontUi,
                            const ThemeColors& th, const std::vector<AppItem>& items, int selected,
                            const std::string& assetsRoot, float alpha = 1.0f) {
-        drawText(r, fontTitle, "TODO", 320, 78, th.textPrimary, true, true, alpha);
+        drawText(r, fontTitle, "Todas las aplicaciones", 320, 78, th.textPrimary, true, true, alpha);
         drawText(r, fontUi, "A Abrir   ·   Y Fijar en Home   ·   B Volver", 320, 103,
                  th.textMuted, true, true, alpha);
 
@@ -252,26 +252,25 @@ public:
 
             bool focused = (dockIdx == -1 && !profileFocus && i == selectedIdx);
             bool grabbed = (editMode && i == grabIdx);
-            GlassCache::drawGlass(r, cx, cy, cw, ch, 26, focused || grabbed, th);
-
-            const SDL_Color tileTints[] = {
-                {255, 220, 238, 255}, {222, 224, 255, 255}, {216, 242, 255, 255},
-                {220, 248, 232, 255}, {255, 238, 205, 255}, {235, 224, 255, 255}
-            };
-            const size_t tintIndex = std::hash<std::string>{}(items[i].id) % (sizeof(tileTints) / sizeof(tileTints[0]));
-            fillRoundedRect(r, cx + 8, cy + 8, cw - 16, ch - 16, 20, tileTints[tintIndex], focused ? 0.82f : 0.60f);
-            fillRoundedRect(r, cx + 12, cy + 11, cw - 24, std::max(5, ch / 12), 12,
-                            {255, 255, 255, 255}, focused ? 0.30f : 0.20f);
-
             const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
+            const bool hasArtwork = !items[i].coverPath.empty();
+            // Keep the tile acrylic and see-through; let the user's wallpaper show around
+            // transparent PNG glyphs instead of painting an opaque pastel placeholder.
+            SDL_Color tileGlass = th.cardBg;
+            tileGlass.a = hasArtwork ? 28 : (focused || grabbed ? 104 : 64);
+            GlassCache::drawGlass(r, cx, cy, cw, ch, 26, focused || grabbed, th, 1.0f, tileGlass);
+            if (!hasArtwork) {
+                fillRoundedRect(r, cx + 10, cy + 9, cw - 20, std::max(4, ch / 13),
+                                std::max(12, ch / 5), {255, 255, 255, 255}, focused ? 0.18f : 0.09f);
+            }
             SDL_Texture* tex = texCache.get(r, imgPath);
             if (tex) {
                 SDL_SetTextureAlphaMod(tex, 255);
-                if (!items[i].coverPath.empty() || items[i].kind == ItemKind::CustomWidget) {
+                if (hasArtwork || items[i].kind == ItemKind::CustomWidget) {
                     SDL_Rect dst{cx + 8, cy + 8, cw - 16, ch - 16};
                     SDL_RenderCopy(r, tex, nullptr, &dst);
                 } else {
-                    int iconSz = (cw * 64) / 100;
+                    int iconSz = (cw * 76) / 100;
                     SDL_Rect dst{cx + (cw - iconSz) / 2, cy + (ch - iconSz) / 2, iconSz, iconSz};
                     SDL_RenderCopy(r, tex, nullptr, &dst);
                 }

@@ -119,6 +119,7 @@ public:
         std::string key = std::to_string(w) + "x" + std::to_string(h) + "_r" + std::to_string(rad) +
                           "_f" + (focused ? "1" : "0") + "_" +
                           std::to_string(tintFill.r) + "_" + std::to_string(tintFill.g) + "_" + std::to_string(tintFill.b) +
+                          "_a" + std::to_string(tintFill.a) +
                           "_g" + std::to_string(th.glassStrength) + "_r" + std::to_string(th.glassRefraction) +
                           "_" + std::to_string(th.focusBorder.r) + "_" + std::to_string(th.focusBorder.g);
 

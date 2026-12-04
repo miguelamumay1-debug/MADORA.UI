@@ -43,7 +43,7 @@ struct PopupTransition {
     float progress = 0.0f; // 0..1
     bool active = false;
     bool closing = false;
-    float duration = 0.24f;
+    float duration = 0.17f;
 
     void open() {
         active = true;
@@ -70,7 +70,7 @@ struct PopupTransition {
     }
 
     float scale() const {
-        return 0.90f + 0.10f * easeOutBack(progress);
+        return 0.94f + 0.06f * easeOutCubic(progress);
     }
 
     float alpha() const {

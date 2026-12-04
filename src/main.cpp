@@ -1509,7 +1509,7 @@ int main(int argc, char* argv[]) {
                 }
             }
         } else if (state == ScreenState::LaunchingFadeOut) {
-            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 3.5f);
+            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 5.8f);
             if (tintFadeAlpha >= 1.0f) {
                 bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
                 int curTrk = audio.currentTrackIdx;
@@ -1594,7 +1594,7 @@ int main(int argc, char* argv[]) {
                 state = ScreenState::ReturningFadeIn;
             }
         } else if (state == ScreenState::ReturningFadeIn) {
-            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 3.0f);
+            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 5.8f);
             if (tintFadeAlpha <= 0.0f) {
                 if (returnTargetState == ScreenState::Lockscreen) enterLockscreen();
                 else state = returnTargetState;
