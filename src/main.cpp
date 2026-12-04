@@ -336,20 +336,31 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
 }
 
 static std::string findPortMasterScript() {
-    for (const auto& t : PortManager::scanTools()) {
-        std::string low = t.title;
-        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
-        if (low.find("portmaster") != std::string::npos) return t.launchCmd;
-    }
     const char* paths[] = {
         "/opt/system/Tools/PortMaster/PortMaster.sh",
         "/opt/system/Tools/PortMaster.sh",
         "/opt/tools/PortMaster/PortMaster.sh",
+        "/roms/ports/PortMaster/PortMaster.sh",
+        "/roms2/ports/PortMaster/PortMaster.sh",
         "/roms/ports/PortMaster.sh",
-        "/roms2/ports/PortMaster.sh"
+        "/roms2/ports/PortMaster.sh",
+        "/roms/tools/PortMaster/PortMaster.sh",
+        "/roms2/tools/PortMaster/PortMaster.sh",
+        "/mnt/SDCARD/Apps/PortMaster/PortMaster.sh",
+        "/mnt/SDCARD/Persistent/portmaster/PortMaster/PortMaster.sh"
     };
     for (const char* p : paths) {
-        if (fs::exists(p)) return p;
+        if (fs::is_regular_file(p)) return p;
+    }
+
+    // PortMaster.sh launches the installed UI. Do not match Install.PortMaster.sh
+    // or another setup script just because its name contains "PortMaster".
+    for (const auto& tool : PortManager::scanTools()) {
+        std::string stem = fs::path(tool.launchCmd).stem().string();
+        std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (stem == "portmaster" && fs::is_regular_file(tool.launchCmd)) return tool.launchCmd;
     }
     return "";
 }
