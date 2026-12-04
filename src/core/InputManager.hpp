@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <cmath>
+#include <functional>
 
 #ifdef __linux__
 #include <fcntl.h>
@@ -47,6 +48,7 @@ public:
     bool startHeld = false;
     bool selectHeld = false;
     bool swapAB = false;
+    std::function<void()> onStartSelectPress;
     float uninstallHoldProgress = 0.0f; // 0..1 while holding FN+R2
 
     void init() {
@@ -90,6 +92,8 @@ public:
                 return;
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                if ((e.key.keysym.sym == SDLK_SPACE || e.key.keysym.sym == SDLK_BACKSPACE) && onStartSelectPress)
+                    onStartSelectPress();
                 if (e.key.keysym.sym == SDLK_SPACE) startHeld = true;
                 if (e.key.keysym.sym == SDLK_BACKSPACE) selectHeld = true;
                 NavAction a = mapKeyboard(e.key.keysym.sym);
@@ -99,6 +103,8 @@ public:
                 if (e.key.keysym.sym == SDLK_BACKSPACE) selectHeld = false;
             }
             if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+                if ((e.cbutton.button == SDL_CONTROLLER_BUTTON_START || e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) && onStartSelectPress)
+                    onStartSelectPress();
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) startHeld = true;
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) selectHeld = true;
                 if (
@@ -292,6 +298,7 @@ private:
 
                         case 704: // 0x2C0 HBTN_SELECT
                         case 314: // BTN_SELECT
+                            if (down && onStartSelectPress) onStartSelectPress();
                             selectHeld = down;
                             if (down) {
                                 if (startHeld) out.push_back(NavAction::QuitCombo);
@@ -300,6 +307,7 @@ private:
                             break;
                         case 705: // 0x2C1 HBTN_START
                         case 315: // BTN_START
+                            if (down && onStartSelectPress) onStartSelectPress();
                             startHeld = down;
                             if (down) {
                                 if (selectHeld) out.push_back(NavAction::QuitCombo);

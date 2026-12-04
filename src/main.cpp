@@ -1735,11 +1735,22 @@ int main(int argc, char* argv[]) {
 
                 // Watch the isolated game session, including children that change process groups.
                 if (suspendedPid > 0) {
+                    const pid_t gameGroup = suspendedPid;
                     InputManager supInput;
+                    bool guardPaused = false;
+                    Uint32 guardStartedAt = 0;
+                    // Start/Select is also the emulator's own quit shortcut. Pause its
+                    // process group on the first button event so it cannot consume the
+                    // second button and exit before Madora confirms the chord.
+                    supInput.onStartSelectPress = [&]() {
+                        if (!guardPaused && signalGameSession(gameGroup, SIGSTOP)) {
+                            guardPaused = true;
+                            guardStartedAt = SDL_GetTicks();
+                        }
+                    };
                     supInput.init();
                     bool didSuspend = false;
                     bool leaderExited = false;
-                    const pid_t gameGroup = suspendedPid;
                     while (true) {
                         std::vector<NavAction> sa;
                         bool sq = false;
@@ -1758,6 +1769,13 @@ int main(int argc, char* argv[]) {
                                 didSuspend = true;
                                 break;
                             }
+                            guardPaused = false;
+                        } else if (guardPaused &&
+                                   (!(supInput.startHeld || supInput.selectHeld) ||
+                                    static_cast<Uint32>(SDL_GetTicks() - guardStartedAt) >= 1200)) {
+                            // A lone Start or Select remains a normal game button.
+                            resumeGameSession(gameGroup);
+                            guardPaused = false;
                         }
 
                         if (!leaderExited) {
