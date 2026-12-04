@@ -16,9 +16,30 @@ public:
     static constexpr int MAX_USERS = 9;
     PopupTransition anim;
     int oobeStep = 0;       // 0..5
+    int previousOobeStep = 0;
+    bool oobeInitialized = false;
+    AnimValue oobeTransition;
     int oobeChoice = 0;     // Used for Language (0=ES,1=EN) & Theme (0=Light,1=Dark)
     int selectedProfile = 0;
     int suspendBtnIdx = 0;  // 0 = Si (A), 1 = No (B)
+
+    void setOobeStep(int step) {
+        step = std::max(0, std::min(5, step));
+        if (!oobeInitialized) {
+            oobeStep = previousOobeStep = step;
+            oobeTransition.snap(1.0f);
+            oobeInitialized = true;
+            return;
+        }
+        if (step == oobeStep) return;
+        previousOobeStep = oobeStep;
+        oobeStep = step;
+        oobeTransition.snap(0.0f);
+        oobeTransition.target = 1.0f;
+        oobeTransition.speed = 9.0f;
+    }
+
+    void updateOobe(float dt) { oobeTransition.update(dt); }
 
     static void renderClockPill(SDL_Renderer* r, TTF_Font* fontSm, const ThemeColors& th,
                                 const std::string& clockStr, float alpha = 1.0f) {
@@ -38,47 +59,53 @@ public:
             fillRoundedRect(r, dx, 30, 12, 6, 3, s == oobeStep ? th.focusBorder : th.cardBorder);
         }
 
-        if (oobeStep == 0) {
-            drawText(r, fontLg, "Bienvenido a R36s", 320, 130, th.textPrimary, true, true);
-            drawText(r, fontSm, "Una nueva experiencia de uso para tu consola", 320, 168, th.textMuted, true, true);
-            GlassCache::drawGlass(r, 200, 310, 240, 58, 29, true, th);
-            drawText(r, fontMd, "empecemos", 320, 339, th.textPrimary, true, true);
-        } else if (oobeStep == 1) {
-            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th);
-            drawText(r, fontLg, "Terminos de Uso", 320, 126, th.textPrimary, true, true);
-            drawText(r, fontSm, "Madora OS es una interfaz personalizada para consolas RK3326.", 320, 184, th.textMuted, true, true);
-            drawText(r, fontSm, "Cada perfil guarda su propia configuracion en EASYROMS/madora/users.", 320, 212, th.textMuted, true, true);
-            drawText(r, fontSm, "Al continuar aceptas el uso bajo tu propia responsabilidad.", 320, 240, th.textMuted, true, true);
-            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th);
-            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true);
-        } else if (oobeStep == 2) {
-            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th);
-            drawText(r, fontLg, "Terminos de Uso de Ports", 320, 126, th.textPrimary, true, true);
-            drawText(r, fontSm, "Los Ports y PortMaster ejecutan motores nativos en tu consola.", 320, 184, th.textMuted, true, true);
-            drawText(r, fontSm, "Algunos ports requieren archivos originales de tus juegos legales.", 320, 212, th.textMuted, true, true);
-            drawText(r, fontSm, "Madora no incluye ROMs ni archivos protegidos por derechos.", 320, 240, th.textMuted, true, true);
-            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th);
-            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true);
-        } else if (oobeStep == 3) {
-            drawText(r, fontLg, "Lenguaje / Language", 320, 126, th.textPrimary, true, true);
-            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th);
-            drawText(r, fontMd, "Espanol", 205, 254, th.textPrimary, true, true);
-            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th);
-            drawText(r, fontMd, "English", 435, 254, th.textPrimary, true, true);
-            drawText(r, fontSm, "Left/Right to choose  ·  (A) Confirm", 320, 356, th.textMuted, true, true);
-        } else if (oobeStep == 4) {
-            drawText(r, fontLg, "Modo Claro u Oscuro", 320, 126, th.textPrimary, true, true);
-            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th);
-            drawText(r, fontMd, "Claro (Light)", 205, 254, th.textPrimary, true, true);
-            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th);
-            drawText(r, fontMd, "Oscuro (Dark)", 435, 254, th.textPrimary, true, true);
-            drawText(r, fontSm, "Left/Right to preview  ·  (A) Confirm", 320, 356, th.textMuted, true, true);
+        auto renderStep = [&](int step, float alpha) {
+        if (step == 0) {
+            drawText(r, fontLg, "Bienvenido a R36s", 320, 130, th.textPrimary, true, true, alpha);
+            drawText(r, fontSm, "Una nueva experiencia de uso para tu consola", 320, 168, th.textMuted, true, true, alpha);
+            GlassCache::drawGlass(r, 200, 310, 240, 58, 29, true, th, alpha);
+            drawText(r, fontMd, "empecemos", 320, 339, th.textPrimary, true, true, alpha);
+        } else if (step == 1) {
+            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th, alpha);
+            drawText(r, fontLg, "Términos de uso", 320, 126, th.textPrimary, true, true, alpha);
+            drawText(r, fontSm, "Madora OS es una interfaz personalizada para consolas RK3326.", 320, 184, th.textMuted, true, true, alpha);
+            drawText(r, fontSm, "Cada perfil guarda su propia configuración en EASYROMS/madora/users.", 320, 212, th.textMuted, true, true, alpha);
+            drawText(r, fontSm, "Al continuar aceptas el uso bajo tu propia responsabilidad.", 320, 240, th.textMuted, true, true, alpha);
+            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th, alpha);
+            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true, alpha);
+        } else if (step == 2) {
+            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th, alpha);
+            drawText(r, fontLg, "Términos de uso de ports", 320, 126, th.textPrimary, true, true, alpha);
+            drawText(r, fontSm, "Los ports y PortMaster ejecutan motores nativos en tu consola.", 320, 184, th.textMuted, true, true, alpha);
+            drawText(r, fontSm, "Algunos ports requieren archivos originales de tus juegos legales.", 320, 212, th.textMuted, true, true, alpha);
+            drawText(r, fontSm, "Madora no incluye ROMs ni archivos protegidos por derechos.", 320, 240, th.textMuted, true, true, alpha);
+            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th, alpha);
+            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true, alpha);
+        } else if (step == 3) {
+            drawText(r, fontLg, "Idioma / Language", 320, 126, th.textPrimary, true, true, alpha);
+            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th, alpha);
+            drawText(r, fontMd, "Español", 205, 254, th.textPrimary, true, true, alpha);
+            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th, alpha);
+            drawText(r, fontMd, "English", 435, 254, th.textPrimary, true, true, alpha);
+            drawText(r, fontSm, "Izquierda/Derecha para elegir · (A) Confirmar", 320, 356, th.textMuted, true, true, alpha);
+        } else if (step == 4) {
+            drawText(r, fontLg, "Modo claro u oscuro", 320, 126, th.textPrimary, true, true, alpha);
+            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th, alpha);
+            drawText(r, fontMd, "Claro (Light)", 205, 254, th.textPrimary, true, true, alpha);
+            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th, alpha);
+            drawText(r, fontMd, "Oscuro (Dark)", 435, 254, th.textPrimary, true, true, alpha);
+            drawText(r, fontSm, "Izquierda/Derecha para ver · (A) Confirmar", 320, 356, th.textMuted, true, true, alpha);
         } else {
-            drawText(r, fontLg, "Crea tu Cuenta", 320, 130, th.textPrimary, true, true);
-            drawText(r, fontSm, "Tu perfil guardara tema, juegos, carpetas y partidas.", 320, 172, th.textMuted, true, true);
-            GlassCache::drawGlass(r, 180, 260, 280, 62, 31, true, th);
-            drawText(r, fontMd, "(A) Crear usuario", 320, 291, th.textPrimary, true, true);
+            drawText(r, fontLg, "Crea tu cuenta", 320, 130, th.textPrimary, true, true, alpha);
+            drawText(r, fontSm, "Tu perfil guardará tema, juegos, carpetas y partidas.", 320, 172, th.textMuted, true, true, alpha);
+            GlassCache::drawGlass(r, 180, 260, 280, 62, 31, true, th, alpha);
+            drawText(r, fontMd, "(A) Crear usuario", 320, 291, th.textPrimary, true, true, alpha);
         }
+        };
+        const float progress = easeOutCubic(oobeTransition.current);
+        if (previousOobeStep != oobeStep && oobeTransition.current < 1.0f)
+            renderStep(previousOobeStep, 1.0f - progress);
+        renderStep(oobeStep, progress);
     }
 
     // 14.png: Multi-user profile selector (up to 9 users + "+" button)

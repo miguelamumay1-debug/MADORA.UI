@@ -703,16 +703,16 @@ int main(int argc, char* argv[]) {
                 if (lockView.oobeStep == 0) {
                     if (act == NavAction::A || act == NavAction::Start) {
                         audio.play("select");
-                        lockView.oobeStep = 1;
+                        lockView.setOobeStep(1);
                     }
                 } else if (lockView.oobeStep == 1 || lockView.oobeStep == 2) {
                     if (act == NavAction::A) {
                         audio.play("select");
-                        lockView.oobeStep++;
+                        lockView.setOobeStep(lockView.oobeStep + 1);
                         lockView.oobeChoice = 0;
                     } else if (act == NavAction::B) {
                         audio.play("back");
-                        lockView.oobeStep--;
+                        lockView.setOobeStep(lockView.oobeStep - 1);
                     }
                 } else if (lockView.oobeStep == 3) {
                     if (act == NavAction::Left || act == NavAction::Right) {
@@ -721,11 +721,11 @@ int main(int argc, char* argv[]) {
                     } else if (act == NavAction::A) {
                         cfg.language = (lockView.oobeChoice == 0) ? "Español" : "English";
                         audio.play("select");
-                        lockView.oobeStep = 4;
+                        lockView.setOobeStep(4);
                         lockView.oobeChoice = cfg.darkMode ? 1 : 0;
                     } else if (act == NavAction::B) {
                         audio.play("back");
-                        lockView.oobeStep = 2;
+                        lockView.setOobeStep(2);
                     }
                 } else if (lockView.oobeStep == 4) {
                     if (act == NavAction::Left || act == NavAction::Right) {
@@ -736,10 +736,10 @@ int main(int argc, char* argv[]) {
                         audio.play("move");
                     } else if (act == NavAction::A) {
                         audio.play("select");
-                        lockView.oobeStep = 5;
+                        lockView.setOobeStep(5);
                     } else if (act == NavAction::B) {
                         audio.play("back");
-                        lockView.oobeStep = 3;
+                        lockView.setOobeStep(3);
                     }
                 } else if (lockView.oobeStep == 5) {
                     if (act == NavAction::A) {
@@ -766,7 +766,7 @@ int main(int argc, char* argv[]) {
                             nullptr);
                     } else if (act == NavAction::B) {
                         audio.play("back");
-                        lockView.oobeStep = 4;
+                        lockView.setOobeStep(4);
                     }
                 }
                 continue;
@@ -1324,6 +1324,7 @@ int main(int argc, char* argv[]) {
 
         if (hudTimer > 0.0f) hudTimer = std::max(0.0f, hudTimer - dt);
         if (toastTimer > 0.0f) toastTimer = std::max(0.0f, toastTimer - dt);
+        lockView.updateOobe(dt);
         hudFill.update(dt);
 
         if (state == ScreenState::BootIntro) {
@@ -1331,7 +1332,7 @@ int main(int argc, char* argv[]) {
             if (bootTimer >= 2.5f) {
                 audio.startBgm();
                 if (isFirstBoot) {
-                    lockView.oobeStep = 0;
+                    lockView.setOobeStep(0);
                     state = ScreenState::Oobe;
                 } else {
                     usersList = scanUsers(usersDir);
