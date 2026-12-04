@@ -198,7 +198,7 @@ public:
         (void)assetsRoot;
     }
 
-    void renderTopBar(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontSm,
+    void renderTopBar(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                       const ThemeColors& th, const std::string& assetsRoot,
                       const std::string& activeUser, const std::string& clockStr,
                       int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f) {

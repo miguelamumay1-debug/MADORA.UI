@@ -74,6 +74,8 @@ static std::string resolveUsersDir(const std::string& romsRoot) {
         fs::create_directories(hDir, ec);
         return hDir;
     }
+    fs::create_directories("./users", ec);
+    return "./users";
 #else
     (void)romsRoot;
     std::error_code ec;
@@ -1722,7 +1724,7 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            home.renderTopBar(renderer, texCache, fontLg, fontSm, theme, assetsRoot,
+            home.renderTopBar(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot,
                               cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath);
 
             if (settings.anim.active) {
