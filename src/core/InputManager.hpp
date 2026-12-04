@@ -89,10 +89,17 @@ public:
                 return;
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                if (e.key.keysym.sym == SDLK_SPACE) startHeld = true;
+                if (e.key.keysym.sym == SDLK_BACKSPACE) selectHeld = true;
                 NavAction a = mapKeyboard(e.key.keysym.sym);
                 if (a != NavAction::None) outActions.push_back(a);
+            } else if (e.type == SDL_KEYUP) {
+                if (e.key.keysym.sym == SDLK_SPACE) startHeld = false;
+                if (e.key.keysym.sym == SDLK_BACKSPACE) selectHeld = false;
             }
             if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) startHeld = true;
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) selectHeld = true;
                 if (
 #ifdef __linux__
                     evdevs_.empty()
@@ -103,6 +110,9 @@ public:
                     NavAction a = mapControllerBtn(e.cbutton.button);
                     if (a != NavAction::None) outActions.push_back(a);
                 }
+            } else if (e.type == SDL_CONTROLLERBUTTONUP) {
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) startHeld = false;
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) selectHeld = false;
             } else if (e.type == SDL_JOYHATMOTION) {
                 if (
 #ifdef __linux__

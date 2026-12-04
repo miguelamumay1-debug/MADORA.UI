@@ -12,6 +12,7 @@
 #include <unordered_map>
 
 #ifdef __linux__
+#include <cerrno>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <signal.h>
@@ -994,8 +995,11 @@ int main(int argc, char* argv[]) {
                     if (lockView.suspendBtnIdx == 0) {
 #ifdef __linux__
                         if (suspendedPid > 0) {
-                            kill(-suspendedPid, SIGKILL);
-                            waitpid(suspendedPid, nullptr, 0);
+                            const pid_t oldGameGroup = suspendedPid;
+                            kill(-oldGameGroup, SIGKILL);
+                            waitpid(oldGameGroup, nullptr, 0);
+                            for (int attempt = 0; attempt < 40 && kill(-oldGameGroup, 0) == 0; ++attempt)
+                                usleep(5000);
                         }
 #endif
                         suspendedPid = -1;
@@ -1543,29 +1547,45 @@ int main(int argc, char* argv[]) {
                     }
                 }
 
-                // Wait for child exit OR FN suspend press
+                // Watch the entire game process group, not only the launcher shell.
+                // Some ArkOS scripts exit while the emulator they started stays alive.
                 if (suspendedPid > 0) {
                     InputManager supInput;
                     supInput.init();
                     bool didSuspend = false;
+                    bool leaderExited = false;
+                    const pid_t gameGroup = suspendedPid;
                     while (true) {
-                        int st = 0;
-                        pid_t res = waitpid(suspendedPid, &st, WNOHANG);
-                        if (res == suspendedPid || res < 0) {
+                        std::vector<NavAction> sa;
+                        bool sq = false;
+                        supInput.poll(0.002f, sa, sq);
+
+                        // START+SELECT is the console's normal quit shortcut. Catch it
+                        // before treating a fast launcher exit as the end of the game.
+                        // FN+START remains available for emulators using that shortcut.
+                        if ((supInput.startHeld && supInput.selectHeld) ||
+                            (supInput.fnHeld && supInput.startHeld)) {
+                            if (kill(-gameGroup, SIGSTOP) == 0) {
+                                didSuspend = true;
+                                break;
+                            }
+                        }
+
+                        if (!leaderExited) {
+                            int st = 0;
+                            pid_t res = waitpid(gameGroup, &st, WNOHANG);
+                            if (res == gameGroup || (res < 0 && errno != EINTR && errno != ECHILD))
+                                leaderExited = true;
+                            else if (res < 0 && errno == ECHILD)
+                                leaderExited = true;
+                        }
+                        if (kill(-gameGroup, 0) < 0 && errno == ESRCH) {
                             suspendedPid = -1;
                             suspendedId.clear();
                             suspendedTitle.clear();
                             break;
                         }
-                        std::vector<NavAction> sa;
-                        bool sq = false;
-                        supInput.poll(0.03f, sa, sq);
-                        if (supInput.fnHeld && supInput.startHeld) {
-                            kill(-suspendedPid, SIGSTOP);
-                            didSuspend = true;
-                            break;
-                        }
-                        usleep(30000);
+                        usleep(1000);
                     }
                     supInput.shutdown();
                     if (didSuspend) returnTargetState = ScreenState::Lockscreen;
