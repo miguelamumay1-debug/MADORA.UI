@@ -71,7 +71,8 @@ static bool captureSuspendedFrame(const std::string& path) {
             const unsigned char* src = pixels.data() + y * f.line_length + x * (v.bits_per_pixel / 8);
             uint32_t value = 0;
             for (unsigned b = 0; b < v.bits_per_pixel / 8; ++b) value |= static_cast<uint32_t>(src[b]) << (8 * b);
-            dst[x] = (static_cast<uint32_t>(channel(value, v.transp)) << 24) |
+            const uint8_t alpha = v.transp.length ? channel(value, v.transp) : 255;
+            dst[x] = (static_cast<uint32_t>(alpha) << 24) |
                      (static_cast<uint32_t>(channel(value, v.red)) << 16) |
                      (static_cast<uint32_t>(channel(value, v.green)) << 8) |
                      static_cast<uint32_t>(channel(value, v.blue));
@@ -207,6 +208,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "nightIntensity") cfg.nightIntensity = std::max(0, std::min(100, std::stoi(v)));
             else if (k == "contrast") cfg.contrast = std::max(50, std::min(150, std::stoi(v)));
             else if (k == "powerSaver") cfg.powerSaver = (v == "1");
+            else if (k.rfind("pref_", 0) == 0) cfg.preferences.push_back(k.substr(5) + "=" + v);
             else if (k == "volume") cfg.systemVolume = std::max(0, std::min(100, std::stoi(v)));
             else if (k == "bgm") cfg.bgmEnabled = (v == "1");
             else if (k == "bgmInGames") cfg.bgmInGames = (v == "1");
@@ -252,6 +254,7 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "nightIntensity=" << cfg.nightIntensity << "\n";
     f << "contrast=" << cfg.contrast << "\n";
     f << "powerSaver=" << (cfg.powerSaver ? 1 : 0) << "\n";
+    for (const auto& pref : cfg.preferences) f << "pref_" << pref << "\n";
     f << "volume=" << cfg.systemVolume << "\n";
     f << "bgm=" << (cfg.bgmEnabled ? 1 : 0) << "\n";
     f << "bgmInGames=" << (cfg.bgmInGames ? 1 : 0) << "\n";
@@ -403,6 +406,8 @@ int main(int argc, char* argv[]) {
     int suspendedPid = -1;
     std::string suspendedId;
     std::string suspendedTitle;
+    std::string suspendedFramePath;
+    unsigned long suspendedFrameSerial = 0;
     AppItem queuedLaunchItem;
     bool queuedIsRom = false;
     ScreenState queuedReturnState = ScreenState::Home;
@@ -551,10 +556,10 @@ int main(int argc, char* argv[]) {
             }
         };
         if (!suspendedId.empty()) addCandidate(suspendedId);
-        for (const auto& id : cfg.recentIds) if (lockRecommendations.size() < 3) addCandidate(id);
-        if (lockRecommendations.size() < 3 && !drawerItems.empty()) {
+        for (const auto& id : cfg.recentIds) if (lockRecommendations.size() < 4) addCandidate(id);
+        if (lockRecommendations.size() < 4 && !drawerItems.empty()) {
             const size_t offset = static_cast<size_t>((std::time(nullptr) / 86400) % std::max<size_t>(1, drawerItems.size()));
-            for (size_t n = 0; n < drawerItems.size() && lockRecommendations.size() < 3; ++n)
+            for (size_t n = 0; n < drawerItems.size() && lockRecommendations.size() < 4; ++n)
                 addCandidate(drawerItems[(offset + n) % drawerItems.size()].id);
         }
         lockView.lockRecommendationIdx = lockRecommendations.empty() ? 0 :
@@ -1628,7 +1633,8 @@ int main(int argc, char* argv[]) {
                         // FN+START remains available for emulators using that shortcut.
                         if ((supInput.startHeld && supInput.selectHeld) ||
                             (supInput.fnHeld && supInput.startHeld)) {
-                            captureSuspendedFrame("/tmp/madora-suspended-game.bmp");
+                            const std::string framePath = "/tmp/madora-suspended-game-" + std::to_string(++suspendedFrameSerial) + ".bmp";
+                            suspendedFramePath = captureSuspendedFrame(framePath) ? framePath : std::string();
                             if (kill(-gameGroup, SIGSTOP) == 0) {
                                 didSuspend = true;
                                 break;
@@ -1765,7 +1771,7 @@ int main(int argc, char* argv[]) {
                                       lockRecommendations, suspendedPid > 0, cfg.activeUser, cfg.avatarPath,
                                       SystemBackend::getClockString(cfg.clock24h), assetsRoot, nowPlaying,
                                       SystemBackend::getAvailableMemoryMB(), wpTex,
-                                      suspendedPid > 0 ? texCache.get(renderer, "/tmp/madora-suspended-game.bmp") : nullptr);
+                                      suspendedPid > 0 && !suspendedFramePath.empty() ? texCache.get(renderer, suspendedFramePath) : nullptr);
             if (lockView.anim.active && lockView.anim.progress < 1.0f)
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {0, 0, 0, 255}, 1.0f - lockView.anim.alpha());
         } else {

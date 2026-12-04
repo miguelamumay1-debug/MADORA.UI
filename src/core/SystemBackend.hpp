@@ -6,6 +6,8 @@
 #include <ctime>
 #include <sstream>
 #include <fstream>
+#include <cstdlib>
+#include <cstdio>
 
 #ifdef __linux__
 #include <sys/statvfs.h>
@@ -190,6 +192,16 @@ public:
 #endif
     }
 
+    static std::string getHostname() {
+#ifdef __linux__
+        std::string value = runCmd("hostname");
+        while (!value.empty() && (value.back() == '\n' || value.back() == '\r')) value.pop_back();
+        return value.empty() ? "Desconocido" : value;
+#else
+        return "Madora-R36S";
+#endif
+    }
+
     static std::string getCpuTemp() {
 #ifdef __linux__
         std::ifstream f("/sys/class/thermal/thermal_zone0/temp");
@@ -207,6 +219,48 @@ public:
 #else
         (void)enabled;
 #endif
+    }
+
+    static bool setRetroArchOption(const std::string& key, const std::string& value) {
+#ifdef __linux__
+        std::vector<std::string> paths = {
+            "/opt/retroarch/config/retroarch/retroarch.cfg",
+            "/home/ark/.config/retroarch/retroarch.cfg",
+            "/root/.config/retroarch/retroarch.cfg"
+        };
+        const char* home = std::getenv("HOME");
+        if (home) paths.insert(paths.begin(), std::string(home) + "/.config/retroarch/retroarch.cfg");
+        for (const auto& path : paths) {
+            std::ifstream in(path);
+            if (!in) continue;
+            std::vector<std::string> lines;
+            std::string line;
+            bool found = false;
+            while (std::getline(in, line)) {
+                const auto first = line.find_first_not_of(" \t");
+                const std::string trimmed = first == std::string::npos ? std::string() : line.substr(first);
+                if (trimmed.rfind(key + " =", 0) == 0 || trimmed.rfind(key + "=", 0) == 0) {
+                    line = key + " = \"" + value + "\"";
+                    found = true;
+                }
+                lines.push_back(line);
+            }
+            if (!found) lines.push_back(key + " = \"" + value + "\"");
+            const std::string tempPath = path + ".madora.tmp";
+            std::ofstream out(tempPath, std::ios::trunc);
+            if (!out) return false;
+            for (const auto& entry : lines) out << entry << '\n';
+            out.close();
+            if (!out || std::rename(tempPath.c_str(), path.c_str()) != 0) {
+                std::remove(tempPath.c_str());
+                return false;
+            }
+            return true;
+        }
+#else
+        (void)key; (void)value;
+#endif
+        return false;
     }
 
     static std::string getStorageFree(const std::string& path) {

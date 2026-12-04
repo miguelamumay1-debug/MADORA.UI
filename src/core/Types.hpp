@@ -2,7 +2,6 @@
 #include <string>
 #include <vector>
 #include <functional>
-#include <unordered_map>
 
 namespace madora {
 
@@ -136,6 +135,7 @@ struct MadoraConfig {
     int nightIntensity = 45;  // 0..100
     int contrast = 100;       // 50..150
     bool powerSaver = false;
+    std::vector<std::string> preferences;
 
     int screenSaverMinutes = 5;
     bool showFps = false;

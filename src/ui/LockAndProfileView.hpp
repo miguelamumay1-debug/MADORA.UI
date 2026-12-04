@@ -187,7 +187,7 @@ public:
             SDL_SetTextureAlphaMod(art, pausedFrameTex ? 105 : 36);
             SDL_Rect blur1{-8, -6, 656, 492};
             SDL_RenderCopy(r, art, nullptr, &blur1);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, {235, 242, 248, 255}, pausedFrameTex ? 0.48f : 0.12f);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {235, 242, 248, 255}, pausedFrameTex ? 0.30f : 0.12f);
             SDL_SetTextureAlphaMod(art, 255);
         }
         // Fine graph-paper grid and a subtle warm white veil, matching the reference.
