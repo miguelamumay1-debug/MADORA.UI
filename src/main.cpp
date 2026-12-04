@@ -1867,10 +1867,6 @@ int main(int argc, char* argv[]) {
                 drawText(renderer, fontSm, std::to_string(fps) + " FPS", 295, 452, theme.textMuted);
             }
 
-            if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, tintFadeAlpha);
-            }
-
             if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
                 float p = easeOutCubic(powerFadeAlpha);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {16, 20, 28, 255}, p);
@@ -1886,31 +1882,36 @@ int main(int argc, char* argv[]) {
 
         if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
             const bool entering = state == ScreenState::LaunchingFadeOut;
-            float p = entering ? easeOutCubic(tintFadeAlpha) : easeOutCubic(tintFadeAlpha);
+            const float p = easeOutCubic(tintFadeAlpha);
             const float cx = transitionFromX + (320.0f - transitionFromX) * p;
             const float cy = transitionFromY + (240.0f - transitionFromY) * p;
             const int w = std::max(1, static_cast<int>(72 + 568 * p));
             const int h = std::max(1, static_cast<int>(72 + 408 * p));
             SDL_Texture* bg = transitionItem.bgPath.empty() ? nullptr : texCache.get(renderer, transitionItem.bgPath);
             if (bg && p > 0.05f) {
-                SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(p * 170));
+                SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(p * (entering ? 72.0f : 42.0f)));
                 SDL_RenderCopy(renderer, bg, nullptr, nullptr);
+                SDL_SetTextureAlphaMod(bg, 255);
             }
-            if (p > 0.3f) fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, (p - 0.3f) * 0.28f);
             const int x = static_cast<int>(cx - w / 2.0f), y = static_cast<int>(cy - h / 2.0f);
-            GlassCache::drawGlass(renderer, x, y, w, h, std::min(34, h / 2), true, theme, 0.82f);
+            // Keep the launch card cheap: generating an SDF glass texture for
+            // every changing frame size caused allocation churn and visible flicker.
+            const int radius = std::min(34, h / 2);
+            fillRoundedRect(renderer, x - 2, y - 2, w + 4, h + 4, radius + 2, theme.focusBorder, 0.34f + 0.28f * p);
+            fillRoundedRect(renderer, x, y, w, h, radius, theme.cardBg, 0.18f + 0.16f * p);
             const std::string& art = !transitionItem.coverPath.empty() ? transitionItem.coverPath : transitionItem.iconPath;
             SDL_Texture* icon = art.empty() ? nullptr : texCache.get(renderer, art);
             if (icon) {
-                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255.0f * (1.0f - 0.28f * p)));
+                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255.0f * (1.0f - (entering ? 0.22f : 0.48f) * p)));
                 int inset = std::max(5, w / 20);
                 SDL_Rect dst{x + inset, y + inset, std::max(1, w - 2 * inset), std::max(1, h - 2 * inset)};
                 SDL_RenderCopy(renderer, icon, nullptr, &dst);
+                SDL_SetTextureAlphaMod(icon, 255);
             } else if (!transitionItem.title.empty() && w > 200) {
                 drawText(renderer, fontLg, transitionItem.title, 320, 250, {255, 255, 255, 255}, true, true, p);
             }
-            if (entering && p > 0.85f)
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {0, 0, 0, 255}, ((p - 0.85f) / 0.15f) * 0.22f);
+            if (!entering && p < 0.25f)
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, 0.22f * (1.0f - p / 0.25f));
         }
 
         // Apply Night Warm Filter & Contrast across every screen!
