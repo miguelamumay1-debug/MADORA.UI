@@ -72,6 +72,8 @@ static bool signalGameSession(pid_t sessionId, int signal) {
 }
 
 static bool stopGameSession(pid_t sessionId) {
+    // Freeze the launcher group immediately, then include children in other groups.
+    kill(-sessionId, SIGSTOP);
     auto members = listSessionProcesses(sessionId);
     if (members.empty()) return false;
     signalGameSession(sessionId, SIGSTOP);
@@ -1689,7 +1691,7 @@ int main(int argc, char* argv[]) {
                 }
             }
         } else if (state == ScreenState::LaunchingFadeOut) {
-            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 5.8f);
+            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 3.4f);
             if (tintFadeAlpha >= 1.0f) {
                 bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
                 int curTrk = audio.currentTrackIdx;
@@ -1746,8 +1748,10 @@ int main(int argc, char* argv[]) {
                         // START+SELECT is the console's normal quit shortcut. Catch it
                         // before treating a fast launcher exit as the end of the game.
                         // FN+START remains available for emulators using that shortcut.
-                        if ((supInput.startHeld && supInput.selectHeld) ||
-                            (supInput.fnHeld && supInput.startHeld)) {
+                        const bool exitChord = std::find(sa.begin(), sa.end(), NavAction::QuitCombo) != sa.end() ||
+                            (supInput.startHeld && supInput.selectHeld) ||
+                            (supInput.fnHeld && supInput.startHeld);
+                        if (exitChord) {
                             if (stopGameSession(gameGroup)) {
                                 const std::string framePath = "/tmp/madora-suspended-game-" + std::to_string(++suspendedFrameSerial) + ".bmp";
                                 suspendedFramePath = captureSuspendedFrame(framePath) ? framePath : std::string();
@@ -1808,7 +1812,7 @@ int main(int argc, char* argv[]) {
                 state = ScreenState::ReturningFadeIn;
             }
         } else if (state == ScreenState::ReturningFadeIn) {
-            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 5.8f);
+            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 3.4f);
             if (tintFadeAlpha <= 0.0f) {
                 if (returnTargetState == ScreenState::Lockscreen) enterLockscreen();
                 else state = returnTargetState;
@@ -1817,12 +1821,13 @@ int main(int argc, char* argv[]) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
             if (powerFadeAlpha >= 1.0f) {
                 SystemBackend::setBrightness(0);
-                SystemBackend::suspendSystem();
+                const bool didSuspendSystem = SystemBackend::suspendSystem();
                 SystemBackend::setBrightness(cfg.brightness);
                 audio.resumeBgm();
                 powerFadeAlpha = 0.0f;
                 settings.anim.open();
                 state = ScreenState::Settings;
+                if (!didSuspendSystem) showToast("El sistema no pudo entrar en reposo");
             }
         } else if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
@@ -2029,6 +2034,8 @@ int main(int argc, char* argv[]) {
                 SDL_RenderCopy(renderer, bg, nullptr, nullptr);
                 SDL_SetTextureAlphaMod(bg, 255);
             }
+            // Fade the screen as the app card expands or contracts.
+            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, 0.56f * p);
             const int x = static_cast<int>(cx - w / 2.0f), y = static_cast<int>(cy - h / 2.0f);
             // Keep the launch card cheap: generating an SDF glass texture for
             // every changing frame size caused allocation churn and visible flicker.
@@ -2038,7 +2045,7 @@ int main(int argc, char* argv[]) {
             const std::string& art = !transitionItem.coverPath.empty() ? transitionItem.coverPath : transitionItem.iconPath;
             SDL_Texture* icon = art.empty() ? nullptr : texCache.get(renderer, art);
             if (icon) {
-                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255.0f * (1.0f - (entering ? 0.22f : 0.48f) * p)));
+                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255.0f * (1.0f - (entering ? 0.52f : 0.62f) * p)));
                 int inset = std::max(5, w / 20);
                 SDL_Rect dst{x + inset, y + inset, std::max(1, w - 2 * inset), std::max(1, h - 2 * inset)};
                 SDL_RenderCopy(renderer, icon, nullptr, &dst);

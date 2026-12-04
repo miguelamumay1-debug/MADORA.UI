@@ -11,6 +11,7 @@
 
 #ifdef __linux__
 #include <sys/statvfs.h>
+#include <sys/wait.h>
 #endif
 
 namespace madora {
@@ -290,9 +291,12 @@ public:
 #endif
     }
 
-    static void suspendSystem() {
+    static bool suspendSystem() {
 #ifdef __linux__
-        runCmd("sudo systemctl suspend || systemctl suspend || sudo sh -c 'echo mem > /sys/power/state'");
+        const int status = std::system("sync && (systemctl suspend || sudo -n systemctl suspend) >/dev/null 2>&1");
+        return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+#else
+        return false;
 #endif
     }
 };
