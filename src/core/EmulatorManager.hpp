@@ -69,6 +69,10 @@ public:
             item.kind = ItemKind::EmulatorSystem;
             std::string sysIcon = assetsRoot + "/icons/emu_" + def.folder + ".png";
             item.iconPath = fs::exists(sysIcon) ? sysIcon : (assetsRoot + "/icons/glyph_emulators.png");
+            for (const std::string& base : {"/roms/madora", "/roms2/madora"}) {
+                if (fs::exists(base + "/backgrounds/" + def.folder + ".png")) item.bgPath = base + "/backgrounds/" + def.folder + ".png";
+                if (fs::exists(base + "/logos/" + def.folder + ".png")) item.logoPath = base + "/logos/" + def.folder + ".png";
+            }
             systems.push_back(item);
         }
         return systems;

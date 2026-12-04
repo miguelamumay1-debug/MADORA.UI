@@ -11,6 +11,7 @@ enum class ScreenState {
     ProfileSelect, // 14.png: Multi-user circular avatars (up to 9 users)
     Lockscreen,    // 11.png: Continue + push FN to Home (on screen wake)
     Home,          // 8.png / 9.png
+    AppsDrawer,    // Opened by Card #0 (□□□+)
     EmulatorGames,
     FolderGames,
     FolderPicker,
@@ -50,6 +51,8 @@ struct AppItem {
     std::string subtitle;
     std::string iconPath;
     std::string coverPath;
+    std::string bgPath;
+    std::string logoPath;
     std::string launchCmd;
     std::string systemId;
     ItemKind kind = ItemKind::PortGame;

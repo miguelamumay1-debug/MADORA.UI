@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Windows.Forms;
@@ -480,6 +481,8 @@ namespace MadoraInstaller
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "widgets"));
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "covers"));
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "wallpapers"));
+                        Directory.CreateDirectory(Path.Combine(roms, "madora", "logos"));
+                        Directory.CreateDirectory(Path.Combine(roms, "madora", "backgrounds"));
                         Directory.CreateDirectory(Path.Combine(roms, "madora", "music"));
                         string[] emus = { "gba", "gbc", "gb", "snes", "nes", "n64", "nds", "psx", "psp", "megadrive", "arcade" };
                         foreach (var em in emus)
@@ -498,6 +501,33 @@ namespace MadoraInstaller
 
                     if (Directory.Exists(Path.Combine(appDir, "assets")))
                         CopyDir(Path.Combine(appDir, "assets"), Path.Combine(dstMadora, "assets"));
+
+                    // Refresh UI resources from the same GitHub release as the ARM64 binary.
+                    string assetZip = Path.Combine(dstMadora, "madora-assets.zip");
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                        using (var wc = new WebClient())
+                        {
+                            wc.Headers.Add("User-Agent", "MadoraInstaller/1.0");
+                            wc.DownloadFile("https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/madora-assets.zip", assetZip + ".tmp");
+                        }
+                        if (File.Exists(assetZip + ".tmp") && new FileInfo(assetZip + ".tmp").Length > 1000)
+                        {
+                            File.Copy(assetZip + ".tmp", assetZip, true);
+                            File.Delete(assetZip + ".tmp");
+                            string assetDir = Path.Combine(dstMadora, "assets");
+                            if (Directory.Exists(assetDir)) Directory.Delete(assetDir, true);
+                            ZipFile.ExtractToDirectory(assetZip, dstMadora);
+                            File.Delete(assetZip);
+                            Log("  OK: Recursos visuales actualizados desde GitHub.");
+                        }
+                    }
+                    catch (Exception assetEx)
+                    {
+                        if (File.Exists(assetZip + ".tmp")) File.Delete(assetZip + ".tmp");
+                        Log("  [AVISO] Se conservaron los recursos locales (" + assetEx.Message + ").");
+                    }
 
                     string localBin = Path.Combine(appDir, "madora-ui");
                     bool downloaded = false;

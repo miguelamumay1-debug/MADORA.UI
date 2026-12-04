@@ -115,6 +115,47 @@ public:
                         break;
                     }
                 }
+                // Check EASYROMS/madora/backgrounds and EASYROMS/madora/logos
+                for (const std::string& base : {"/roms/madora", "/roms2/madora"}) {
+                    for (const std::string& ext : {".png", ".jpg"}) {
+                        if (item.bgPath.empty() && fs::exists(base + "/backgrounds/" + stem + ext))
+                            item.bgPath = base + "/backgrounds/" + stem + ext;
+                        if (item.bgPath.empty() && fs::exists(base + "/backgrounds/" + lower + ext))
+                            item.bgPath = base + "/backgrounds/" + lower + ext;
+                        if (item.logoPath.empty() && fs::exists(base + "/logos/" + stem + ext))
+                            item.logoPath = base + "/logos/" + stem + ext;
+                        if (item.logoPath.empty() && fs::exists(base + "/logos/" + lower + ext))
+                            item.logoPath = base + "/logos/" + lower + ext;
+                    }
+                }
+                // Ports often ship their own artwork beside the launch script.
+                // Prefer backgrounds/fanart for the backdrop and cover/logo for the card.
+                const std::string gameDir = fs::exists(dir + "/" + lower) ? dir + "/" + lower : dir + "/" + stem;
+                if (fs::exists(gameDir) && fs::is_directory(gameDir)) {
+                    std::vector<fs::directory_entry> artwork;
+                    for (const auto& file : fs::directory_iterator(gameDir, fs::directory_options::skip_permission_denied)) {
+                        if (!file.is_regular_file()) continue;
+                        std::string ext = file.path().extension().string();
+                        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+                        if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp") artwork.push_back(file);
+                    }
+                    auto findArt = [&](const std::vector<std::string>& names) -> std::string {
+                        for (const auto& name : names) {
+                            for (const auto& file : artwork) {
+                                std::string stemName = file.path().stem().string();
+                                std::transform(stemName.begin(), stemName.end(), stemName.begin(), ::tolower);
+                                if (stemName == name) return file.path().string();
+                            }
+                        }
+                        return "";
+                    };
+                    if (item.bgPath.empty()) item.bgPath = findArt({"background", "fanart", "backdrop", "wallpaper", "screenshot"});
+                    if (item.logoPath.empty()) item.logoPath = findArt({"logo", "title", "cover", "box"});
+                    if (item.coverPath.empty()) {
+                        std::string cover = findArt({"cover", "box", "logo", "title", "screenshot"});
+                        if (!cover.empty()) item.coverPath = item.iconPath = cover;
+                    }
+                }
                 if (item.coverPath.empty()) {
                     std::string xmlPath = dir + "/" + lower + "/gameinfo.xml";
                     if (!fs::exists(xmlPath)) xmlPath = dir + "/" + stem + "/gameinfo.xml";
