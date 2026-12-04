@@ -111,6 +111,23 @@ static std::string normalizeUserName(const std::string& raw) {
     return out;
 }
 
+static std::unordered_map<std::string, std::string> scanUserAvatars(
+        const std::string& usersDir, const std::vector<std::string>& users) {
+    std::unordered_map<std::string, std::string> avatars;
+    for (const auto& user : users) {
+        std::ifstream f(usersDir + "/" + user + ".cfg");
+        std::string line;
+        while (std::getline(f, line)) {
+            if (line.rfind("avatar=", 0) == 0) {
+                const std::string path = line.substr(7);
+                if (fs::exists(path)) avatars[user] = path;
+                break;
+            }
+        }
+    }
+    return avatars;
+}
+
 static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path) {
     std::ifstream f(path);
     if (!f.is_open()) return;
@@ -131,7 +148,11 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "accentIdx") cfg.accentIdx = std::max(0, std::min(4, std::stoi(v)));
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;
+            else if (k == "avatar") cfg.avatarPath = v;
             else if (k == "iconSize") cfg.iconSize = std::max(0, std::min(2, std::stoi(v)));
+            else if (k == "glassStrength") cfg.glassStrength = std::max(0, std::min(100, std::stoi(v)));
+            else if (k == "glassRefraction") cfg.glassRefraction = std::max(0, std::min(100, std::stoi(v)));
+            else if (k == "screenSaverMinutes") cfg.screenSaverMinutes = std::max(0, std::min(60, std::stoi(v)));
             else if (k == "brightness") cfg.brightness = std::max(10, std::min(100, std::stoi(v)));
             else if (k == "nightMode") cfg.nightMode = (v == "1");
             else if (k == "nightIntensity") cfg.nightIntensity = std::max(0, std::min(100, std::stoi(v)));
@@ -171,7 +192,11 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "accentIdx=" << cfg.accentIdx << "\n";
     f << "bgStyleIdx=" << cfg.bgStyleIdx << "\n";
     f << "wallpaper=" << cfg.wallpaperPath << "\n";
+    f << "avatar=" << cfg.avatarPath << "\n";
     f << "iconSize=" << cfg.iconSize << "\n";
+    f << "glassStrength=" << cfg.glassStrength << "\n";
+    f << "glassRefraction=" << cfg.glassRefraction << "\n";
+    f << "screenSaverMinutes=" << cfg.screenSaverMinutes << "\n";
     f << "brightness=" << cfg.brightness << "\n";
     f << "nightMode=" << (cfg.nightMode ? 1 : 0) << "\n";
     f << "nightIntensity=" << cfg.nightIntensity << "\n";
@@ -276,6 +301,7 @@ int main(int argc, char* argv[]) {
     std::vector<std::string> usersList = scanUsers(usersDir);
     bool isFirstBoot = !fs::exists(oobeFlagPath);
     if (usersList.empty()) usersList.push_back("m");
+    auto userAvatarPaths = scanUserAvatars(usersDir, usersList);
     cfg.activeUser = usersList[0];
     std::string cfgPath = usersDir + "/" + cfg.activeUser + ".cfg";
 
@@ -297,7 +323,7 @@ int main(int argc, char* argv[]) {
     input.init();
     input.swapAB = cfg.swapAB;
 
-    ThemeColors theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+    ThemeColors theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
     TextureCache texCache;
     HomeView home;
     home.initAnims();
@@ -354,6 +380,7 @@ int main(int argc, char* argv[]) {
         portMaster.kind = ItemKind::PortsHub;
         drawerItems.push_back(portMaster);
         addUtility("drawer_music", "Música", "glyph_music.png", ItemKind::SystemApp);
+        drawerItems.back().launchCmd = PortManager::findAroaScript(cfg.portsDirectory);
         addUtility("drawer_gallery", "Galería", "glyph_media.png", ItemKind::SystemApp);
         addUtility("drawer_files", "Archivos", "glyph_files.png", ItemKind::SystemApp);
         addUtility("drawer_settings", "Ajustes", "glyph_settings.png", ItemKind::SystemApp);
@@ -397,6 +424,19 @@ int main(int argc, char* argv[]) {
             drawerItems.push_back(w);
         }
 
+        auto applyCustomIcons = [&](std::vector<AppItem>& items) {
+            for (auto& item : items) {
+                std::string safeId = item.id;
+                for (char& c : safeId) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) c = '_';
+                for (const auto& ext : {".png", ".jpg", ".jpeg"}) {
+                    const std::string path = cfg.romsRoot + "/madora/icons/" + safeId + ext;
+                    if (fs::exists(path)) { item.iconPath = path; item.coverPath = path; break; }
+                }
+            }
+        };
+        applyCustomIcons(allItems);
+        applyCustomIcons(drawerItems);
+
         if (!cfg.homeOrder.empty()) {
             std::unordered_map<std::string, int> rank;
             for (int i = 0; i < (int)cfg.homeOrder.size(); ++i) rank[cfg.homeOrder[i]] = i;
@@ -422,6 +462,7 @@ int main(int argc, char* argv[]) {
     hudFill.snap(0.8f);
     hudFill.speed = 16.0f;
     float toastTimer = 0.0f;
+    float inactivitySeconds = 0.0f;
     std::string toastMsg;
     std::string pendingLaunchCmd;
     std::string pendingLaunchId;
@@ -429,6 +470,9 @@ int main(int argc, char* argv[]) {
     bool pendingIsRom = false;
     bool pendingResume = false;
     ScreenState returnTargetState = ScreenState::Home;
+    AppItem transitionItem;
+    float transitionFromX = 320.0f, transitionFromY = 218.0f;
+    std::string targetIconId;
 
     auto showToast = [&](const std::string& msg) {
         toastMsg = msg;
@@ -437,6 +481,59 @@ int main(int argc, char* argv[]) {
 
     auto persistNow = [&]() {
         saveConfig(cfg, audio.currentTrackIdx, cfgPath);
+    };
+
+    std::vector<AppItem> lockRecommendations;
+    auto rebuildLockRecommendations = [&]() {
+        lockRecommendations.clear();
+        auto addCandidate = [&](const std::string& id) {
+            for (const auto& item : drawerItems) {
+                if (item.id == id && !item.launchCmd.empty() && item.kind != ItemKind::EmulatorSystem &&
+                    std::none_of(lockRecommendations.begin(), lockRecommendations.end(), [&](const AppItem& e) { return e.id == id; })) {
+                    lockRecommendations.push_back(item);
+                    return;
+                }
+            }
+        };
+        if (!suspendedId.empty()) addCandidate(suspendedId);
+        for (const auto& id : cfg.recentIds) if (lockRecommendations.size() < 3) addCandidate(id);
+        if (lockRecommendations.size() < 3 && !drawerItems.empty()) {
+            const size_t offset = static_cast<size_t>((std::time(nullptr) / 86400) % std::max<size_t>(1, drawerItems.size()));
+            for (size_t n = 0; n < drawerItems.size() && lockRecommendations.size() < 3; ++n)
+                addCandidate(drawerItems[(offset + n) % drawerItems.size()].id);
+        }
+        lockView.lockRecommendationIdx = lockRecommendations.empty() ? 0 :
+            std::min(lockView.lockRecommendationIdx, static_cast<int>(lockRecommendations.size()) - 1);
+    };
+
+    auto enterLockscreen = [&]() {
+        rebuildLockRecommendations();
+        lockView.lockRecommendationIdx = 0;
+        lockView.anim.open();
+        state = ScreenState::Lockscreen;
+    };
+
+    auto prepareAppTransition = [&](const AppItem& item) {
+        transitionItem = item;
+        const int size = (home.iconSizeMode == 0) ? 112 : (home.iconSizeMode == 2 ? 164 : 136);
+        transitionFromX = 320.0f;
+        transitionFromY = 218.0f;
+        if (state == ScreenState::AppsDrawer) {
+            const int row = appsDrawerIdx / 4;
+            const int col = appsDrawerIdx % 4;
+            transitionFromX = static_cast<float>(34 + col * 146 + 67);
+            transitionFromY = static_cast<float>(120 + row * 108 - home.drawerScrollY.current + 49);
+        } else {
+            const auto visible = home.filteredItems(allItems, cfg.pinnedIds);
+            auto it = std::find_if(visible.begin(), visible.end(), [&](const AppItem& candidate) { return candidate.id == item.id; });
+            if (it != visible.end()) {
+                const int idx = static_cast<int>(it - visible.begin());
+                transitionFromX = static_cast<float>(50 + idx * (size + 18) - home.scrollX.current + size / 2);
+            } else if ((state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) && home.selectedIdx >= 0) {
+                transitionFromX = static_cast<float>(50 + home.selectedIdx * (size + 18) - home.scrollX.current + size / 2);
+            }
+            transitionFromY = 150.0f + size / 2.0f;
+        }
     };
 
     auto switchToProfile = [&](const std::string& uname) {
@@ -457,7 +554,8 @@ int main(int argc, char* argv[]) {
         SystemBackend::setBrightness(cfg.brightness);
         input.swapAB = cfg.swapAB;
         home.iconSizeMode = cfg.iconSize;
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
+        userAvatarPaths = scanUserAvatars(usersDir, scanUsers(usersDir));
         GlassCache::clear();
         rebuildItems();
         settings.buildCategories(cfg, audio);
@@ -473,6 +571,7 @@ int main(int argc, char* argv[]) {
     };
 
     auto requestGameLaunch = [&](const AppItem& item, bool isRom, ScreenState retState) {
+        prepareAppTransition(item);
         if (suspendedPid > 0) {
             if (item.id == suspendedId) {
                 // Resume the suspended game!
@@ -506,6 +605,16 @@ int main(int argc, char* argv[]) {
         returnTargetState = retState;
         tintFadeAlpha = 0.0f;
         state = ScreenState::LaunchingFadeOut;
+    };
+
+    auto openMusicPlayer = [&]() {
+        auto aroa = std::find_if(drawerItems.begin(), drawerItems.end(), [](const AppItem& item) { return item.id == "drawer_music"; });
+        if (aroa != drawerItems.end() && !aroa->launchCmd.empty()) {
+            requestGameLaunch(*aroa, false, ScreenState::Home);
+        } else {
+            musicView.open(audio);
+            state = ScreenState::MusicPlayer;
+        }
     };
 
     auto persistOrder = [&]() {
@@ -544,7 +653,7 @@ int main(int argc, char* argv[]) {
         persistNow();
     };
     settings.onAppearanceChanged = [&]() {
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
         GlassCache::clear();
         persistNow();
     };
@@ -552,6 +661,22 @@ int main(int argc, char* argv[]) {
         home.iconSizeMode = sz;
         home.scrollX.snap(0.0f);
         persistNow();
+    };
+    settings.onOpenSetAvatar = [&]() {
+        settings.anim.close();
+        filesView.openAvatar(cfg.romsRoot);
+        state = ScreenState::Files;
+    };
+    settings.onOpenSetIcon = [&]() {
+        auto visible = home.filteredItems(allItems, cfg.pinnedIds);
+        if (home.selectedIdx < 0 || home.selectedIdx >= static_cast<int>(visible.size()) || visible[home.selectedIdx].id == "apps_drawer") {
+            showToast("Selecciona primero un juego en Home");
+            return;
+        }
+        targetIconId = visible[home.selectedIdx].id;
+        settings.anim.close();
+        filesView.openAppIcon(cfg.romsRoot);
+        state = ScreenState::Files;
     };
     settings.onRefreshPorts = [&]() {
         rebuildItems();
@@ -577,13 +702,15 @@ int main(int argc, char* argv[]) {
     };
     settings.onOpenLockscreen = [&]() {
         settings.anim.close();
-        state = ScreenState::Lockscreen;
+        enterLockscreen();
     };
     settings.onSwitchProfile = [&]() {
         settings.anim.close();
         usersList = scanUsers(usersDir);
         if (usersList.empty()) usersList.push_back("m");
+        userAvatarPaths = scanUserAvatars(usersDir, usersList);
         lockView.selectedProfile = 0;
+        lockView.profileAnim.open();
         state = ScreenState::ProfileSelect;
     };
     settings.onQuitApp = [&]() {
@@ -617,6 +744,28 @@ int main(int argc, char* argv[]) {
         persistNow();
         showToast("Wallpaper saved!");
     };
+    filesView.onSetAvatar = [&](const std::string& img) {
+        cfg.avatarPath = img;
+        persistNow();
+        userAvatarPaths[cfg.activeUser] = img;
+        filesView.anim.close();
+        state = ScreenState::Home;
+        showToast("Foto de perfil actualizada");
+    };
+    filesView.onSetIcon = [&](const std::string& img) {
+        std::string safeId = targetIconId;
+        for (char& c : safeId) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) c = '_';
+        const std::string dir = cfg.romsRoot + "/madora/icons";
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        fs::path ext = fs::path(img).extension();
+        std::string dest = dir + "/" + safeId + ext.string();
+        fs::copy_file(img, dest, fs::copy_options::overwrite_existing, ec);
+        if (ec) showToast("No se pudo copiar el icono");
+        else { rebuildItems(); showToast("Icono actualizado"); }
+        filesView.anim.close();
+        state = ScreenState::Home;
+    };
 
     store.onPortInstalled = rebuildItems;
     settings.buildCategories(cfg, audio);
@@ -645,6 +794,8 @@ int main(int argc, char* argv[]) {
         bool quitEv = false;
         input.poll(dt, actions, quitEv);
         if (quitEv) running = false;
+        if (!actions.empty() || quitEv) inactivitySeconds = 0.0f;
+        else if (state == ScreenState::Home) inactivitySeconds += dt;
 
         for (NavAction act : actions) {
             if (act == NavAction::VolUp || act == NavAction::VolDown) {
@@ -687,7 +838,7 @@ int main(int argc, char* argv[]) {
                 SystemBackend::setBrightness(cfg.brightness);
                 audio.resumeBgm();
                 audio.play("select");
-                state = ScreenState::Lockscreen;
+                enterLockscreen();
                 continue;
             }
             if (act == NavAction::PowerTap) {
@@ -731,7 +882,7 @@ int main(int argc, char* argv[]) {
                     if (act == NavAction::Left || act == NavAction::Right) {
                         lockView.oobeChoice = 1 - lockView.oobeChoice;
                         cfg.darkMode = (lockView.oobeChoice == 1);
-                        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+                        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
                         GlassCache::clear();
                         audio.play("move");
                     } else if (act == NavAction::A) {
@@ -816,15 +967,15 @@ int main(int argc, char* argv[]) {
                 if (act == NavAction::B || act == NavAction::SearchCombo || act == NavAction::Start) {
                     audio.play("select");
                     state = ScreenState::Home;
+                } else if (act == NavAction::Left || act == NavAction::Right) {
+                    int count = static_cast<int>(lockRecommendations.size());
+                    if (count > 0) lockView.lockRecommendationIdx = (lockView.lockRecommendationIdx + (act == NavAction::Right ? 1 : count - 1)) % count;
+                    audio.play("move");
                 } else if (act == NavAction::A) {
-                    const AppItem* cont = nullptr;
-                    if (!suspendedId.empty()) {
-                        for (const auto& it : allItems) if (it.id == suspendedId) { cont = &it; break; }
-                    } else if (!cfg.recentIds.empty()) {
-                        for (const auto& it : allItems) if (it.id == cfg.recentIds[0]) { cont = &it; break; }
-                    }
-                    if (cont && !cont->launchCmd.empty()) {
-                        requestGameLaunch(*cont, cont->id.rfind("rom_", 0) == 0, ScreenState::Home);
+                    if (!lockRecommendations.empty()) {
+                        int idx = std::max(0, std::min(lockView.lockRecommendationIdx, static_cast<int>(lockRecommendations.size()) - 1));
+                        const auto chosen = lockRecommendations[idx];
+                        requestGameLaunch(chosen, chosen.id.rfind("rom_", 0) == 0, ScreenState::Home);
                     } else {
                         audio.play("select");
                         state = ScreenState::Home;
@@ -988,7 +1139,7 @@ int main(int argc, char* argv[]) {
                     else if (item.id == "drawer_portmaster") {
                         if (!item.launchCmd.empty()) { subPopup.close(); requestGameLaunch(item, false, ScreenState::Home); }
                         else showToast("No se encontró PortMaster");
-                    } else if (item.id == "drawer_music") { subPopup.close(); musicView.open(audio); state = ScreenState::MusicPlayer; }
+                    } else if (item.id == "drawer_music") { subPopup.close(); openMusicPlayer(); }
                     else if (item.id == "drawer_gallery") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
                     else if (item.id == "drawer_files") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
                     else if (item.id == "drawer_settings") { subPopup.close(); settings.buildCategories(cfg, audio); settings.anim.open(); state = ScreenState::Settings; }
@@ -1134,7 +1285,7 @@ int main(int argc, char* argv[]) {
                         break;
                     case NavAction::Select: // Quick Lockscreen (11.png)
                         audio.play("select");
-                        state = ScreenState::Lockscreen;
+                        enterLockscreen();
                         break;
                     case NavAction::Y:
                         if (home.dockIdx == -1 && !home.profileFocus && home.selectedIdx < count && visible[home.selectedIdx].id != "apps_drawer") {
@@ -1194,7 +1345,9 @@ int main(int argc, char* argv[]) {
                             audio.play("select");
                             usersList = scanUsers(usersDir);
                             if (usersList.empty()) usersList.push_back("m");
+                            userAvatarPaths = scanUserAvatars(usersDir, usersList);
                             lockView.selectedProfile = 0;
+                            lockView.profileAnim.open();
                             state = ScreenState::ProfileSelect;
                         } else if (home.editMode && home.dockIdx == -1 && home.selectedIdx < count) {
                             if (home.grabIdx == -1) {
@@ -1227,8 +1380,7 @@ int main(int argc, char* argv[]) {
                             state = ScreenState::Files;
                         } else if (home.dockIdx == 2) {
                             audio.play("select");
-                            musicView.open(audio);
-                            state = ScreenState::MusicPlayer;
+                            openMusicPlayer();
                         } else if (home.dockIdx == 5) {
                             audio.play("select");
                             home.editMode = !home.editMode;
@@ -1256,8 +1408,7 @@ int main(int argc, char* argv[]) {
                                 state = ScreenState::AppsDrawer;
                             } else if (chosen.id == "music_player") {
                                 audio.play("select");
-                                musicView.open(audio);
-                                state = ScreenState::MusicPlayer;
+                                openMusicPlayer();
                             } else if (chosen.kind == ItemKind::StoreApp) {
                                 audio.play("select");
                                 store.anim.open();
@@ -1325,6 +1476,18 @@ int main(int argc, char* argv[]) {
         if (hudTimer > 0.0f) hudTimer = std::max(0.0f, hudTimer - dt);
         if (toastTimer > 0.0f) toastTimer = std::max(0.0f, toastTimer - dt);
         lockView.updateOobe(dt);
+        lockView.anim.update(dt);
+        lockView.profileAnim.update(dt);
+        if (state == ScreenState::Home && cfg.screenSaverMinutes > 0 &&
+            inactivitySeconds >= cfg.screenSaverMinutes * 60.0f) {
+            inactivitySeconds = 0.0f;
+            audio.pauseBgm();
+            SystemBackend::setBrightness(0);
+            GlassCache::clear();
+            TextTextureCache::clear();
+            texCache.clear();
+            state = ScreenState::ScreenAsleep;
+        }
         hudFill.update(dt);
 
         if (state == ScreenState::BootIntro) {
@@ -1337,7 +1500,9 @@ int main(int argc, char* argv[]) {
                 } else {
                     usersList = scanUsers(usersDir);
                     if (usersList.empty()) usersList.push_back("m");
+                    userAvatarPaths = scanUserAvatars(usersDir, usersList);
                     lockView.selectedProfile = 0;
+                    lockView.profileAnim.open();
                     state = ScreenState::ProfileSelect;
                 }
             }
@@ -1429,7 +1594,8 @@ int main(int argc, char* argv[]) {
         } else if (state == ScreenState::ReturningFadeIn) {
             tintFadeAlpha = clamp01(tintFadeAlpha - dt * 3.0f);
             if (tintFadeAlpha <= 0.0f) {
-                state = returnTargetState;
+                if (returnTargetState == ScreenState::Lockscreen) enterLockscreen();
+                else state = returnTargetState;
             }
         } else if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
@@ -1497,17 +1663,22 @@ int main(int argc, char* argv[]) {
             lockView.renderOobe(renderer, fontLg, fontMd, fontSm, theme, SystemBackend::getClockString(cfg.clock24h));
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::ProfileSelect) {
-            lockView.renderProfiles(renderer, fontLg, fontMd, fontSm, theme, usersList, SystemBackend::getClockString(cfg.clock24h));
+            lockView.renderProfiles(renderer, texCache, fontLg, fontMd, fontSm, theme, usersList, userAvatarPaths,
+                                    SystemBackend::getClockString(cfg.clock24h));
+            if (lockView.profileAnim.active && lockView.profileAnim.progress < 1.0f)
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 18, 54, 255}, 1.0f - lockView.profileAnim.alpha());
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::Lockscreen) {
-            const AppItem* cont = nullptr;
-            if (!suspendedId.empty()) {
-                for (const auto& it : allItems) if (it.id == suspendedId) { cont = &it; break; }
-            } else if (!cfg.recentIds.empty()) {
-                for (const auto& it : allItems) if (it.id == cfg.recentIds[0]) { cont = &it; break; }
-            }
+            SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
+            std::string nowPlaying;
+            if (!audio.tracks.empty() && audio.currentTrackIdx >= 0 && audio.currentTrackIdx < static_cast<int>(audio.tracks.size()) && Mix_PlayingMusic())
+                nowPlaying = audio.tracks[audio.currentTrackIdx].title;
             lockView.renderLockscreen(renderer, texCache, fontLg, fontMd, fontSm, theme,
-                                      cont, suspendedPid > 0, SystemBackend::getClockString(cfg.clock24h), assetsRoot);
+                                      lockRecommendations, suspendedPid > 0, cfg.activeUser, cfg.avatarPath,
+                                      SystemBackend::getClockString(cfg.clock24h), assetsRoot, nowPlaying,
+                                      SystemBackend::getAvailableMemoryMB(), wpTex);
+            if (lockView.anim.active && lockView.anim.progress < 1.0f)
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {0, 0, 0, 255}, 1.0f - lockView.anim.alpha());
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             GlassCache::drawBackdrop(renderer, theme, wpTex);
@@ -1552,7 +1723,7 @@ int main(int argc, char* argv[]) {
             }
 
             home.renderTopBar(renderer, texCache, fontLg, fontSm, theme, assetsRoot,
-                              cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected);
+                              cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath);
 
             if (settings.anim.active) {
                 settings.render(renderer, fontLg, fontMd, fontSm, theme);
@@ -1567,7 +1738,8 @@ int main(int argc, char* argv[]) {
                 musicView.render(renderer, texCache, fontLg, fontMd, fontSm, theme, audio, cfg, assetsRoot);
             }
             if (state == ScreenState::SuspendPrompt) {
-                lockView.renderSuspendPrompt(renderer, fontMd, fontSm, theme, suspendedTitle);
+                lockView.renderSuspendPrompt(renderer, fontMd, fontSm, theme, suspendedTitle,
+                                             SystemBackend::getAvailableMemoryMB());
             }
             if (keyboard.anim.active) {
                 keyboard.render(renderer, fontMd, fontSm, theme);
@@ -1612,6 +1784,35 @@ int main(int argc, char* argv[]) {
                          state == ScreenState::RebootFadeOut ? "Restarting Madora..." : "Shutting down...",
                          320, 240, theme.textPrimary, true, true, 1.0f - p * 0.3f);
             }
+        }
+
+        if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
+            const bool entering = state == ScreenState::LaunchingFadeOut;
+            float p = entering ? easeOutCubic(tintFadeAlpha) : easeOutCubic(tintFadeAlpha);
+            const float cx = transitionFromX + (320.0f - transitionFromX) * p;
+            const float cy = transitionFromY + (240.0f - transitionFromY) * p;
+            const int w = std::max(1, static_cast<int>(72 + 568 * p));
+            const int h = std::max(1, static_cast<int>(72 + 408 * p));
+            SDL_Texture* bg = transitionItem.bgPath.empty() ? nullptr : texCache.get(renderer, transitionItem.bgPath);
+            if (bg && p > 0.05f) {
+                SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(p * 170));
+                SDL_RenderCopy(renderer, bg, nullptr, nullptr);
+            }
+            if (p > 0.3f) fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, (p - 0.3f) * 0.58f);
+            const int x = static_cast<int>(cx - w / 2.0f), y = static_cast<int>(cy - h / 2.0f);
+            GlassCache::drawGlass(renderer, x, y, w, h, std::min(34, h / 2), true, theme, 1.0f);
+            const std::string& art = !transitionItem.coverPath.empty() ? transitionItem.coverPath : transitionItem.iconPath;
+            SDL_Texture* icon = art.empty() ? nullptr : texCache.get(renderer, art);
+            if (icon) {
+                SDL_SetTextureAlphaMod(icon, 255);
+                int inset = std::max(5, w / 20);
+                SDL_Rect dst{x + inset, y + inset, std::max(1, w - 2 * inset), std::max(1, h - 2 * inset)};
+                SDL_RenderCopy(renderer, icon, nullptr, &dst);
+            } else if (!transitionItem.title.empty() && w > 200) {
+                drawText(renderer, fontLg, transitionItem.title, 320, 250, {255, 255, 255, 255}, true, true, p);
+            }
+            if (entering && p > 0.85f)
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {0, 0, 0, 255}, (p - 0.85f) / 0.15f);
         }
 
         // Apply Night Warm Filter & Contrast across every screen!

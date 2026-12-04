@@ -11,6 +11,8 @@
 namespace madora {
 
 struct ThemeColors {
+    int glassStrength = 76;
+    int glassRefraction = 58;
     SDL_Color bgTop       {248, 251, 255, 255};
     SDL_Color bgBottom    {240, 246, 253, 255};
     SDL_Color gridLine    {214, 224, 236, 255};
@@ -41,8 +43,10 @@ struct ThemeColors {
         return d;
     }
 
-    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx) {
+    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx, int glass = 76, int refraction = 58) {
         ThemeColors t = darkMode ? dark() : light();
+        t.glassStrength = std::max(0, std::min(100, glass));
+        t.glassRefraction = std::max(0, std::min(100, refraction));
 
         if (!darkMode) {
             if (bgStyleIdx == 1) { t.bgTop = {253, 254, 255, 255}; t.bgBottom = {249, 251, 254, 255}; }
@@ -115,6 +119,7 @@ public:
         std::string key = std::to_string(w) + "x" + std::to_string(h) + "_r" + std::to_string(rad) +
                           "_f" + (focused ? "1" : "0") + "_" +
                           std::to_string(tintFill.r) + "_" + std::to_string(tintFill.g) + "_" + std::to_string(tintFill.b) +
+                          "_g" + std::to_string(th.glassStrength) + "_r" + std::to_string(th.glassRefraction) +
                           "_" + std::to_string(th.focusBorder.r) + "_" + std::to_string(th.focusBorder.g);
 
         SDL_Texture* tex = nullptr;
@@ -158,11 +163,11 @@ public:
 
                         float bodyCov = std::max(0.0f, std::min(1.0f, 0.5f - d));
                         if (bodyCov > 0.0f) {
-                            float topShine = std::max(0.0f, 1.0f - gradT * 1.4f);
+                            float topShine = std::max(0.0f, 1.0f - gradT * 1.4f) * (0.15f + 0.85f * th.glassRefraction / 100.0f);
                             float bodyR = tintFill.r * (1.0f - 0.03f * gradT);
                             float bodyG = tintFill.g * (1.0f - 0.02f * gradT);
                             float bodyB = tintFill.b;
-                            float bodyA = (tintFill.a / 255.0f) * (0.90f - 0.08f * gradT);
+                            float bodyA = (tintFill.a / 255.0f) * (0.12f + 0.88f * th.glassStrength / 100.0f) * (0.90f - 0.08f * gradT);
 
                             if (d > -2.5f && fy < 0.0f) {
                                 float hi = (1.0f - std::fabs(d + 1.0f) / 1.5f) * topShine * 0.45f;

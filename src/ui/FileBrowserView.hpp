@@ -24,21 +24,39 @@ struct FileEntry {
 
 class FileBrowserView {
 public:
+    enum class SelectMode { Wallpaper, Avatar, AppIcon };
     PopupTransition anim;
     std::string rootDir = "/roms";
     std::string currentDir = "/roms";
     std::vector<FileEntry> entries;
     int selected = 0;
+    SelectMode selectMode = SelectMode::Wallpaper;
     std::string statusHint = "A: Open   Y: Set Image as Wallpaper   B: Back";
 
     std::function<void(const std::string& shPath)> onRunScript;
     std::function<void(const std::string& imgPath)> onSetWallpaper;
+    std::function<void(const std::string& imgPath)> onSetAvatar;
+    std::function<void(const std::string& imgPath)> onSetIcon;
 
     void open(const std::string& startDir) {
+        selectMode = SelectMode::Wallpaper;
+        statusHint = "A: Abrir   ·   Y: Usar como fondo   ·   B: Volver";
         rootDir = fs::exists(startDir) ? startDir : ".";
         currentDir = rootDir;
         loadDir();
         anim.open();
+    }
+
+    void openAvatar(const std::string& startDir) {
+        open(startDir);
+        selectMode = SelectMode::Avatar;
+        statusHint = "A: Abrir   ·   Y: Usar como foto de perfil   ·   B: Volver";
+    }
+
+    void openAppIcon(const std::string& startDir) {
+        open(startDir);
+        selectMode = SelectMode::AppIcon;
+        statusHint = "A: Abrir   ·   Y: Usar como icono   ·   B: Volver";
     }
 
     void loadDir() {
@@ -97,7 +115,11 @@ public:
                     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
                     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") {
                         audio.play("select");
-                        if (onSetWallpaper) onSetWallpaper(entries[selected].fullPath);
+                        if (selectMode == SelectMode::Avatar) {
+                            if (onSetAvatar) onSetAvatar(entries[selected].fullPath);
+                        } else if (selectMode == SelectMode::AppIcon) {
+                            if (onSetIcon) onSetIcon(entries[selected].fullPath);
+                        } else if (onSetWallpaper) onSetWallpaper(entries[selected].fullPath);
                     } else {
                         audio.play("error");
                     }

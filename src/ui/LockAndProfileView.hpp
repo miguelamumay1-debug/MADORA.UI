@@ -8,6 +8,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <unordered_map>
 
 namespace madora {
 
@@ -15,12 +16,14 @@ class LockAndProfileView {
 public:
     static constexpr int MAX_USERS = 9;
     PopupTransition anim;
+    PopupTransition profileAnim;
     int oobeStep = 0;       // 0..5
     int previousOobeStep = 0;
     bool oobeInitialized = false;
     AnimValue oobeTransition;
     int oobeChoice = 0;     // Used for Language (0=ES,1=EN) & Theme (0=Light,1=Dark)
     int selectedProfile = 0;
+    int lockRecommendationIdx = 0;
     int suspendBtnIdx = 0;  // 0 = Si (A), 1 = No (B)
 
     void setOobeStep(int step) {
@@ -109,23 +112,26 @@ public:
     }
 
     // 14.png: Multi-user profile selector (up to 9 users + "+" button)
-    void renderProfiles(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+    void renderProfiles(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                         const ThemeColors& th, const std::vector<std::string>& users,
+                        const std::unordered_map<std::string, std::string>& avatarPaths,
                         const std::string& clockStr) {
         (void)fontMd;
         GlassCache::drawBackdrop(r, th);
         renderClockPill(r, fontSm, th, clockStr);
 
-        drawText(r, fontLg, "Bienvenido de vuelta a R36s", 320, 82, th.textPrimary, true, true);
+        fillRoundedRect(r, 0, 0, 640, 480, 0, {18, 38, 104, 255}, 0.28f);
+        drawText(r, fontLg, "¿Quién usa Madora?", 320, 78, th.textPrimary, true, true);
+        drawText(r, fontSm, "Elige un perfil para cargar sus juegos y ajustes", 320, 108, th.textMuted, true, true);
 
         bool canAdd = (static_cast<int>(users.size()) < MAX_USERS);
         int total = static_cast<int>(users.size()) + (canAdd ? 1 : 0);
         int cols = std::min(5, total);
-        int circleSz = (total <= 4) ? 104 : 84;
-        int gapX = (total <= 4) ? 26 : 18;
-        int gapY = 34;
+        int circleSz = (total <= 4) ? 112 : 96;
+        int gapX = (total <= 4) ? 28 : 16;
+        int gapY = 28;
         int rows = (total + cols - 1) / cols;
-        int startY = (rows == 1) ? 190 : 142;
+        int startY = (rows == 1) ? 180 : 142;
 
         for (int i = 0; i < total; ++i) {
             int row = i / cols;
@@ -137,10 +143,20 @@ public:
             int cy = startY + row * (circleSz + gapY);
 
             bool sel = (i == selectedProfile);
-            GlassCache::drawGlass(r, cx, cy, circleSz, circleSz, circleSz / 2, sel, th);
+            GlassCache::drawGlass(r, cx, cy, circleSz, circleSz, 24, sel, th);
             if (i < (int)users.size()) {
-                std::string initial = users[i].empty() ? "m" : users[i].substr(0, 1);
-                drawText(r, fontLg, initial, cx + circleSz / 2, cy + circleSz / 2, th.textPrimary, true, true);
+                SDL_Texture* avatar = nullptr;
+                auto avatarIt = avatarPaths.find(users[i]);
+                if (avatarIt != avatarPaths.end()) avatar = texCache.get(r, avatarIt->second);
+                if (avatar) {
+                    SDL_SetTextureAlphaMod(avatar, 255);
+                    int inset = circleSz / 7;
+                    SDL_Rect dst{cx + inset, cy + inset, circleSz - inset * 2, circleSz - inset * 2};
+                    SDL_RenderCopy(r, avatar, nullptr, &dst);
+                } else {
+                    std::string initial = users[i].empty() ? "m" : users[i].substr(0, 1);
+                    drawText(r, fontLg, initial, cx + circleSz / 2, cy + circleSz / 2, th.textPrimary, true, true);
+                }
                 drawText(r, fontSm, users[i], cx + circleSz / 2, cy + circleSz + 15,
                          sel ? th.textPrimary : th.textMuted, true, true);
             } else {
@@ -153,51 +169,97 @@ public:
 
     // 11.png: Lockscreen with Continue sidebar (3DS/Switch style) + push "FN" to Home
     void renderLockscreen(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
-                          const ThemeColors& th, const AppItem* continueItem, bool isSuspended,
-                          const std::string& clockStr, const std::string& assetsRoot) {
-        GlassCache::drawBackdrop(r, th);
-        renderClockPill(r, fontSm, th, clockStr);
+                          const ThemeColors& th, const std::vector<AppItem>& recommendations, bool isSuspended,
+                          const std::string& activeUser, const std::string& avatarPath,
+                          const std::string& clockStr, const std::string& assetsRoot,
+                          const std::string& nowPlaying, int availableMemoryMb, SDL_Texture* wallpaperTex = nullptr) {
+        SDL_Texture* art = nullptr;
+        if (lockRecommendationIdx >= 0 && lockRecommendationIdx < static_cast<int>(recommendations.size())) {
+            const auto& selected = recommendations[lockRecommendationIdx];
+            if (!selected.bgPath.empty()) art = texCache.get(r, selected.bgPath);
+            else if (!selected.coverPath.empty()) art = texCache.get(r, selected.coverPath);
+        }
+        if (!art) art = wallpaperTex;
+        GlassCache::drawBackdrop(r, th, art);
+        if (art) {
+            SDL_SetTextureAlphaMod(art, 38);
+            SDL_Rect blur1{-10, -8, 660, 496}, blur2{10, 8, 660, 496};
+            SDL_RenderCopy(r, art, nullptr, &blur1);
+            SDL_RenderCopy(r, art, nullptr, &blur2);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {8, 12, 26, 255}, 0.45f);
+            SDL_SetTextureAlphaMod(art, 255);
+        }
 
-        GlassCache::drawGlass(r, 12, 12, 210, 456, 28, false, th);
-        drawText(r, fontMd, isSuspended ? "Continue" : "Recent", 117, 68, th.textPrimary, true, true);
+        fillRoundedRect(r, 0, 0, 640, 480, 0, {7, 12, 28, 255}, 0.25f);
+        renderClockPill(r, fontMd, th, clockStr);
 
-        if (continueItem) {
-            GlassCache::drawGlass(r, 44, 114, 146, 146, 24, true, th);
-            const std::string& img = !continueItem->coverPath.empty() ? continueItem->coverPath : continueItem->iconPath;
-            SDL_Texture* tex = texCache.get(r, img);
+        GlassCache::drawGlass(r, 20, 18, 298, 72, 27, false, th);
+        GlassCache::drawGlass(r, 34, 31, 48, 48, 24, false, th);
+        SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.get(r, avatarPath);
+        if (avatar) {
+            SDL_Rect dst{39, 36, 38, 38};
+            SDL_RenderCopy(r, avatar, nullptr, &dst);
+        } else {
+            drawText(r, fontLg, activeUser.empty() ? "m" : activeUser.substr(0, 1), 58, 55,
+                     th.textPrimary, true, true);
+        }
+        drawText(r, fontMd, "Bienvenido, " + activeUser, 98, 43, th.textPrimary);
+        const bool pausedMusic = isSuspended && !recommendations.empty() && recommendations[0].id == "drawer_music";
+        drawText(r, fontSm, pausedMusic ? "ArOa Music en pausa · listo para reanudar" :
+                 (isSuspended ? "Juego en pausa · estado guardado en memoria" : "Elige algo para continuar"),
+                 98, 69, th.textMuted);
+
+        drawText(r, fontMd, "Recomendado para ti", 36, 128, th.textPrimary);
+        const int cardW = 174, cardH = 206, gap = 18, startX = 32;
+        for (int i = 0; i < static_cast<int>(recommendations.size()) && i < 3; ++i) {
+            const int x = startX + i * (cardW + gap);
+            const int y = 150;
+            const bool selected = i == lockRecommendationIdx;
+            const int lift = selected ? 8 : 0;
+            GlassCache::drawGlass(r, x, y - lift, cardW, cardH, 24, selected, th);
+            const auto& item = recommendations[i];
+            const std::string& artPath = !item.coverPath.empty() ? item.coverPath : item.iconPath;
+            SDL_Texture* tex = artPath.empty() ? nullptr : texCache.get(r, artPath);
             if (tex) {
-                SDL_Rect dst{54, 124, 126, 126};
+                SDL_Rect dst{x + 10, y + 10 - lift, cardW - 20, 144};
                 SDL_RenderCopy(r, tex, nullptr, &dst);
             }
-            std::string title = continueItem->title;
-            if (title.size() > 18) title = title.substr(0, 17) + ".";
-            drawText(r, fontSm, title, 117, 290, th.textPrimary, true, true);
-            drawText(r, fontSm, isSuspended ? "(A) Reanudar" : "(A) Abrir", 117, 316, th.focusBorder, true, true);
-        } else {
-            drawText(r, fontSm, "Sin juego activo", 117, 210, th.textMuted, true, true);
+            std::string title = item.title;
+            if (title.size() > 21) title = title.substr(0, 18) + "...";
+            drawText(r, fontSm, title, x + cardW / 2, y + 169 - lift,
+                     selected ? th.textPrimary : th.textMuted, true, true);
+            if (isSuspended && item.id.rfind("rom_", 0) == 0 && selected) {
+                drawText(r, fontSm, "A · Reanudar", x + cardW / 2, y + 191 - lift,
+                         th.focusBorder, true, true);
+            }
         }
+        if (recommendations.empty()) drawText(r, fontSm, "Instala juegos para ver recomendaciones", 320, 250, th.textMuted, true, true);
 
-        drawText(r, fontLg, "push \"FN\" to", 434, 174, th.textPrimary, true, true);
-        GlassCache::drawGlass(r, 384, 214, 100, 100, 50, true, th);
-        SDL_Texture* hTex = texCache.get(r, assetsRoot + "/icons/glyph_home.png");
-        if (hTex) {
-            SDL_Rect dst{406, 236, 56, 56};
-            SDL_RenderCopy(r, hTex, nullptr, &dst);
-        }
-        drawText(r, fontSm, "o pulsa B para ir a Home", 434, 344, th.textMuted, true, true);
+        GlassCache::drawGlass(r, 574, 18, 46, 46, 23, false, th);
+        SDL_Texture* homeIcon = texCache.get(r, assetsRoot + "/icons/glyph_home.png");
+        if (homeIcon) { SDL_Rect dst{582, 26, 30, 30}; SDL_RenderCopy(r, homeIcon, nullptr, &dst); }
+        drawText(r, fontSm, "B · Inicio", 596, 78, th.textMuted, true, true);
+
+        GlassCache::drawGlass(r, 32, 390, 576, 56, 20, false, th);
+        if (!nowPlaying.empty()) drawText(r, fontSm, "♫  Ahora suena: " + nowPlaying, 50, 414, th.textPrimary);
+        else drawText(r, fontSm, "A · Abrir    B · Inicio    L/R · Recomendaciones", 50, 414, th.textMuted);
+        std::string memory = availableMemoryMb >= 0 ? ("RAM libre: " + std::to_string(availableMemoryMb) + " MB") : "RAM libre: —";
+        drawTextRight(r, fontSm, memory, 590, 414, th.textMuted);
     }
 
     // 3DS/Switch-style prompt: "¿DESEAS SALIR DE [JUEGO]?" (Si con A, No con B)
     void renderSuspendPrompt(SDL_Renderer* r, TTF_Font* fontMd, TTF_Font* fontSm,
-                             const ThemeColors& th, const std::string& activeTitle) {
+                             const ThemeColors& th, const std::string& activeTitle, int availableMemoryMb) {
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f);
         GlassCache::drawGlass(r, 85, 130, 470, 220, 26, true, th);
 
         drawText(r, fontMd, "¿DESEAS SALIR DE " + activeTitle + "?", 320, 176, th.textPrimary, true, true);
-        drawText(r, fontSm, "El juego actual esta pausado en segundo plano.", 320, 212, th.textMuted, true, true);
+        drawText(r, fontSm, "El juego está pausado y ocupa RAM.", 320, 212, th.textMuted, true, true);
+        drawText(r, fontSm, availableMemoryMb >= 0 ? "RAM libre: " + std::to_string(availableMemoryMb) + " MB · cerrarlo libera memoria" : "Cerrarlo libera su memoria",
+                 320, 234, th.textMuted, true, true);
 
         GlassCache::drawGlass(r, 130, 260, 175, 46, 23, suspendBtnIdx == 0, th);
-        drawText(r, fontSm, "(A) Si, salir", 217, 283, th.textPrimary, true, true);
+        drawText(r, fontSm, "(A) Cerrar y abrir nuevo", 217, 283, th.textPrimary, true, true);
 
         GlassCache::drawGlass(r, 335, 260, 175, 46, 23, suspendBtnIdx == 1, th);
         drawText(r, fontSm, "(B) No", 422, 283, th.textPrimary, true, true);

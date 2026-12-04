@@ -29,6 +29,8 @@ public:
     std::function<void()> onOpenSearch;
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
     std::function<void()> onOpenEditHome;
+    std::function<void()> onOpenSetAvatar;
+    std::function<void()> onOpenSetIcon;
     std::function<void()> onRefreshPorts;
     std::function<void()> onLaunchPortMaster;
     std::function<void()> onQuitApp;
@@ -70,12 +72,26 @@ public:
                 cfg.iconSize = categories[0].options[4].intVal;
                 if (onIconSizeChanged) onIconSizeChanged(cfg.iconSize);
             }});
+        ui.options.push_back({"profile_avatar", "Profile Picture", "Choose a PNG or JPG from Files", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onOpenSetAvatar) onOpenSetAvatar(); }});
+        ui.options.push_back({"glass_strength", "Glass Opacity", "Adjust frosted panel strength", SettingType::Slider, false, cfg.glassStrength, 0, 100, {}, "",
+            [&cfg, this]() {
+                cfg.glassStrength = categories[0].options[6].intVal;
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
+        ui.options.push_back({"glass_refraction", "Glass Refraction", "Adjust light and edge reflection", SettingType::Slider, false, cfg.glassRefraction, 0, 100, {}, "",
+            [&cfg, this]() {
+                cfg.glassRefraction = categories[0].options[7].intVal;
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
         ui.options.push_back({"fps", "Show Framerate", "Live 60 FPS overlay", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.showFps = categories[0].options[5].boolVal; }});
+            [&cfg, this]() { cfg.showFps = categories[0].options[8].boolVal; }});
         ui.options.push_back({"clock24", "24-Hour Clock", "Top bar clock format", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.clock24h = categories[0].options[6].boolVal; }});
+            [&cfg, this]() { cfg.clock24h = categories[0].options[9].boolVal; }});
         ui.options.push_back({"edithome", "Edit Home", "Reorder & resize icons", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
+        ui.options.push_back({"custom_icon", "Set Selected App Icon", "Choose PNG or JPG from Files", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onOpenSetIcon) onOpenSetIcon(); }});
         categories.push_back(ui);
 
         SettingCategory disp{"display", "Display & Brightness", "Brightness, night filter & contrast", {}};
@@ -100,6 +116,8 @@ public:
                 cfg.contrast = categories[1].options[3].intVal;
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
+        disp.options.push_back({"screensaver", "Lock After Inactivity", "Minutes without input (0 = off)", SettingType::Slider, false, cfg.screenSaverMinutes, 0, 60, {}, "",
+            [&cfg, this]() { cfg.screenSaverMinutes = categories[1].options[4].intVal; }});
         categories.push_back(disp);
 
         SettingCategory snd{"sound", "Sound Settings", "Volume, BGM & SFX", {}};

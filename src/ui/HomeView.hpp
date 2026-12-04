@@ -201,26 +201,34 @@ public:
     void renderTopBar(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontSm,
                       const ThemeColors& th, const std::string& assetsRoot,
                       const std::string& activeUser, const std::string& clockStr,
-                      int batteryPct, bool wifiOn, float alphaMul = 1.0f) {
-        (void)texCache; (void)assetsRoot;
+                      int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f) {
+        (void)assetsRoot;
         GlassCache::drawGlass(r, 16, 10, 56, 26, 13, false, th, alphaMul);
         drawText(r, fontSm, "r1", 44, 23, th.textPrimary, true, true, alphaMul);
 
         GlassCache::drawGlass(r, 568, 10, 56, 26, 13, false, th, alphaMul);
         drawText(r, fontSm, "r2", 596, 23, th.textPrimary, true, true, alphaMul);
 
-        GlassCache::drawGlass(r, 24, 52, 48, 48, 24, profileFocus == 1, th, alphaMul);
-        std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
-        drawText(r, fontLg, init, 48, 76, th.textPrimary, true, true, alphaMul);
+        GlassCache::drawGlass(r, 20, 50, 58, 58, 29, profileFocus == 1, th, alphaMul);
+        SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.get(r, avatarPath);
+        if (avatar) {
+            SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * alphaMul));
+            SDL_Rect avatarRect{28, 58, 42, 42};
+            SDL_RenderCopy(r, avatar, nullptr, &avatarRect);
+        } else {
+            std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
+            drawText(r, fontLg, init, 49, 79, th.textPrimary, true, true, alphaMul);
+        }
 
-        drawText(r, fontSm, clockStr, 26, 452, th.textPrimary, false, false, alphaMul);
+        GlassCache::drawGlass(r, 16, 434, 112, 34, 17, false, th, alphaMul);
+        drawText(r, fontMd, clockStr, 28, 451, th.textPrimary, false, true, alphaMul);
         SDL_Color wifiCol = wifiOn ? SDL_Color{56, 172, 118, 255} : th.textMuted;
-        fillRoundedRect(r, 540, 456, 8, 8, 4, wifiCol, alphaMul);
-        fillRoundedRect(r, 556, 453, 24, 14, 4, th.cardBorder, alphaMul);
-        int fillW = std::max(3, (20 * batteryPct) / 100);
-        fillRoundedRect(r, 558, 455, fillW, 10, 3,
+        fillRoundedRect(r, 516, 450, 11, 11, 5, wifiCol, alphaMul);
+        fillRoundedRect(r, 535, 446, 30, 17, 5, th.cardBorder, alphaMul);
+        int fillW = std::max(3, (25 * batteryPct) / 100);
+        fillRoundedRect(r, 538, 449, fillW, 11, 3,
                         batteryPct > 20 ? SDL_Color{58, 174, 120, 255} : SDL_Color{225, 82, 82, 255}, alphaMul);
-        drawText(r, fontSm, std::to_string(batteryPct) + "%", 586, 452, th.textPrimary, false, false, alphaMul);
+        drawText(r, fontMd, std::to_string(batteryPct) + "%", 576, 451, th.textPrimary, false, true, alphaMul);
     }
 
     // Horizontal single-row 60 FPS carousel (matching 8.png & 9.png)
@@ -245,6 +253,15 @@ public:
             bool focused = (dockIdx == -1 && !profileFocus && i == selectedIdx);
             bool grabbed = (editMode && i == grabIdx);
             GlassCache::drawGlass(r, cx, cy, cw, ch, 26, focused || grabbed, th);
+
+            const SDL_Color tileTints[] = {
+                {255, 220, 238, 255}, {222, 224, 255, 255}, {216, 242, 255, 255},
+                {220, 248, 232, 255}, {255, 238, 205, 255}, {235, 224, 255, 255}
+            };
+            const size_t tintIndex = std::hash<std::string>{}(items[i].id) % (sizeof(tileTints) / sizeof(tileTints[0]));
+            fillRoundedRect(r, cx + 8, cy + 8, cw - 16, ch - 16, 20, tileTints[tintIndex], focused ? 0.82f : 0.60f);
+            fillRoundedRect(r, cx + 12, cy + 11, cw - 24, std::max(5, ch / 12), 12,
+                            {255, 255, 255, 255}, focused ? 0.30f : 0.20f);
 
             const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
             SDL_Texture* tex = texCache.get(r, imgPath);
@@ -286,14 +303,14 @@ public:
 
         // Center pill tabs: Home | Emus
         const char* tabs[] = {"Home", "Emus"};
-        int widths[] = {132, 72};
-        int tx = (640 - (widths[0] + widths[1] + 10)) / 2;
+        int widths[] = {142, 92};
+        int tx = (640 - (widths[0] + widths[1] + 12)) / 2;
         for (int t = 0; t < 2; ++t) {
             bool active = (static_cast<int>(filter) == t);
-            if (active) GlassCache::drawGlass(r, tx, 80, widths[t], 30, 15, false, th);
-            drawText(r, fontSm, tabs[t], tx + widths[t] / 2, 95,
+            if (active) GlassCache::drawGlass(r, tx, 76, widths[t], 38, 19, false, th);
+            drawText(r, fontMd, tabs[t], tx + widths[t] / 2, 95,
                      active ? th.textPrimary : th.textMuted, true, true);
-            tx += widths[t] + 10;
+            tx += widths[t] + 12;
         }
 
         if (!suspendedTitle.empty()) {
@@ -306,7 +323,7 @@ public:
         renderHorizontalCarousel(r, texCache, fontLg, fontMd, fontSm, th, items, 150);
 
         // Bottom Dock matching 8.png & 9.png
-        int dx = 174, dy = 344, dw = 292, dh = 54;
+        int dx = 162, dy = 342, dw = 316, dh = 58;
         GlassCache::drawGlass(r, dx, dy, dw, dh, 27, false, th);
 
         const std::string dockIcons[5] = {
@@ -317,22 +334,22 @@ public:
             assetsRoot + "/icons/glyph_settings.png"
         };
         for (int d = 0; d < 5; ++d) {
-            int ix = dx + 18 + d * 54;
-            int iy = dy + 8;
+            int ix = dx + 15 + d * 58;
+            int iy = dy + 9;
             bool dFocus = (dockIdx == d);
-            if (dFocus) GlassCache::drawGlass(r, ix - 4, iy - 4, 44, 44, 14, true, th);
+            if (dFocus) GlassCache::drawGlass(r, ix - 3, iy - 3, 48, 48, 16, true, th);
             SDL_Texture* itex = texCache.get(r, dockIcons[d]);
             if (itex) {
                 SDL_SetTextureAlphaMod(itex, 255);
-                SDL_Rect dst{ix, iy, 36, 36};
+                SDL_Rect dst{ix, iy, 42, 42};
                 SDL_RenderCopy(r, itex, nullptr, &dst);
             }
         }
 
-        int ex = 496, ey = 382, ew = 122, eh = 34;
+        int ex = 486, ey = 376, ew = 136, eh = 40;
         bool eFocus = (dockIdx == 5 || editMode);
         GlassCache::drawGlass(r, ex, ey, ew, eh, 17, eFocus, th);
-        drawText(r, fontSm, editMode ? "Done" : "Edit home", ex + ew / 2, ey + eh / 2, th.textPrimary, true, true);
+        drawText(r, fontMd, editMode ? "Done" : "Edit home", ex + ew / 2, ey + eh / 2, th.textPrimary, true, true);
     }
 };
 

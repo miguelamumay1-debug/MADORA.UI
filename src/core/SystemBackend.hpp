@@ -56,6 +56,21 @@ public:
         return 85; // Desktop preview fallback
     }
 
+    static int getAvailableMemoryMB() {
+#ifdef __linux__
+        std::ifstream f("/proc/meminfo");
+        std::string key, unit;
+        long value = 0, availableKb = 0;
+        while (f >> key >> value >> unit) {
+            if (key == "MemAvailable:") { availableKb = value; break; }
+            std::string rest;
+            std::getline(f, rest);
+        }
+        if (availableKb > 0) return static_cast<int>(availableKb / 1024);
+#endif
+        return -1;
+    }
+
     static bool isWifiConnected(std::string& outSsid) {
 #ifdef __linux__
         std::string res = runCmd("nmcli -t -f ACTIVE,SSID dev wifi | grep '^yes:' | head -n1");

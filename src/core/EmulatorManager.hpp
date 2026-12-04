@@ -3,6 +3,12 @@
 #include <filesystem>
 #include <vector>
 #include <algorithm>
+#include <fstream>
+#include <regex>
+#include <sstream>
+#include <cctype>
+#include <cstring>
+#include <unordered_map>
 
 namespace fs = std::filesystem;
 
@@ -13,6 +19,8 @@ struct EmulatorDef {
     std::string displayName;
     std::string retroarchCore;
     std::vector<std::string> exts;
+    std::string displayFolder;
+    std::string launchTemplate;
 };
 
 class EmulatorManager {
@@ -39,13 +47,79 @@ public:
         return defs;
     }
 
+    static std::vector<EmulatorDef> systemDefinitions(const std::string& romsRoot) {
+        std::vector<EmulatorDef> defs = knownSystems();
+        const char* configPaths[] = {
+            "/etc/emulationstation/es_systems.cfg",
+            "/home/ark/.emulationstation/es_systems.cfg",
+            "/home/ark/.config/emulationstation/es_systems.cfg"
+        };
+        std::string xml;
+        for (const char* path : configPaths) {
+            std::ifstream f(path);
+            if (f) { xml.assign(std::istreambuf_iterator<char>(f), {}); break; }
+        }
+        if (xml.empty()) return defs;
+
+        const std::regex blockRe("<system\\b[^>]*>([\\s\\S]*?)</system>", std::regex::icase);
+        const std::regex tagRe("<([a-z_]+)\\b[^>]*>([\\s\\S]*?)</\\1>", std::regex::icase);
+        auto decode = [](std::string s) {
+            const std::pair<const char*, const char*> replacements[] = {{"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\\\""}, {"&apos;", "'"}};
+            for (const auto& pair : replacements) {
+                size_t p = 0;
+                while ((p = s.find(pair.first, p)) != std::string::npos) { s.replace(p, std::strlen(pair.first), pair.second); p += std::strlen(pair.second); }
+            }
+            return s;
+        };
+        for (std::sregex_iterator it(xml.begin(), xml.end(), blockRe), end; it != end; ++it) {
+            std::unordered_map<std::string, std::string> tags;
+            const std::string block = (*it)[1].str();
+            for (std::sregex_iterator ti(block.begin(), block.end(), tagRe), tend; ti != tend; ++ti) {
+                std::string key = (*ti)[1].str(), value = decode((*ti)[2].str());
+                std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                const auto first = value.find_first_not_of(" \t\r\n");
+                const auto last = value.find_last_not_of(" \t\r\n");
+                value = first == std::string::npos ? "" : value.substr(first, last - first + 1);
+                tags[key] = value;
+            }
+            if (!tags.count("name") || !tags.count("path") || !tags.count("extension") || !tags.count("command")) continue;
+            fs::path romPath(tags["path"]);
+            const std::string configuredPath = romPath.string();
+            if (romsRoot != "/roms" && configuredPath.rfind("/roms/", 0) == 0)
+                romPath = fs::path(romsRoot + configuredPath.substr(5));
+            const std::string folder = romPath.filename().string();
+            if (folder.empty() || !fs::exists(romPath)) continue;
+            std::vector<std::string> exts;
+            std::istringstream in(tags["extension"]);
+            std::string ext;
+            while (in >> ext) {
+                if (ext.front() == '.') ext.erase(ext.begin());
+                std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (!ext.empty()) exts.push_back("." + ext);
+            }
+            if (exts.empty()) continue;
+            std::string pretty = tags.count("fullname") ? tags["fullname"] : tags["name"];
+            EmulatorDef dynamic{folder, pretty, "", exts, folder, tags["command"]};
+            auto existing = std::find_if(defs.begin(), defs.end(), [&](const EmulatorDef& d) { return d.folder == folder; });
+            if (existing == defs.end()) defs.push_back(dynamic);
+            else {
+                existing->displayName = pretty;
+                existing->exts = exts;
+                existing->launchTemplate = dynamic.launchTemplate;
+                existing->displayFolder = folder;
+            }
+        }
+        (void)romsRoot;
+        return defs;
+    }
+
     static std::vector<AppItem> scanInstalledEmulators(const std::string& romsRoot, const std::string& assetsRoot) {
         std::vector<AppItem> systems;
         if (!fs::exists(romsRoot) || !fs::is_directory(romsRoot)) {
             return systems;
         }
 
-        for (const auto& def : knownSystems()) {
+        for (const auto& def : systemDefinitions(romsRoot)) {
             std::string sysDir = romsRoot + "/" + def.folder;
             if (!fs::exists(sysDir) || !fs::is_directory(sysDir)) continue;
 
@@ -84,7 +158,7 @@ public:
         if (!fs::exists(sysDir) || !fs::is_directory(sysDir)) return roms;
 
         EmulatorDef matched{};
-        for (const auto& d : knownSystems()) {
+        for (const auto& d : systemDefinitions(romsRoot)) {
             if (d.folder == systemId) { matched = d; break; }
         }
 
@@ -122,7 +196,28 @@ public:
                 }
             }
 
-            rom.launchCmd = "retroarch -L /home/ark/.config/retroarch/cores/" + matched.retroarchCore + " \"" + entry.path().string() + "\"";
+            if (!matched.launchTemplate.empty()) {
+                rom.launchCmd = matched.launchTemplate;
+                auto replaceAll = [&](const std::string& token, const std::string& value) {
+                    size_t pos = 0;
+                    while ((pos = rom.launchCmd.find(token, pos)) != std::string::npos) {
+                        rom.launchCmd.replace(pos, token.size(), value);
+                        pos += value.size();
+                    }
+                };
+                std::string path = entry.path().string();
+                std::string quoted = "'";
+                for (char c : path) { if (c == '\'') quoted += "'\\''"; else quoted += c; }
+                quoted += "'";
+                replaceAll("\"%ROM%\"", "%ROM%");
+                replaceAll("'%ROM%'", "%ROM%");
+                replaceAll("%ROM%", quoted);
+                replaceAll("%ROM_RAW%", quoted);
+                replaceAll("%ROM_FILE%", quoted);
+                replaceAll("%BASENAME%", "'" + entry.path().stem().string() + "'");
+            } else {
+                rom.launchCmd = "retroarch -L /home/ark/.config/retroarch/cores/" + matched.retroarchCore + " \"" + entry.path().string() + "\"";
+            }
             roms.push_back(rom);
         }
 

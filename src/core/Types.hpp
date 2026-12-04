@@ -124,7 +124,10 @@ struct MadoraConfig {
     int accentIdx = 0;
     int bgStyleIdx = 0;
     std::string wallpaperPath;
+    std::string avatarPath;
     int iconSize = 1;
+    int glassStrength = 76;
+    int glassRefraction = 58;
 
     // Display & Brightness (Section 4)
     int brightness = 85;      // 10..100
