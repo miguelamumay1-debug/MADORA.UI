@@ -25,6 +25,34 @@ struct EmulatorDef {
 
 class EmulatorManager {
 public:
+    static std::string shellQuote(const std::string& value) {
+        std::string quoted = "'";
+        for (char c : value) {
+            if (c == '\'') quoted += "'\\''";
+            else quoted += c;
+        }
+        quoted += "'";
+        return quoted;
+    }
+
+    static void replaceAll(std::string& value, const std::string& token, const std::string& replacement) {
+        size_t pos = 0;
+        while ((pos = value.find(token, pos)) != std::string::npos) {
+            value.replace(pos, token.size(), replacement);
+            pos += replacement.size();
+        }
+    }
+
+    static std::string findDrasticLauncher() {
+        const char* candidates[] = {
+            "/usr/local/bin/drastic.sh",
+            "/home/ark/advanced_drastic/launch.sh",
+            "/usr/local/bin/advanced_drastic.sh"
+        };
+        for (const char* path : candidates) if (fs::exists(path)) return path;
+        return "";
+    }
+
     static const std::vector<EmulatorDef>& knownSystems() {
         static const std::vector<EmulatorDef> defs = {
             {"gba",       "Game Boy Advance", "mgba_libretro.so",             {".gba", ".zip", ".7z"}},
@@ -198,25 +226,31 @@ public:
 
             if (!matched.launchTemplate.empty()) {
                 rom.launchCmd = matched.launchTemplate;
-                auto replaceAll = [&](const std::string& token, const std::string& value) {
-                    size_t pos = 0;
-                    while ((pos = rom.launchCmd.find(token, pos)) != std::string::npos) {
-                        rom.launchCmd.replace(pos, token.size(), value);
-                        pos += value.size();
-                    }
-                };
                 std::string path = entry.path().string();
-                std::string quoted = "'";
-                for (char c : path) { if (c == '\'') quoted += "'\\''"; else quoted += c; }
-                quoted += "'";
-                replaceAll("\"%ROM%\"", "%ROM%");
-                replaceAll("'%ROM%'", "%ROM%");
-                replaceAll("%ROM%", quoted);
-                replaceAll("%ROM_RAW%", quoted);
-                replaceAll("%ROM_FILE%", quoted);
-                replaceAll("%BASENAME%", "'" + entry.path().stem().string() + "'");
+                const std::string quoted = shellQuote(path);
+                // ArkOS's Drastic command has historically used a perfmax governor
+                // placeholder before the actual launcher. Madora launches outside
+                // EmulationStation, so normalize that prefix to ArkOS's supported form.
+                const size_t drasticPos = rom.launchCmd.find("drastic");
+                const size_t perfPos = rom.launchCmd.find("perfmax");
+                if (systemId == "nds" && drasticPos != std::string::npos && perfPos != std::string::npos && perfPos < drasticPos) {
+                    const size_t end = rom.launchCmd.find(';', perfPos);
+                    if (end != std::string::npos) rom.launchCmd.replace(perfPos, end - perfPos, "perfmax On");
+                }
+                replaceAll(rom.launchCmd, "\"%ROM%\"", "%ROM%");
+                replaceAll(rom.launchCmd, "'%ROM%'", "%ROM%");
+                replaceAll(rom.launchCmd, "%ROM_RAW%", quoted);
+                replaceAll(rom.launchCmd, "%ROM_FILE%", quoted);
+                replaceAll(rom.launchCmd, "%BASENAME%", shellQuote(entry.path().stem().string()));
+                replaceAll(rom.launchCmd, "%GOVERNOR%", "On");
+                replaceAll(rom.launchCmd, "%ROM%", quoted);
+            } else if (systemId == "nds" && !findDrasticLauncher().empty()) {
+                const std::string launcher = findDrasticLauncher();
+                rom.launchCmd = "sudo perfmax On; nice -n -19 " + shellQuote(launcher) + " " +
+                                shellQuote(entry.path().string()) + "; sudo perfnorm";
             } else {
-                rom.launchCmd = "retroarch -L /home/ark/.config/retroarch/cores/" + matched.retroarchCore + " \"" + entry.path().string() + "\"";
+                rom.launchCmd = "retroarch -L /home/ark/.config/retroarch/cores/" + matched.retroarchCore + " " +
+                                shellQuote(entry.path().string());
             }
             roms.push_back(rom);
         }
