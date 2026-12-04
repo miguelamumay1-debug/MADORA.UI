@@ -43,6 +43,9 @@ public:
     std::function<void()> onSwitchProfile;
     std::function<void(bool)> onSwapABChanged;
     std::function<void()> onAppearanceChanged;
+    std::function<void()> onSettingsChanged;
+    std::function<void(bool)> onRetroArchApplyResult;
+    std::function<void(bool)> onAudioOutputApplyResult;
     std::function<void(int)> onIconSizeChanged;
     std::function<void(const std::string&)> onLaunchTool;
 
@@ -145,8 +148,22 @@ public:
                 cfg.uiSoundsEnabled = categories[2].options[2].boolVal;
                 audio.setSfxEnabled(cfg.uiSoundsEnabled);
             }});
-        snd.options.push_back({"out", "Salida de audio", "Altavoz o auriculares", SettingType::Cycle, false, 0, 0, 0,
-            {"Automática", "Altavoz", "Auriculares"}, "", nullptr});
+        int audioOutput = 0;
+        for (const auto& entry : cfg.preferences) {
+            if (entry.rfind("audio_output=", 0) == 0) {
+                try { audioOutput = std::max(0, std::min(2, std::stoi(entry.substr(13)))); } catch (...) {}
+            }
+        }
+        snd.options.push_back({"out", "Salida de audio", "Automática, altavoz o auriculares", SettingType::Cycle, false, audioOutput, 0, 0,
+            {"Automática", "Altavoz", "Auriculares"}, "", [this, &cfg]() {
+                const int output = categories[2].options[3].intVal;
+                const std::string prefix = "audio_output=";
+                cfg.preferences.erase(std::remove_if(cfg.preferences.begin(), cfg.preferences.end(), [&](const std::string& entry) {
+                    return entry.rfind(prefix, 0) == 0;
+                }), cfg.preferences.end());
+                cfg.preferences.push_back(prefix + std::to_string(output));
+                if (onAudioOutputApplyResult) onAudioOutputApplyResult(SystemBackend::setAudioOutput(output));
+            }});
         categories.push_back(snd);
 
         SettingCategory net{"network", "Red", "Wi-Fi, conexión e IP", {}};
@@ -244,7 +261,8 @@ public:
                 [&cfg, this, id, raKey]() {
                     bool value = currentPreferenceValue(id);
                     savePreference(cfg, id, value ? "1" : "0");
-                    if (!raKey.empty()) SystemBackend::setRetroArchOption(raKey, value ? "true" : "false");
+                    if (!raKey.empty() && onRetroArchApplyResult)
+                        onRetroArchApplyResult(SystemBackend::setRetroArchOption(raKey, value ? "true" : "false"));
                 }});
         };
         auto addSavedCycle = [&](SettingCategory& cat, const std::string& id, const std::string& label,
@@ -256,7 +274,8 @@ public:
                 [&cfg, this, id, raKey]() {
                     int value = currentPreferenceIndex(id);
                     savePreference(cfg, id, std::to_string(value));
-                    if (!raKey.empty()) SystemBackend::setRetroArchOption(raKey, std::to_string(value));
+                    if (!raKey.empty() && onRetroArchApplyResult)
+                        onRetroArchApplyResult(SystemBackend::setRetroArchOption(raKey, std::to_string(value)));
                 }});
         };
 
@@ -265,12 +284,13 @@ public:
         addSavedToggle(games, "game_integer_scale", "Escalado entero", "Evita píxeles fraccionados", "video_scale_integer");
         addSavedToggle(games, "game_bilinear", "Filtro bilineal", "Suavizado de imagen", "video_smooth");
         addSavedToggle(games, "game_shaders", "Shaders", "Activa el uso de shaders", "video_shader_enable");
-        addSavedToggle(games, "game_bezels", "Biseles y decoraciones", "Márgenes gráficos por sistema");
+        addSavedToggle(games, "game_bezels", "Biseles y decoraciones", "Activa overlays instalados", "input_overlay_enable");
         addSavedToggle(games, "game_auto_save", "Guardado automático", "Cargar y guardar el estado al salir", "savestate_auto_save");
-        addSavedToggle(games, "game_incremental", "Guardados incrementales", "Mantener varios estados de guardado");
+        addSavedToggle(games, "game_incremental", "Guardados incrementales", "Mantener varios estados de guardado", "savestate_auto_index");
         addSavedToggle(games, "game_rewind", "Rewind", "Rebobinado; puede reducir el rendimiento", "rewind_enable");
         addSavedToggle(games, "game_fast_forward", "Fast Forward", "Permitir avance rápido");
         addSavedToggle(games, "game_run_ahead", "Reducción de latencia", "Run-Ahead en RetroArch", "run_ahead_enabled");
+        addSavedToggle(games, "game_fps", "Contador FPS de RetroArch", "Mostrar FPS durante la emulación", "fps_show");
         games.options.push_back({"refresh_library", "Actualizar lista de juegos", "Volver a leer ports, sistemas y EASYROMS", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
         games.options.push_back({"ai_translate", "Traducción con IA", "Requiere integración y conexión; no disponible en esta versión", SettingType::Info, false, 0, 0, 0, {}, "No disponible", nullptr});
@@ -541,11 +561,13 @@ private:
             opt.intVal = std::max(opt.minVal, std::min(opt.maxVal, opt.intVal + dir * 5));
             audio.play("move");
             if (opt.onChange) opt.onChange();
+            if (onSettingsChanged) onSettingsChanged();
         } else if (opt.type == SettingType::Cycle && !opt.choices.empty()) {
             int n = (int)opt.choices.size();
             opt.intVal = (opt.intVal + dir + n) % n;
             audio.play("move");
             if (opt.onChange) opt.onChange();
+            if (onSettingsChanged) onSettingsChanged();
         }
     }
 
@@ -555,11 +577,13 @@ private:
             opt.boolVal = !opt.boolVal;
             audio.play("select");
             if (opt.onChange) opt.onChange();
+            if (onSettingsChanged) onSettingsChanged();
         } else if (opt.type == SettingType::Cycle) {
             adjustOption(1, audio);
         } else if (opt.type == SettingType::Action) {
             audio.play("select");
             if (opt.onChange) opt.onChange();
+            if (onSettingsChanged) onSettingsChanged();
         }
     }
 };

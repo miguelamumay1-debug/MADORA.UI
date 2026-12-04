@@ -809,6 +809,13 @@ int main(int argc, char* argv[]) {
         input.swapAB = swapped;
         persistNow();
     };
+    settings.onSettingsChanged = [&]() { persistNow(); };
+    settings.onRetroArchApplyResult = [&](bool applied) {
+        if (!applied) showToast("No se aplicó: no se encontró una configuración de RetroArch editable");
+    };
+    settings.onAudioOutputApplyResult = [&](bool applied) {
+        if (!applied) showToast("Esta consola no ofrece esa ruta de audio");
+    };
     settings.onAppearanceChanged = [&]() {
         theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
         GlassCache::clear();
@@ -1754,7 +1761,10 @@ int main(int argc, char* argv[]) {
                     };
                     supInput.init();
                     bool didSuspend = false;
+                    bool suspendAttemptFailed = false;
                     bool leaderExited = false;
+                    const Uint32 gameStartedAt = SDL_GetTicks();
+                    bool gamePowerProfileApplied = false;
                     while (true) {
                         std::vector<NavAction> sa;
                         bool sq = false;
@@ -1783,6 +1793,7 @@ int main(int argc, char* argv[]) {
                                 didSuspend = true;
                                 break;
                             }
+                            suspendAttemptFailed = true;
                             guardPaused = false;
                         } else if (guardPaused &&
                                    static_cast<Uint32>(SDL_GetTicks() - guardStartedAt) >= 650) {
@@ -1790,6 +1801,14 @@ int main(int argc, char* argv[]) {
                             // the pairing window so the game receives its tap.
                             resumeGameSession(gameGroup);
                             guardPaused = false;
+                        }
+
+                        // dArkOS launch scripts set performance mode on start.
+                        // Reapply the user's battery choice after game startup.
+                        if (cfg.powerSaver && !gamePowerProfileApplied &&
+                            static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) >= 1800) {
+                            SystemBackend::setPowerSaver(true);
+                            gamePowerProfileApplied = true;
                         }
 
                         if (!leaderExited) {
@@ -1819,6 +1838,7 @@ int main(int argc, char* argv[]) {
                     }
                     supInput.shutdown();
                     if (didSuspend) returnTargetState = ScreenState::Lockscreen;
+                    else if (suspendAttemptFailed) showToast("No se pudo suspender el proceso del juego");
                 }
 #else
                 if (pendingIsRom) EmulatorManager::launchRom(pendingLaunchCmd);
@@ -1836,6 +1856,7 @@ int main(int argc, char* argv[]) {
                 audio.setBgmEnabled(cfg.bgmEnabled);
                 audio.setSfxEnabled(cfg.uiSoundsEnabled);
                 audio.resumeBgm();
+                SystemBackend::setPowerSaver(cfg.powerSaver);
                 input.init();
                 input.swapAB = cfg.swapAB;
 

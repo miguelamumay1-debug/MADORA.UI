@@ -8,6 +8,7 @@
 #include <fstream>
 #include <cstdlib>
 #include <cstdio>
+#include <algorithm>
 
 #ifdef __linux__
 #include <sys/statvfs.h>
@@ -149,6 +150,22 @@ public:
 #endif
     }
 
+    static bool setAudioOutput(int output) {
+#ifdef __linux__
+        // RK817 based dArkOS devices expose the speaker/headphone route as an
+        // ALSA enum. Keep Automatic under the OS's headphone-jack policy.
+        if (output == 0) return true;
+        const char* route = output == 1 ? "SPK" : "HP";
+        const std::string command = std::string("amixer sset 'Playback Path' ") + route +
+                                    " >/dev/null 2>&1 && amixer sset Playback unmute >/dev/null 2>&1";
+        const int status = std::system(command.c_str());
+        return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+#else
+        (void)output;
+        return true;
+#endif
+    }
+
     static std::string findDarkosWifiScript() {
 #ifdef __linux__
         const char* cands[] = {
@@ -214,9 +231,17 @@ public:
 
     static void setPowerSaver(bool enabled) {
 #ifdef __linux__
-        const char* governor = enabled ? "powersave" : "ondemand";
-        runCmd(std::string("for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do "
-                           "[ -w \"$g\" ] && echo ") + governor + " > \"$g\"; done");
+        const char* requested = enabled ? "powersave" : "ondemand";
+        const std::string script = std::string(
+            "for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do "
+            "[ -e \"$g\" ] || continue; "
+            "avail=$(cat \"$(dirname \"$g\")/scaling_available_governors\" 2>/dev/null); "
+            "target='") + requested +
+            "'; case \" $avail \" in *\" $target \"*) ;; *) "
+            "case \" $avail \" in *\" schedutil \"*) target=schedutil ;; *\" ondemand \"*) target=ondemand ;; *) target=performance ;; esac ;; esac; "
+            "echo \"$target\" | sudo -n tee \"$g\" >/dev/null 2>&1 || echo \"$target\" > \"$g\" 2>/dev/null; "
+            "done";
+        runCmd(script);
 #else
         (void)enabled;
 #endif
@@ -224,14 +249,24 @@ public:
 
     static bool setRetroArchOption(const std::string& key, const std::string& value) {
 #ifdef __linux__
-        std::vector<std::string> paths = {
-            "/opt/retroarch/config/retroarch/retroarch.cfg",
-            "/home/ark/.config/retroarch/retroarch.cfg",
-            "/root/.config/retroarch/retroarch.cfg"
-        };
+        // dArkOS ships both 64-bit and 32-bit RetroArch builds. Updating only
+        // retroarch.cfg leaves many systems (which launch retroarch32) untouched.
+        std::vector<std::string> roots;
         const char* home = std::getenv("HOME");
-        if (home) paths.insert(paths.begin(), std::string(home) + "/.config/retroarch/retroarch.cfg");
+        if (home && *home) roots.emplace_back(home);
+        roots.emplace_back("/home/ark");
+        roots.emplace_back("/root");
+        std::vector<std::string> paths;
+        for (const auto& root : roots) {
+            paths.push_back(root + "/.config/retroarch/retroarch.cfg");
+            paths.push_back(root + "/.config/retroarch32/retroarch.cfg");
+        }
+        paths.push_back("/opt/retroarch/config/retroarch/retroarch.cfg");
+        bool updatedAny = false;
+        std::vector<std::string> seen;
         for (const auto& path : paths) {
+            if (std::find(seen.begin(), seen.end(), path) != seen.end()) continue;
+            seen.push_back(path);
             std::ifstream in(path);
             if (!in) continue;
             std::vector<std::string> lines;
@@ -249,15 +284,16 @@ public:
             if (!found) lines.push_back(key + " = \"" + value + "\"");
             const std::string tempPath = path + ".madora.tmp";
             std::ofstream out(tempPath, std::ios::trunc);
-            if (!out) return false;
+            if (!out) continue;
             for (const auto& entry : lines) out << entry << '\n';
             out.close();
             if (!out || std::rename(tempPath.c_str(), path.c_str()) != 0) {
                 std::remove(tempPath.c_str());
-                return false;
+                continue;
             }
-            return true;
+            updatedAny = true;
         }
+        return updatedAny;
 #else
         (void)key; (void)value;
 #endif

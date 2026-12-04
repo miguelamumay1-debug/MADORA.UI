@@ -4,6 +4,8 @@
 #include <string>
 #include <cmath>
 #include <functional>
+#include <algorithm>
+#include <cctype>
 
 #ifdef __linux__
 #include <fcntl.h>
@@ -229,10 +231,48 @@ private:
     std::vector<EvdevDevice> evdevs_;
 
     void openAllEvdev() {
-        for (int i = 0; i < 16; ++i) {
-            std::string path = "/dev/input/event" + std::to_string(i);
+        std::vector<std::string> paths;
+        DIR* inputDir = opendir("/dev/input");
+        if (inputDir) {
+            while (dirent* entry = readdir(inputDir)) {
+                const std::string name = entry->d_name;
+                if (name.rfind("event", 0) != 0 || name.size() <= 5) continue;
+                if (!std::all_of(name.begin() + 5, name.end(), [](unsigned char c) { return std::isdigit(c); })) continue;
+                paths.push_back(std::string("/dev/input/") + name);
+            }
+            closedir(inputDir);
+        }
+        std::sort(paths.begin(), paths.end());
+
+        for (const auto& path : paths) {
             int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
             if (fd < 0) continue;
+
+            // Ignore power keys, audio devices and other event nodes. Treating
+            // any openable evdev as a gamepad used to disable SDL fallback.
+            constexpr size_t wordBits = sizeof(unsigned long) * 8;
+            std::vector<unsigned long> eventBits((EV_MAX + wordBits) / wordBits, 0);
+            std::vector<unsigned long> keyBits((KEY_MAX + wordBits) / wordBits, 0);
+            if (ioctl(fd, EVIOCGBIT(0, eventBits.size() * sizeof(unsigned long)), eventBits.data()) < 0 ||
+                !(eventBits[EV_KEY / wordBits] & (1UL << (EV_KEY % wordBits))) ||
+                ioctl(fd, EVIOCGBIT(EV_KEY, keyBits.size() * sizeof(unsigned long)), keyBits.data()) < 0) {
+                close(fd);
+                continue;
+            }
+            const int padKeys[] = {KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_SELECT,
+                                   BTN_A, BTN_B, BTN_X, BTN_Y, BTN_TL, BTN_TR,
+                                   BTN_TR2, BTN_SELECT, BTN_START, 704, 705, 708};
+            bool isPad = false;
+            for (int code : padKeys) {
+                if (code >= 0 && code <= KEY_MAX && (keyBits[code / wordBits] & (1UL << (code % wordBits)))) {
+                    isPad = true;
+                    break;
+                }
+            }
+            if (!isPad) {
+                close(fd);
+                continue;
+            }
 
             EvdevDevice dev;
             dev.fd = fd;
@@ -304,6 +344,7 @@ private:
 
                         case 704: // 0x2C0 HBTN_SELECT
                         case 314: // BTN_SELECT
+                        case KEY_SELECT:
                             if (down && onStartSelectPress) onStartSelectPress();
                             selectHeld = down;
                             if (down) {
