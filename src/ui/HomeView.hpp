@@ -28,6 +28,10 @@ public:
     AnimValue oldBgFade;
     std::string activeBgPath;
     std::string previousBgPath;
+    std::string detailItemId;
+    int detailPreviousIndex = -1;
+    float detailSlideDirection = 1.0f;
+    float detailSlideProgress = 1.0f;
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
 
@@ -85,6 +89,25 @@ public:
         bgFade.update(dt);
         oldBgFade.update(dt);
         if (oldBgFade.current <= 0.01f && oldBgFade.target <= 0.0f) previousBgPath.clear();
+
+        if (dockIdx == -1 && !profileFocus && selectedIdx >= 0 && selectedIdx < static_cast<int>(visibleItems.size())) {
+            const std::string& selectedId = visibleItems[selectedIdx].id;
+            if (selectedId != detailItemId) {
+                if (detailPreviousIndex >= 0) {
+                    int step = selectedIdx - detailPreviousIndex;
+                    const int midpoint = static_cast<int>(visibleItems.size()) / 2;
+                    if (step > midpoint || step < -midpoint)
+                        step = step > 0 ? -1 : 1;
+                    detailSlideDirection = step >= 0 ? 1.0f : -1.0f;
+                }
+                detailItemId = selectedId;
+                detailPreviousIndex = selectedIdx;
+                detailSlideProgress = 0.0f;
+            } else {
+                detailPreviousIndex = selectedIdx;
+            }
+        }
+        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 5.0f);
 
         for (int i = 0; i < 128 && i < itemCount; ++i) {
             bool foc = (dockIdx == -1 && !profileFocus && i == selectedIdx);
@@ -238,6 +261,10 @@ public:
         const int gap = 18;
         const int startX = 50;
         int scrollOff = static_cast<int>(scrollX.current);
+        const AppItem* focusedItem = nullptr;
+        int focusedCenterX = 320;
+        int focusedTop = baseY;
+        int focusedSize = cardSize;
 
         for (int i = 0; i < (int)items.size(); ++i) {
             int bx = startX + i * (cardSize + gap) - scrollOff;
@@ -251,6 +278,12 @@ public:
             int cy = baseY + lift - (ch - cardSize) / 2;
 
             bool focused = (dockIdx == -1 && !profileFocus && i == selectedIdx);
+            if (focused) {
+                focusedItem = &items[i];
+                focusedCenterX = cx + cw / 2;
+                focusedTop = cy;
+                focusedSize = ch;
+            }
             bool grabbed = (editMode && i == grabIdx);
             const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
             const bool hasArtwork = !items[i].coverPath.empty();
@@ -282,19 +315,84 @@ public:
                 drawText(r, fontTitle, items[i].title, cx + cw / 2, cy + ch / 2, th.textPrimary, true, true);
             }
 
-            // Show custom game logo or title pill below focused card
-            if (focused) {
-                if (!items[i].logoPath.empty()) {
-                    SDL_Texture* lTex = texCache.get(r, items[i].logoPath);
-                    if (lTex) {
-                        SDL_Rect ldst{cx + cw / 2 - 64, cy + ch + 8, 128, 30};
-                        SDL_RenderCopy(r, lTex, nullptr, &ldst);
-                    }
-                } else {
-                    drawText(r, fontMd, items[i].title, cx + cw / 2, cy + ch + 18, th.textPrimary, true, true);
-                }
+        }
+
+        if (!focusedItem) return;
+
+        const float open = easeOutCubic(detailSlideProgress);
+        const float alpha = 0.98f * open;
+        const int plateW = 392, plateH = 66;
+        const int plateX = std::max(10, std::min(640 - plateW - 10, focusedCenterX - plateW / 2 +
+            static_cast<int>((1.0f - open) * detailSlideDirection * 28.0f)));
+        const int plateY = focusedTop + focusedSize - 16 + static_cast<int>((1.0f - open) * 10.0f);
+
+        // A floating glass label stays connected to the selected artwork and
+        // slides in from the direction of navigation whenever focus changes.
+        fillRoundedRect(r, plateX + 2, plateY + 5, plateW, plateH, 28, {12, 20, 34, 255}, 0.20f * alpha);
+        SDL_Color plateTint = th.bgTop;
+        plateTint.a = 228;
+        const int pointerX = std::max(plateX + 24, std::min(plateX + plateW - 24, focusedCenterX));
+        for (int row = 0; row < 12; ++row) {
+            const int halfWidth = row + 1;
+            setColor(r, {12, 20, 34, 255}, 0.16f * alpha);
+            SDL_RenderDrawLine(r, pointerX - halfWidth + 2, plateY - 9 + row + 5,
+                               pointerX + halfWidth + 2, plateY - 9 + row + 5);
+        }
+        for (int row = 0; row < 12; ++row) {
+            const int halfWidth = row + 1;
+            setColor(r, plateTint, 0.72f * alpha);
+            SDL_RenderDrawLine(r, pointerX - halfWidth, plateY - 11 + row,
+                               pointerX + halfWidth, plateY - 11 + row);
+        }
+        GlassCache::drawGlass(r, plateX, plateY, plateW, plateH, 28, false, th, alpha, plateTint);
+
+        std::string subtitle;
+        const bool pinnedRom = focusedItem->id.rfind("rom_", 0) == 0;
+        if (pinnedRom) {
+            subtitle = focusedItem->subtitle.empty() ? "Juego" : "Juego · " + focusedItem->subtitle;
+        } else {
+            switch (focusedItem->kind) {
+                case ItemKind::RomGame:
+                    subtitle = focusedItem->subtitle.empty() ? "Juego" : "Juego · " + focusedItem->subtitle;
+                    break;
+                case ItemKind::PortGame:
+                    subtitle = focusedItem->subtitle.empty() ? "Port · PortMaster" : "Port · " + focusedItem->subtitle;
+                    break;
+                case ItemKind::EmulatorSystem:
+                    subtitle = "Emulador";
+                    break;
+                case ItemKind::UserFolder:
+                    subtitle = "Carpeta";
+                    break;
+                case ItemKind::StoreApp:
+                    subtitle = "Tienda de aplicaciones";
+                    break;
+                case ItemKind::CustomWidget:
+                    subtitle = focusedItem->subtitle.empty() ? "Widget" : "Widget · " + focusedItem->subtitle;
+                    break;
+                case ItemKind::SystemApp:
+                    subtitle = focusedItem->subtitle.empty() ? "Aplicación" : "Aplicación · " + focusedItem->subtitle;
+                    break;
+                default:
+                    subtitle = focusedItem->subtitle;
+                    break;
             }
         }
+
+        std::string title = focusedItem->title;
+        int textWidth = 0, textHeight = 0;
+        if (fontTitle && TTF_SizeUTF8(fontTitle, title.c_str(), &textWidth, &textHeight) == 0) {
+            while (textWidth > plateW - 36 && title.size() > 4) {
+                size_t cut = title.size() - 1;
+                while (cut > 0 && (static_cast<unsigned char>(title[cut]) & 0xC0) == 0x80) --cut;
+                title.resize(cut);
+                if (TTF_SizeUTF8(fontTitle, (title + "...").c_str(), &textWidth, &textHeight) != 0) break;
+            }
+            if (title != focusedItem->title) title += "...";
+        }
+        drawText(r, fontTitle, title, plateX + plateW / 2, plateY + 23, th.textPrimary, true, true, alpha);
+        if (!subtitle.empty())
+            drawText(r, fontMd, subtitle, plateX + plateW / 2, plateY + 49, th.textMuted, true, true, alpha);
     }
 
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
