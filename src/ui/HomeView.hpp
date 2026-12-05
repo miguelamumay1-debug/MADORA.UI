@@ -424,7 +424,7 @@ public:
         renderHorizontalCarousel(r, texCache, fontLg, fontMd, fontSm, th, items, 150);
 
         // Bottom Dock matching 8.png & 9.png
-        int dx = 162, dy = 342, dw = 316, dh = 58;
+        int dx = 162, dy = 352, dw = 316, dh = 58;
         GlassCache::drawGlass(r, dx, dy, dw, dh, 27, false, th);
 
         const std::string dockIcons[5] = {
@@ -447,7 +447,7 @@ public:
             }
         }
 
-        int ex = 486, ey = 376, ew = 136, eh = 40;
+        int ex = 486, ey = 386, ew = 136, eh = 40;
         bool eFocus = (dockIdx == 5 || editMode);
         GlassCache::drawGlass(r, ex, ey, ew, eh, 17, eFocus, th);
         drawText(r, fontMd, editMode ? "Done" : "Edit home", ex + ew / 2, ey + eh / 2, th.textPrimary, true, true);
