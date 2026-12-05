@@ -488,7 +488,7 @@ public:
         const auto& opts = categories[selectedCat].options;
         const auto& category = categories[selectedCat];
         drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
-        drawText(r, fontSm, category.description, 254, 126 + offsetY, th.textMuted, false, false, a);
+        drawText(r, fontSm, category.subtitle, 254, 126 + offsetY, th.textMuted, false, false, a);
 
         // Settings content follows the supplied design: clear cards in a
         // two-column panel, with the selected setting easy to spot.
