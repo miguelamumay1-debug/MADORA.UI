@@ -302,7 +302,7 @@ public:
             }
             SDL_Texture* tex = texCache.get(r, imgPath);
             if (tex) {
-                SDL_SetTextureAlphaMod(tex, 255);
+                SDL_SetTextureAlphaMod(tex, focused ? 240 : 218);
                 if (hasArtwork || items[i].kind == ItemKind::CustomWidget) {
                     SDL_Rect dst{cx + 8, cy + 8, cw - 16, ch - 16};
                     SDL_RenderCopy(r, tex, nullptr, &dst);
@@ -311,6 +311,7 @@ public:
                     SDL_Rect dst{cx + (cw - iconSz) / 2, cy + (ch - iconSz) / 2, iconSz, iconSz};
                     SDL_RenderCopy(r, tex, nullptr, &dst);
                 }
+                SDL_SetTextureAlphaMod(tex, 255);
             } else {
                 drawText(r, fontTitle, items[i].title, cx + cw / 2, cy + ch / 2, th.textPrimary, true, true);
             }
@@ -442,9 +443,10 @@ public:
             if (dFocus) GlassCache::drawGlass(r, ix - 3, iy - 3, 48, 48, 16, true, th);
             SDL_Texture* itex = texCache.get(r, dockIcons[d]);
             if (itex) {
-                SDL_SetTextureAlphaMod(itex, 255);
+                SDL_SetTextureAlphaMod(itex, dFocus ? 235 : 205);
                 SDL_Rect dst{ix, iy, 42, 42};
                 SDL_RenderCopy(r, itex, nullptr, &dst);
+                SDL_SetTextureAlphaMod(itex, 255);
             }
         }
 
