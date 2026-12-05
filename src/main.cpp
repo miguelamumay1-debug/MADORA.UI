@@ -708,6 +708,19 @@ int main(int argc, char* argv[]) {
         state = ScreenState::Lockscreen;
     };
 
+    auto restoreUiAfterSystemResume = [&]() {
+        SystemBackend::setBrightness(cfg.brightness);
+        SystemBackend::setPowerSaver(cfg.powerSaver);
+        GlassCache::clear();
+        TextTextureCache::clear();
+        texCache.clear();
+        input.shutdown();
+        input.init();
+        input.swapAB = cfg.swapAB;
+        SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+        audio.resumeBgm();
+    };
+
     auto prepareAppTransition = [&](const AppItem& item) {
         if (transitionBlurTexture) {
             SDL_DestroyTexture(transitionBlurTexture);
@@ -1987,8 +2000,7 @@ int main(int argc, char* argv[]) {
             if (powerFadeAlpha >= 1.0f) {
                 SystemBackend::setBrightness(0);
                 const bool didSuspendSystem = SystemBackend::suspendSystem();
-                SystemBackend::setBrightness(cfg.brightness);
-                audio.resumeBgm();
+                restoreUiAfterSystemResume();
                 powerFadeAlpha = 0.0f;
                 settings.anim.close();
                 enterLockscreen();
@@ -2000,10 +2012,9 @@ int main(int argc, char* argv[]) {
             if (powerFadeAlpha >= 1.0f) {
                 SystemBackend::setBrightness(0);
                 const bool didSuspendSystem = SystemBackend::suspendSystem();
-                SystemBackend::setBrightness(cfg.brightness);
                 powerFadeAlpha = 0.0f;
                 if (didSuspendSystem) {
-                    audio.resumeBgm();
+                    restoreUiAfterSystemResume();
                     enterLockscreen();
                     wakeFadeAlpha = 1.0f;
                 } else {

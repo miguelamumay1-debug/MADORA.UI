@@ -321,7 +321,7 @@ public:
 
         const float open = easeOutCubic(detailSlideProgress);
         const float alpha = 0.98f * open;
-        const int plateW = 392, plateH = 66;
+        const int plateW = 376, plateH = 62;
         const int plateX = std::max(10, std::min(640 - plateW - 10, focusedCenterX - plateW / 2 +
             static_cast<int>((1.0f - open) * detailSlideDirection * 28.0f)));
         const int plateY = focusedTop + focusedSize - 16 + static_cast<int>((1.0f - open) * 10.0f);
@@ -329,8 +329,9 @@ public:
         // A floating glass label stays connected to the selected artwork and
         // slides in from the direction of navigation whenever focus changes.
         fillRoundedRect(r, plateX + 2, plateY + 5, plateW, plateH, 28, {12, 20, 34, 255}, 0.20f * alpha);
-        SDL_Color plateTint = th.bgTop;
-        plateTint.a = 228;
+        SDL_Color plateTint = th.bgTop.r > 128
+            ? SDL_Color{246, 248, 252, 248}
+            : SDL_Color{20, 24, 32, 248};
         const int pointerX = std::max(plateX + 24, std::min(plateX + plateW - 24, focusedCenterX));
         for (int row = 0; row < 12; ++row) {
             const int halfWidth = row + 1;
@@ -381,18 +382,18 @@ public:
 
         std::string title = focusedItem->title;
         int textWidth = 0, textHeight = 0;
-        if (fontTitle && TTF_SizeUTF8(fontTitle, title.c_str(), &textWidth, &textHeight) == 0) {
+        if (fontMd && TTF_SizeUTF8(fontMd, title.c_str(), &textWidth, &textHeight) == 0) {
             while (textWidth > plateW - 36 && title.size() > 4) {
                 size_t cut = title.size() - 1;
                 while (cut > 0 && (static_cast<unsigned char>(title[cut]) & 0xC0) == 0x80) --cut;
                 title.resize(cut);
-                if (TTF_SizeUTF8(fontTitle, (title + "...").c_str(), &textWidth, &textHeight) != 0) break;
+                if (TTF_SizeUTF8(fontMd, (title + "...").c_str(), &textWidth, &textHeight) != 0) break;
             }
             if (title != focusedItem->title) title += "...";
         }
-        drawText(r, fontTitle, title, plateX + plateW / 2, plateY + 23, th.textPrimary, true, true, alpha);
+        drawText(r, fontMd, title, plateX + plateW / 2, plateY + 21, th.textPrimary, true, true, alpha);
         if (!subtitle.empty())
-            drawText(r, fontMd, subtitle, plateX + plateW / 2, plateY + 49, th.textMuted, true, true, alpha);
+            drawText(r, fontSm, subtitle, plateX + plateW / 2, plateY + 44, th.textPrimary, true, true, alpha * 0.86f);
     }
 
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
@@ -424,7 +425,7 @@ public:
         renderHorizontalCarousel(r, texCache, fontLg, fontMd, fontSm, th, items, 150);
 
         // Bottom Dock matching 8.png & 9.png
-        int dx = 162, dy = 352, dw = 316, dh = 58;
+        int dx = 162, dy = 372, dw = 316, dh = 58;
         GlassCache::drawGlass(r, dx, dy, dw, dh, 27, false, th);
 
         const std::string dockIcons[5] = {
@@ -447,7 +448,7 @@ public:
             }
         }
 
-        int ex = 486, ey = 386, ew = 136, eh = 40;
+        int ex = 486, ey = 381, ew = 136, eh = 40;
         bool eFocus = (dockIdx == 5 || editMode);
         GlassCache::drawGlass(r, ex, ey, ew, eh, 17, eFocus, th);
         drawText(r, fontMd, editMode ? "Done" : "Edit home", ex + ew / 2, ey + eh / 2, th.textPrimary, true, true);

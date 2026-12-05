@@ -235,14 +235,14 @@ public:
         pm.options.push_back({"wid_dir", "Widgets Folder", "Custom Home images", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
         categories.push_back(pm);
 
-        SettingCategory toolsCat{"tools", "Herramientas", "Utilidades del sistema dArkOS", {}};
+        SettingCategory toolsCat{"tools", "Herramientas dArkOS", "Abrir utilidades disponibles en este sistema", {}};
         auto scannedTools = PortManager::scanTools();
         if (scannedTools.empty()) {
-            toolsCat.options.push_back({"no_tools", "No Tools Found", "/opt/system/Tools or /roms/tools", SettingType::Info, false, 0, 0, 0, {}, "Empty", nullptr});
+            toolsCat.options.push_back({"no_tools", "No se encontraron herramientas", "Se buscan scripts en las carpetas de dArkOS", SettingType::Info, false, 0, 0, 0, {}, "Vacío", nullptr});
         } else {
             for (const auto& t : scannedTools) {
                 std::string cmd = t.launchCmd;
-                toolsCat.options.push_back({t.id, t.title, "Run dArkOS script", SettingType::Action, false, 0, 0, 0, {}, "",
+                toolsCat.options.push_back({t.id, t.title, "Abrir herramienta del sistema dArkOS", SettingType::Action, false, 0, 0, 0, {}, "",
                     [this, cmd]() { if (onLaunchTool) onLaunchTool(cmd); }});
             }
         }
