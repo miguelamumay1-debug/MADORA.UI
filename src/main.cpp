@@ -17,9 +17,6 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <signal.h>
-#include <linux/fb.h>
-#include <sys/ioctl.h>
-#include <fcntl.h>
 #endif
 
 #include "core/Types.hpp"
@@ -71,76 +68,32 @@ static bool signalGameSession(pid_t sessionId, int signal) {
     return sent;
 }
 
-static bool stopGameSession(pid_t sessionId) {
-    // Freeze the launcher group immediately, then include children in other groups.
-    kill(-sessionId, SIGSTOP);
-    auto members = listSessionProcesses(sessionId);
-    if (members.empty()) return false;
-    signalGameSession(sessionId, SIGSTOP);
-    for (int attempt = 0; attempt < 100; ++attempt) {
-        members = listSessionProcesses(sessionId);
-        if (members.empty()) return false;
-        bool allStopped = true;
-        for (const auto& member : members) {
-            if (member.second == 'Z' || member.second == 'X') continue;
-            if (member.second != 'T' && member.second != 't') {
-                allStopped = false;
-                kill(member.first, SIGSTOP);
-            }
-        }
-        if (allStopped) return true;
-        usleep(2000);
+static bool terminateGameSession(pid_t sessionId) {
+    if (sessionId <= 1) return false;
+    signalGameSession(sessionId, SIGTERM);
+    for (int attempt = 0; attempt < 32; ++attempt) {
+        const auto members = listSessionProcesses(sessionId);
+        const bool alive = std::any_of(members.begin(), members.end(), [](const auto& member) {
+            return member.second != 'Z' && member.second != 'X';
+        });
+        if (!alive) break;
+        usleep(25000);
     }
-    signalGameSession(sessionId, SIGCONT);
-    return false;
-}
-
-static bool resumeGameSession(pid_t sessionId) {
-    const auto members = listSessionProcesses(sessionId);
-    if (members.empty()) return false;
-    return signalGameSession(sessionId, SIGCONT);
-}
-
-static bool captureSuspendedFrame(const std::string& path) {
-    int fd = open("/dev/fb0", O_RDONLY);
-    if (fd < 0) return false;
-    fb_var_screeninfo v{};
-    fb_fix_screeninfo f{};
-    if (ioctl(fd, FBIOGET_VSCREENINFO, &v) < 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) < 0 ||
-        v.xres == 0 || v.yres == 0 || (v.bits_per_pixel != 16 && v.bits_per_pixel != 24 && v.bits_per_pixel != 32)) {
-        close(fd); return false;
+    signalGameSession(sessionId, SIGKILL);
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        const auto members = listSessionProcesses(sessionId);
+        const bool alive = std::any_of(members.begin(), members.end(), [](const auto& member) {
+            return member.second != 'Z' && member.second != 'X';
+        });
+        if (!alive) break;
+        usleep(10000);
     }
-    std::vector<unsigned char> pixels(static_cast<size_t>(f.line_length) * v.yres);
-    if (lseek(fd, 0, SEEK_SET) < 0 || read(fd, pixels.data(), pixels.size()) != static_cast<ssize_t>(pixels.size())) {
-        close(fd); return false;
-    }
-    close(fd);
-    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, static_cast<int>(v.xres), static_cast<int>(v.yres), 32, SDL_PIXELFORMAT_ARGB8888);
-    if (!surface) return false;
-    auto channel = [](uint32_t value, fb_bitfield field) -> uint8_t {
-        if (field.length == 0) return 0;
-        uint32_t mask = field.length >= 32 ? 0xffffffffu : ((1u << field.length) - 1u);
-        uint32_t c = (value >> field.offset) & mask;
-        return static_cast<uint8_t>((c * 255u) / mask);
-    };
-    SDL_LockSurface(surface);
-    for (unsigned y = 0; y < v.yres; ++y) {
-        auto* dst = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(surface->pixels) + y * surface->pitch);
-        for (unsigned x = 0; x < v.xres; ++x) {
-            const unsigned char* src = pixels.data() + y * f.line_length + x * (v.bits_per_pixel / 8);
-            uint32_t value = 0;
-            for (unsigned b = 0; b < v.bits_per_pixel / 8; ++b) value |= static_cast<uint32_t>(src[b]) << (8 * b);
-            const uint8_t alpha = v.transp.length ? channel(value, v.transp) : 255;
-            dst[x] = (static_cast<uint32_t>(alpha) << 24) |
-                     (static_cast<uint32_t>(channel(value, v.red)) << 16) |
-                     (static_cast<uint32_t>(channel(value, v.green)) << 8) |
-                     static_cast<uint32_t>(channel(value, v.blue));
-        }
-    }
-    SDL_UnlockSurface(surface);
-    bool ok = SDL_SaveBMP(surface, path.c_str()) == 0;
-    SDL_FreeSurface(surface);
-    return ok;
+    int status = 0;
+    while (waitpid(sessionId, &status, WNOHANG) < 0 && errno == EINTR) {}
+    const auto remaining = listSessionProcesses(sessionId);
+    return std::none_of(remaining.begin(), remaining.end(), [](const auto& member) {
+        return member.second != 'Z' && member.second != 'X';
+    });
 }
 #endif
 
@@ -538,7 +491,6 @@ int main(int argc, char* argv[]) {
     std::string suspendedId;
     std::string suspendedTitle;
     std::string suspendedFramePath;
-    unsigned long suspendedFrameSerial = 0;
     AppItem queuedLaunchItem;
     bool queuedIsRom = false;
     ScreenState queuedReturnState = ScreenState::Home;
@@ -662,7 +614,6 @@ int main(int argc, char* argv[]) {
     std::string pendingLaunchId;
     std::string pendingLaunchTitle;
     bool pendingIsRom = false;
-    bool pendingResume = false;
     ScreenState returnTargetState = ScreenState::Home;
     AppItem transitionItem;
     SDL_Texture* transitionBlurTexture = nullptr;
@@ -855,36 +806,12 @@ int main(int argc, char* argv[]) {
 
     auto requestGameLaunch = [&](const AppItem& item, bool isRom, ScreenState retState) {
         prepareAppTransition(item);
-        if (suspendedPid > 0) {
-            if (item.id == suspendedId) {
-                // Resume the suspended game!
-                audio.play("open");
-                pendingLaunchId = item.id;
-                pendingLaunchTitle = item.title;
-                pendingLaunchCmd = item.launchCmd;
-                pendingIsRom = isRom;
-                pendingResume = true;
-                returnTargetState = retState;
-                tintFadeAlpha = 0.0f;
-                state = ScreenState::LaunchingFadeOut;
-            } else {
-                // Switch-style confirmation prompt
-                queuedLaunchItem = item;
-                queuedIsRom = isRom;
-                queuedReturnState = retState;
-                lockView.suspendBtnIdx = 0;
-                audio.play("select");
-                state = ScreenState::SuspendPrompt;
-            }
-            return;
-        }
         audio.play("open");
         recordRecent(item.id);
         pendingLaunchId = item.id;
         pendingLaunchTitle = item.title;
         pendingLaunchCmd = item.launchCmd;
         pendingIsRom = isRom;
-        pendingResume = false;
         returnTargetState = retState;
         tintFadeAlpha = 0.0f;
         state = ScreenState::LaunchingFadeOut;
@@ -1833,7 +1760,7 @@ int main(int argc, char* argv[]) {
                 }
             }
         } else if (state == ScreenState::LaunchingFadeOut) {
-            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 3.4f);
+            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 4.8f);
             if (tintFadeAlpha >= 1.0f) {
                 bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
                 int curTrk = audio.currentTrackIdx;
@@ -1853,19 +1780,11 @@ int main(int argc, char* argv[]) {
                 if (keepMusic) audio.startExternalBgMusic();
 
 #ifdef __linux__
-                bool resumedGame = pendingResume && suspendedPid > 0 && resumeGameSession(suspendedPid);
-                if (!resumedGame) {
-                    if (pendingResume) {
-                        suspendedPid = -1;
-                        suspendedId.clear();
-                        suspendedTitle.clear();
-                        suspendedFramePath.clear();
-                    }
-                    pendingResume = false;
+                {
                     pid_t pid = fork();
                     if (pid == 0) {
-                        // Keep every emulator child in an isolated session so suspend/resume
-                        // reaches the renderer even if its launcher changes process groups.
+                        // Isolate the game and all its launch-script children so exit
+                        // controls can close the whole session without restarting Madora.
                         if (setsid() < 0) _exit(126);
                         if (pendingIsRom) {
                             execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
@@ -1893,24 +1812,9 @@ int main(int argc, char* argv[]) {
                 if (suspendedPid > 0) {
                     const pid_t gameGroup = suspendedPid;
                     InputManager supInput;
-                    bool guardPaused = false;
-                    Uint32 guardStartedAt = 0;
-                    bool guardSawStart = false;
-                    bool guardSawSelect = false;
-                    // Start/Select is also the emulator's own quit shortcut. Pause its
-                    // process group on the first button event so it cannot consume the
-                    // second button and exit before Madora confirms the chord.
-                    supInput.onStartSelectPress = [&]() {
-                        if (!guardPaused && signalGameSession(gameGroup, SIGSTOP)) {
-                            guardPaused = true;
-                            guardStartedAt = SDL_GetTicks();
-                            guardSawStart = false;
-                            guardSawSelect = false;
-                        }
-                    };
                     supInput.init();
-                    bool didSuspend = false;
-                    bool suspendAttemptFailed = false;
+                    bool didExitGame = false;
+                    bool exitFailed = false;
                     bool leaderExited = false;
                     const Uint32 gameStartedAt = SDL_GetTicks();
                     bool gamePowerProfileApplied = false;
@@ -1919,37 +1823,23 @@ int main(int argc, char* argv[]) {
                         bool sq = false;
                         supInput.poll(0.002f, sa, sq);
 
-                        // Controllers often deliver the two button edges in
-                        // separate frames, and some users tap them in quick
-                        // succession rather than holding both at once. Keep
-                        // the first press latched during the short guard window.
-                        if (guardPaused) {
-                            guardSawStart = guardSawStart || supInput.startPressedThisPoll;
-                            guardSawSelect = guardSawSelect || supInput.selectPressedThisPoll;
-                        }
-
-                        // START+SELECT is the console's normal quit shortcut. Catch it
-                        // before treating a fast launcher exit as the end of the game.
-                        // FN+START remains available for emulators using that shortcut.
+                        // Exit the complete launch session on the console hotkey.
+                        // Do not pause on the first key; that could freeze a game when
+                        // START or SELECT is pressed alone.
                         const bool exitChord = std::find(sa.begin(), sa.end(), NavAction::QuitCombo) != sa.end() ||
                             (supInput.startHeld && supInput.selectHeld) ||
-                            (guardSawStart && guardSawSelect) ||
                             (supInput.fnHeld && supInput.startHeld);
-                        if (exitChord) {
-                            if (stopGameSession(gameGroup)) {
-                                const std::string framePath = "/tmp/madora-suspended-game-" + std::to_string(++suspendedFrameSerial) + ".bmp";
-                                suspendedFramePath = captureSuspendedFrame(framePath) ? framePath : std::string();
-                                didSuspend = true;
+                        if (exitChord || exitFailed) {
+                            if (terminateGameSession(gameGroup)) {
+                                didExitGame = true;
+                                exitFailed = false;
+                                suspendedPid = -1;
+                                suspendedId.clear();
+                                suspendedTitle.clear();
+                                suspendedFramePath.clear();
                                 break;
                             }
-                            suspendAttemptFailed = true;
-                            guardPaused = false;
-                        } else if (guardPaused &&
-                                   static_cast<Uint32>(SDL_GetTicks() - guardStartedAt) >= 650) {
-                            // If this was a lone Start or Select, resume after
-                            // the pairing window so the game receives its tap.
-                            resumeGameSession(gameGroup);
-                            guardPaused = false;
+                            exitFailed = true;
                         }
 
                         // dArkOS launch scripts set performance mode on start.
@@ -1986,8 +1876,8 @@ int main(int argc, char* argv[]) {
                         usleep(1000);
                     }
                     supInput.shutdown();
-                    if (didSuspend) returnTargetState = ScreenState::Lockscreen;
-                    else if (suspendAttemptFailed) showToast("No se pudo suspender el proceso del juego");
+                    if (didExitGame) returnTargetState = ScreenState::Lockscreen;
+                    else if (exitFailed) showToast("No se pudo cerrar el juego; inténtalo otra vez");
                 }
 #else
                 if (pendingIsRom) EmulatorManager::launchRom(pendingLaunchCmd);
@@ -2014,7 +1904,7 @@ int main(int argc, char* argv[]) {
                 state = ScreenState::ReturningFadeIn;
             }
         } else if (state == ScreenState::ReturningFadeIn) {
-            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 3.4f);
+            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 4.8f);
             if (tintFadeAlpha <= 0.0f) {
                 if (returnTargetState == ScreenState::Lockscreen) enterLockscreen();
                 else state = returnTargetState;
@@ -2249,21 +2139,21 @@ int main(int argc, char* argv[]) {
             const float p = easeOutCubic(raw);
             if (!transitionBlurTexture) transitionBlurTexture = captureSoftBlur(renderer);
             if (transitionBlurTexture) {
-                const float blurAlpha = entering ? p * 0.90f : (1.0f - p) * 0.78f;
+                const float blurAlpha = entering ? p * 0.34f : (1.0f - p) * 0.22f;
                 SDL_SetTextureAlphaMod(transitionBlurTexture, static_cast<Uint8>(255.0f * blurAlpha));
                 SDL_Rect full{0, 0, 640, 480};
                 SDL_RenderCopy(renderer, transitionBlurTexture, nullptr, &full);
                 SDL_SetTextureAlphaMod(transitionBlurTexture, 255);
             }
-            const float veil = entering ? p * 0.18f : (1.0f - p) * 0.12f;
+            const float veil = entering ? p * 0.06f : (1.0f - p) * 0.04f;
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {12, 18, 30, 255}, veil);
 
             // Keep the selected app icon as the visual anchor: a gentle 18% scale
             // and a soft fade, without growing a card across the whole screen.
-            const float travel = p * 0.14f;
+            const float travel = p * 0.06f;
             const float cx = transitionFromX + (320.0f - transitionFromX) * travel;
             const float cy = transitionFromY + (240.0f - transitionFromY) * travel;
-            const int size = static_cast<int>(116.0f + 28.0f * p);
+            const int size = static_cast<int>(116.0f + 14.0f * p);
             float iconAlpha = entering ? (p < 0.62f ? 1.0f : (1.0f - (p - 0.62f) / 0.38f)) : (1.0f - p);
             iconAlpha = clamp01(iconAlpha);
             const int x = static_cast<int>(cx - size / 2.0f), y = static_cast<int>(cy - size / 2.0f);

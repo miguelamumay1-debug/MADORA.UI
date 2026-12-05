@@ -11,6 +11,7 @@
 #include <vector>
 #include <string>
 #include <functional>
+#include <iterator>
 
 namespace madora {
 
@@ -21,6 +22,7 @@ public:
     int selectedCat = 0;
     int selectedOpt = 0;
     bool inOptionsPane = false;
+    bool editingOption = false;
     std::string searchQuery;
     std::vector<WifiNetwork> wifiList;
     bool wifiModalOpen = false;
@@ -52,21 +54,25 @@ public:
 
     void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
         categories.clear();
+        selectedCat = 0;
+        selectedOpt = 0;
+        inOptionsPane = false;
+        editingOption = false;
 
         SettingCategory ui{"ui", "Interfaz", "Tema, fondo, iconos y cristal", {}};
         ui.options.push_back({"theme_mode", "Tema", "Cristal claro u oscuro", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
             {"Claro", "Oscuro"}, "", [&cfg, this]() {
-                cfg.darkMode = (categories[0].options[0].intVal == 1);
+                cfg.darkMode = (optionIntValue("theme_mode") == 1);
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"accent_col", "Color de acento", "Borde y brillo de selección", SettingType::Cycle, false, cfg.accentIdx, 0, 0,
             {"Azul cielo", "Menta", "Coral", "Lavanda", "Ámbar"}, "", [&cfg, this]() {
-                cfg.accentIdx = categories[0].options[1].intVal;
+                cfg.accentIdx = optionIntValue("accent_col");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"bg_style", "Fondo", "Estilo del fondo de pantalla", SettingType::Cycle, false, cfg.bgStyleIdx, 0, 0,
             {"Cielo", "Puro", "Menta", "Atardecer"}, "", [&cfg, this]() {
-                cfg.bgStyleIdx = categories[0].options[2].intVal;
+                cfg.bgStyleIdx = optionIntValue("bg_style");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"clear_wp", "Quitar fondo", "Volver al fondo de Madora", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -76,25 +82,25 @@ public:
             }});
         ui.options.push_back({"icon_size", "Tamaño de iconos", "Densidad de las tarjetas", SettingType::Cycle, false, cfg.iconSize, 0, 0,
             {"Pequeño", "Normal", "Grande"}, "", [&cfg, this]() {
-                cfg.iconSize = categories[0].options[4].intVal;
+                cfg.iconSize = optionIntValue("icon_size");
                 if (onIconSizeChanged) onIconSizeChanged(cfg.iconSize);
             }});
         ui.options.push_back({"profile_avatar", "Foto de perfil", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenSetAvatar) onOpenSetAvatar(); }});
         ui.options.push_back({"glass_strength", "Opacidad del cristal", "Intensidad del vidrio esmerilado", SettingType::Slider, false, cfg.glassStrength, 0, 100, {}, "",
             [&cfg, this]() {
-                cfg.glassStrength = categories[0].options[6].intVal;
+                cfg.glassStrength = optionIntValue("glass_strength");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"glass_refraction", "Refracción del cristal", "Reflejos y bordes de luz", SettingType::Slider, false, cfg.glassRefraction, 0, 100, {}, "",
             [&cfg, this]() {
-                cfg.glassRefraction = categories[0].options[7].intVal;
+                cfg.glassRefraction = optionIntValue("glass_refraction");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"fps", "Contador de FPS", "Mostrar velocidad de la interfaz", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.showFps = categories[0].options[8].boolVal; }});
+            [&cfg, this]() { cfg.showFps = optionBoolValue("fps"); }});
         ui.options.push_back({"clock24", "Reloj de 24 horas", "Formato del reloj", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.clock24h = categories[0].options[9].boolVal; }});
+            [&cfg, this]() { cfg.clock24h = optionBoolValue("clock24"); }});
         ui.options.push_back({"edithome", "Editar inicio", "Ordenar y cambiar tamaño de iconos", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
         ui.options.push_back({"custom_icon", "Cambiar icono seleccionado", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -104,30 +110,30 @@ public:
         SettingCategory disp{"display", "Pantalla y energía", "Brillo, bloqueo y batería", {}};
         disp.options.push_back({"bright", "Brillo", "Nivel de iluminación de pantalla", SettingType::Slider, false, cfg.brightness, 10, 100, {}, "",
             [&cfg, this]() {
-                cfg.brightness = categories[1].options[0].intVal;
+                cfg.brightness = optionIntValue("bright");
                 SystemBackend::setBrightness(cfg.brightness);
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         disp.options.push_back({"night_en", "Modo nocturno", "Filtro cálido para la pantalla", SettingType::Toggle, cfg.nightMode, 0, 0, 0, {}, "",
             [&cfg, this]() {
-                cfg.nightMode = categories[1].options[1].boolVal;
+                cfg.nightMode = optionBoolValue("night_en");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         disp.options.push_back({"night_int", "Intensidad nocturna", "Nivel del filtro cálido", SettingType::Slider, false, cfg.nightIntensity, 0, 100, {}, "",
             [&cfg, this]() {
-                cfg.nightIntensity = categories[1].options[2].intVal;
+                cfg.nightIntensity = optionIntValue("night_int");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         disp.options.push_back({"contrast", "Contraste", "Nivel de contraste de pantalla", SettingType::Slider, false, cfg.contrast, 50, 150, {}, "",
             [&cfg, this]() {
-                cfg.contrast = categories[1].options[3].intVal;
+                cfg.contrast = optionIntValue("contrast");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         disp.options.push_back({"screensaver", "Bloquear por inactividad", "Minutos sin usar (0 = desactivado)", SettingType::Slider, false, cfg.screenSaverMinutes, 0, 60, {}, "",
-            [&cfg, this]() { cfg.screenSaverMinutes = categories[1].options[4].intVal; }});
+            [&cfg, this]() { cfg.screenSaverMinutes = optionIntValue("screensaver"); }});
         disp.options.push_back({"power_saver", "Ahorro de batería", "Reduce el perfil de CPU para alargar la batería", SettingType::Toggle, cfg.powerSaver, 0, 0, 0, {}, "",
             [&cfg, this]() {
-                cfg.powerSaver = categories[1].options[5].boolVal;
+                cfg.powerSaver = optionBoolValue("power_saver");
                 SystemBackend::setPowerSaver(cfg.powerSaver);
             }});
         categories.push_back(disp);
@@ -135,18 +141,18 @@ public:
         SettingCategory snd{"sound", "Sonido", "Volumen, música y efectos", {}};
         snd.options.push_back({"vol", "Volumen general", "Nivel principal de audio", SettingType::Slider, false, cfg.systemVolume, 0, 100, {}, "",
             [&cfg, &audio, this]() {
-                cfg.systemVolume = categories[2].options[0].intVal;
+                cfg.systemVolume = optionIntValue("vol");
                 audio.setMasterVolume(cfg.systemVolume);
                 SystemBackend::setSystemVolume(cfg.systemVolume);
             }});
         snd.options.push_back({"bgm", "Música de Madora", "Reproducir música de fondo", SettingType::Toggle, cfg.bgmEnabled, 0, 0, 0, {}, "",
             [&cfg, &audio, this]() {
-                cfg.bgmEnabled = categories[2].options[1].boolVal;
+                cfg.bgmEnabled = optionBoolValue("bgm");
                 audio.setBgmEnabled(cfg.bgmEnabled);
             }});
         snd.options.push_back({"sfx", "Sonidos de interfaz", "Efectos de navegación", SettingType::Toggle, cfg.uiSoundsEnabled, 0, 0, 0, {}, "",
             [&cfg, &audio, this]() {
-                cfg.uiSoundsEnabled = categories[2].options[2].boolVal;
+                cfg.uiSoundsEnabled = optionBoolValue("sfx");
                 audio.setSfxEnabled(cfg.uiSoundsEnabled);
             }});
         int audioOutput = 0;
@@ -157,7 +163,7 @@ public:
         }
         snd.options.push_back({"out", "Salida de audio", "Automática, altavoz o auriculares", SettingType::Cycle, false, audioOutput, 0, 0,
             {"Automática", "Altavoz", "Auriculares"}, "", [this, &cfg]() {
-                const int output = categories[2].options[3].intVal;
+                const int output = optionIntValue("out");
                 const std::string prefix = "audio_output=";
                 cfg.preferences.erase(std::remove_if(cfg.preferences.begin(), cfg.preferences.end(), [&](const std::string& entry) {
                     return entry.rfind(prefix, 0) == 0;
@@ -181,7 +187,7 @@ public:
             }});
         net.options.push_back({"wifi_en", "Activar Wi-Fi", "Adaptador inalámbrico", SettingType::Toggle, cfg.wifiEnabled, 0, 0, 0, {}, "",
             [&cfg, this]() {
-                cfg.wifiEnabled = categories[3].options[1].boolVal;
+                cfg.wifiEnabled = optionBoolValue("wifi_en");
                 SystemBackend::setWifiEnabled(cfg.wifiEnabled);
             }});
         net.options.push_back({"wifi_scan", "Buscar y conectar", "Elegir una red disponible", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -196,12 +202,12 @@ public:
         net.options.push_back({"samba_status", "Samba", "Compartir EASYROMS por red desde dArkOS", SettingType::Info, false, 0, 0, 0, {}, "Estado del sistema", nullptr});
         categories.push_back(net);
 
-        SettingCategory sys{"system", "Sistema", "Consola y controles", {}};
+        SettingCategory sys{"system", "Sistema", "Consola, perfiles, energía y mantenimiento", {}};
         sys.options.push_back({"lang", "Idioma", "Idioma de la interfaz", SettingType::Cycle, false, 0, 0, 0,
             {"Español", "English"}, "", nullptr});
         sys.options.push_back({"swapab", "Intercambiar A y B", "Invertir confirmar y volver", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
             [&cfg, this]() {
-                cfg.swapAB = categories[4].options[1].boolVal;
+                cfg.swapAB = optionBoolValue("swapab");
                 if (onSwapABChanged) onSwapABChanged(cfg.swapAB);
             }});
         sys.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
@@ -227,13 +233,13 @@ public:
         categories.push_back(quit);
 
         SettingCategory pm{"portmaster", "PortMaster", "Ports, contenido y carátulas", {}};
-        pm.options.push_back({"pm_launch", "Open PortMaster", "Download & manage ports", SettingType::Action, false, 0, 0, 0, {}, "",
+        pm.options.push_back({"pm_launch", "Abrir PortMaster", "Descargar y administrar ports", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onLaunchPortMaster) onLaunchPortMaster(); }});
-        pm.options.push_back({"pm_rescan", "Rescan Ports & Covers", "Reload all installed ports", SettingType::Action, false, 0, 0, 0, {}, "",
+        pm.options.push_back({"pm_rescan", "Actualizar biblioteca", "Volver a leer ports y carátulas", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
-        pm.options.push_back({"pm_dir", "Ports Folder", "Active PortMaster path", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
-        pm.options.push_back({"pm_cov", "Custom Covers", "Put PNG/JPG in covers/", SettingType::Info, false, 0, 0, 0, {}, "/roms/madora/covers", nullptr});
-        pm.options.push_back({"wid_dir", "Widgets Folder", "Custom Home images", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
+        pm.options.push_back({"pm_dir", "Carpeta de ports", "Ruta activa de PortMaster", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
+        pm.options.push_back({"pm_cov", "Carátulas personalizadas", "Carpeta de carátulas en EASYROMS", SettingType::Info, false, 0, 0, 0, {}, "/roms/madora/covers", nullptr});
+        pm.options.push_back({"wid_dir", "Carpeta de widgets", "Imágenes personalizadas de Inicio", SettingType::Info, false, 0, 0, 0, {}, cfg.widgetsDirectory, nullptr});
         categories.push_back(pm);
 
         SettingCategory toolsCat{"tools", "Herramientas dArkOS", "Abrir utilidades disponibles en este sistema", {}};
@@ -320,7 +326,7 @@ public:
         addSavedCycle(controllers, "controller_players", "Orden de jugadores", "Orden de conexión", {"Automático", "Jugador 1 primero", "Jugador 2 primero"});
         addSavedToggle(controllers, "controller_activity", "Indicador de mando", "Mostrar actividad y batería si el mando lo informa");
         controllers.options.push_back({"controller_pointer", "Puntero / lightgun", "Solo para mandos y sistemas compatibles", SettingType::Info, false, 0, 0, 0, {}, "Según sistema", nullptr});
-        controllers.options.push_back({"controller_hotkeys", "Atajos", "START + SELECT sale del juego y lo suspende", SettingType::Info, false, 0, 0, 0, {}, "Activo", nullptr});
+        controllers.options.push_back({"controller_hotkeys", "Atajo para salir", "START + SELECT cierra el juego y vuelve al bloqueo", SettingType::Info, false, 0, 0, 0, {}, "Activo", nullptr});
         controllers.options.push_back({"controller_reconfigure", "Reconfigurar botones", "Remapeo avanzado desde RetroArch", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
         categories.push_back(controllers);
 
@@ -333,7 +339,7 @@ public:
         scraper.options.push_back({"scraper_folder", "Ubicación de medios", "Se leen desde gamelist.xml y las rutas EASYROMS", SettingType::Info, false, 0, 0, 0, {}, "Actualización de biblioteca", nullptr});
         categories.push_back(scraper);
 
-        SettingCategory advanced{"advanced", "Avanzado", "Actualizaciones, copias y mantenimiento", {}};
+        SettingCategory advanced{"advanced", "Sistema", "Opciones avanzadas, energía y herramientas dArkOS", {}};
         advanced.options.push_back({"system_info", "Información del sistema", "Procesador, memoria y temperatura", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
         advanced.options.push_back({"timezone", "Zona horaria", "Se hereda de la configuración de dArkOS", SettingType::Info, false, 0, 0, 0, {}, cfg.timezone, nullptr});
         advanced.options.push_back({"updates", "Descargar e instalar actualización", "Descarga Madora y sus recursos; aplica el paquete al reiniciar", SettingType::Action, false, 0, 0, 0, {}, "Requiere conexión Wi-Fi", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
@@ -345,6 +351,39 @@ public:
         advanced.options.push_back({"restart_system", "Reiniciar sistema", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
         advanced.options.push_back({"power_off", "Apagar consola", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
         categories.push_back(advanced);
+
+        // Keep the requested eight-section order. System, PortMaster, energy,
+        // and dArkOS utilities live under the final system section.
+        auto findCategory = [&](const std::string& id) -> SettingCategory* {
+            for (auto& category : categories) if (category.id == id) return &category;
+            return nullptr;
+        };
+        auto mergeIntoSystem = [&](const std::string& id) {
+            SettingCategory* source = findCategory(id);
+            SettingCategory* system = findCategory("advanced");
+            if (source && system && source != system)
+                system->options.insert(system->options.end(),
+                    std::make_move_iterator(source->options.begin()),
+                    std::make_move_iterator(source->options.end()));
+        };
+        mergeIntoSystem("display");
+        mergeIntoSystem("system");
+        mergeIntoSystem("quit");
+        mergeIntoSystem("portmaster");
+        mergeIntoSystem("tools");
+
+        const std::vector<std::string> desiredOrder = {
+            "games", "collections", "ui", "sound", "controllers", "scraper", "network", "advanced"
+        };
+        std::vector<SettingCategory> ordered;
+        ordered.reserve(desiredOrder.size());
+        for (const auto& id : desiredOrder) {
+            auto found = std::find_if(categories.begin(), categories.end(), [&](const SettingCategory& category) {
+                return category.id == id;
+            });
+            if (found != categories.end()) ordered.push_back(std::move(*found));
+        }
+        categories = std::move(ordered);
     }
 
     bool handleAction(NavAction act, AudioManager& audio) {
@@ -397,9 +436,10 @@ public:
                 if (!inOptionsPane) {
                     selectedCat = (selectedCat - 1 + (int)categories.size()) % (int)categories.size();
                     selectedOpt = 0;
-                } else {
-                    int n = (int)categories[selectedCat].options.size();
-                    selectedOpt = (selectedOpt - 1 + n) % n;
+                } else if (!editingOption) {
+                    const int pageStart = (selectedOpt / 4) * 4;
+                    if (selectedOpt >= pageStart + 2) selectedOpt -= 2;
+                    else if (pageStart > 0) selectedOpt -= 2;
                 }
                 audio.play("move");
                 return true;
@@ -407,9 +447,10 @@ public:
                 if (!inOptionsPane) {
                     selectedCat = (selectedCat + 1) % (int)categories.size();
                     selectedOpt = 0;
-                } else {
-                    int n = (int)categories[selectedCat].options.size();
-                    selectedOpt = (selectedOpt + 1) % n;
+                } else if (!editingOption) {
+                    const int pageStart = (selectedOpt / 4) * 4;
+                    const int pageEnd = std::min(pageStart + 4, static_cast<int>(categories[selectedCat].options.size()));
+                    if (selectedOpt + 2 < static_cast<int>(categories[selectedCat].options.size())) selectedOpt += 2;
                 }
                 audio.play("move");
                 return true;
@@ -417,15 +458,24 @@ public:
                 if (!inOptionsPane) {
                     inOptionsPane = true;
                     audio.play("move");
-                } else {
+                } else if (editingOption) {
                     adjustOption(1, audio);
+                } else {
+                    const int pageStart = (selectedOpt / 4) * 4;
+                    const int pageEnd = std::min(pageStart + 4, static_cast<int>(categories[selectedCat].options.size()));
+                    if (selectedOpt % 2 == 0 && selectedOpt + 1 < pageEnd) {
+                        ++selectedOpt;
+                        audio.play("move");
+                    }
                 }
                 return true;
             case NavAction::Left:
                 if (inOptionsPane) {
-                    auto& opt = categories[selectedCat].options[selectedOpt];
-                    if (opt.type == SettingType::Slider || opt.type == SettingType::Cycle) {
+                    if (editingOption) {
                         adjustOption(-1, audio);
+                    } else if (selectedOpt % 2 == 1) {
+                        --selectedOpt;
+                        audio.play("move");
                     } else {
                         inOptionsPane = false;
                         audio.play("move");
@@ -436,13 +486,24 @@ public:
                 if (!inOptionsPane) {
                     inOptionsPane = true;
                     audio.play("select");
+                } else if (editingOption) {
+                    editingOption = false;
+                    audio.play("select");
                 } else {
-                    activateOption(audio);
+                    const auto type = categories[selectedCat].options[selectedOpt].type;
+                    if (type == SettingType::Slider || type == SettingType::Cycle) {
+                        editingOption = true;
+                        audio.play("select");
+                    } else {
+                        activateOption(audio);
+                    }
                 }
                 return true;
             case NavAction::B:
                 audio.play("back");
-                if (inOptionsPane) {
+                if (editingOption) {
+                    editingOption = false;
+                } else if (inOptionsPane) {
                     inOptionsPane = false;
                 } else {
                     anim.close();
@@ -457,10 +518,8 @@ public:
     void render(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, const ThemeColors& th) {
         if (!anim.active) return;
         float a = anim.alpha();
-        float s = anim.scale();
-
         GlassCache::drawBackdrop(r, th);
-        int offsetY = static_cast<int>((1.0f - s) * 90.0f);
+        int offsetY = static_cast<int>((1.0f - easeOutCubic(anim.progress)) * 22.0f);
 
         drawText(r, fontLg, "Ajustes", 32, 62 + offsetY, th.textPrimary, false, false, a);
 
@@ -488,7 +547,7 @@ public:
         const auto& opts = categories[selectedCat].options;
         const auto& category = categories[selectedCat];
         drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
-        drawText(r, fontSm, category.subtitle, 254, 126 + offsetY, th.textMuted, false, false, a);
+        drawTextWrapped(r, fontSm, category.subtitle, 254, 126 + offsetY, 350, 1, th.textMuted, a);
 
         // Settings content follows the supplied design: clear cards in a
         // two-column panel, with the selected setting easy to spot.
@@ -502,8 +561,8 @@ public:
             const bool sel = inOptionsPane && i == selectedOpt;
             GlassCache::drawGlass(r, x, y, cardW, cardH, 20, sel, th, a,
                                   sel ? selTint : SDL_Color{th.cardBg.r, th.cardBg.g, th.cardBg.b, 220});
-            drawText(r, fontMd, opts[i].label, x + 14, y + 14, th.textPrimary, false, false, a);
-            drawText(r, fontSm, opts[i].description, x + 14, y + 42, th.textMuted, false, false, a);
+            drawTextWrapped(r, fontMd, opts[i].label, x + 14, y + 11, cardW - 28, 2, th.textPrimary, a);
+            drawTextWrapped(r, fontSm, opts[i].description, x + 14, y + 48, cardW - 28, 2, th.textMuted, a);
 
             if (opts[i].type == SettingType::Slider) {
                 const int barX = x + 14, barY = y + 92, barW = cardW - 28;
@@ -519,7 +578,8 @@ public:
                     value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
                 else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
                 else if (opts[i].type == SettingType::Action) value = "Abrir  ›";
-                drawText(r, fontSm, value, x + 14, y + 97, sel ? th.focusBorder : th.textPrimary, false, false, a);
+                drawTextWrapped(r, fontSm, value, x + 14, y + 91, cardW - 28, 2,
+                                sel ? th.focusBorder : th.textPrimary, a);
             }
         }
         if (opts.size() > 4) {
@@ -556,6 +616,16 @@ public:
 
 private:
     bool currentPreferenceValue(const std::string& id) const {
+        for (const auto& category : categories) for (const auto& option : category.options)
+            if (option.id == id) return option.boolVal;
+        return false;
+    }
+    int optionIntValue(const std::string& id) const {
+        for (const auto& category : categories) for (const auto& option : category.options)
+            if (option.id == id) return option.intVal;
+        return 0;
+    }
+    bool optionBoolValue(const std::string& id) const {
         for (const auto& category : categories) for (const auto& option : category.options)
             if (option.id == id) return option.boolVal;
         return false;

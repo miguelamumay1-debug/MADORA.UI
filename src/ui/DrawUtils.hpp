@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <sstream>
 #include <unordered_map>
 #include <cstdint>
 #include <vector>
@@ -380,6 +381,38 @@ inline void drawTextRight(SDL_Renderer* r, TTF_Font* font, const std::string& te
     SDL_SetTextureAlphaMod(cached.texture, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
     SDL_Rect dst{rightX - cached.width, y, cached.width, cached.height};
     SDL_RenderCopy(r, cached.texture, nullptr, &dst);
+}
+
+inline void drawTextWrapped(SDL_Renderer* r, TTF_Font* font, const std::string& text, int x, int y,
+                            int maxWidth, int maxLines, SDL_Color color, float alphaMul = 1.0f) {
+    if (!font || text.empty() || maxWidth <= 0 || maxLines <= 0) return;
+    static std::unordered_map<std::string, std::vector<std::string>> lineCache;
+    const std::string key = std::to_string(reinterpret_cast<std::uintptr_t>(font)) + ":" +
+                            std::to_string(maxWidth) + ":" + text;
+    auto found = lineCache.find(key);
+    if (found == lineCache.end()) {
+        std::istringstream input(text);
+        std::vector<std::string> lines;
+        std::string word, line;
+        while (input >> word) {
+            const std::string candidate = line.empty() ? word : line + " " + word;
+            int width = 0, height = 0;
+            TTF_SizeUTF8(font, candidate.c_str(), &width, &height);
+            if (!line.empty() && width > maxWidth) {
+                lines.push_back(line);
+                line = word;
+            } else {
+                line = candidate;
+            }
+        }
+        if (!line.empty()) lines.push_back(line);
+        if (lineCache.size() >= 512) lineCache.clear();
+        found = lineCache.emplace(key, std::move(lines)).first;
+    }
+    const int lineHeight = TTF_FontHeight(font);
+    const int count = std::min(maxLines, static_cast<int>(found->second.size()));
+    for (int i = 0; i < count; ++i)
+        drawText(r, font, found->second[i], x, y + i * (lineHeight + 1), color, false, false, alphaMul);
 }
 
 } // namespace madora
