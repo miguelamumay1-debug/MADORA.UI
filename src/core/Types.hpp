@@ -27,7 +27,8 @@ enum class ScreenState {
     ReturningFadeIn,
     PowerOffFadeOut,
     RebootFadeOut,
-    SystemSuspendFadeOut
+    SystemSuspendFadeOut,
+    ScreenSleepFadeOut
 };
 
 enum class HomeFilter {

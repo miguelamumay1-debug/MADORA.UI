@@ -254,14 +254,18 @@ public:
             bool grabbed = (editMode && i == grabIdx);
             const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
             const bool hasArtwork = !items[i].coverPath.empty();
-            // Keep the tile acrylic and see-through; let the user's wallpaper show around
-            // transparent PNG glyphs instead of painting an opaque pastel placeholder.
+            // Give each icon a soft 3D lift and a bright bevel like the console icon
+            // reference, while keeping transparent PNG artwork visible over the wallpaper.
+            fillRoundedRect(r, cx + 2, cy + 6, cw, ch, 26, {14, 24, 40, 255}, focused ? 0.30f : 0.20f);
+            if (focused) {
+                fillRoundedRect(r, cx - 3, cy - 3, cw + 6, ch + 6, 29, th.focusGlow, 0.18f);
+            }
             SDL_Color tileGlass = th.cardBg;
-            tileGlass.a = hasArtwork ? 28 : (focused || grabbed ? 104 : 64);
+            tileGlass.a = hasArtwork ? 34 : (focused || grabbed ? 174 : 132);
             GlassCache::drawGlass(r, cx, cy, cw, ch, 26, focused || grabbed, th, 1.0f, tileGlass);
             if (!hasArtwork) {
                 fillRoundedRect(r, cx + 10, cy + 9, cw - 20, std::max(4, ch / 13),
-                                std::max(12, ch / 5), {255, 255, 255, 255}, focused ? 0.18f : 0.09f);
+                                std::max(12, ch / 5), {255, 255, 255, 255}, focused ? 0.26f : 0.14f);
             }
             SDL_Texture* tex = texCache.get(r, imgPath);
             if (tex) {

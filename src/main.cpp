@@ -365,6 +365,67 @@ static std::string findPortMasterScript() {
     return "";
 }
 
+static SDL_Texture* captureSoftBlur(SDL_Renderer* renderer) {
+    constexpr int sourceW = 640, sourceH = 480, block = 4;
+    constexpr int outW = sourceW / block, outH = sourceH / block;
+    std::vector<Uint32> source(static_cast<size_t>(sourceW) * sourceH);
+    if (SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_RGBA32, source.data(), sourceW * 4) != 0)
+        return nullptr;
+
+    SDL_Surface* small = SDL_CreateRGBSurfaceWithFormat(0, outW, outH, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!small) return nullptr;
+    Uint32* dst = static_cast<Uint32*>(small->pixels);
+    SDL_PixelFormat* sourceFormat = SDL_AllocFormat(SDL_PIXELFORMAT_RGBA32);
+    if (!sourceFormat) { SDL_FreeSurface(small); return nullptr; }
+    for (int y = 0; y < outH; ++y) {
+        for (int x = 0; x < outW; ++x) {
+            unsigned int r = 0, g = 0, b = 0, a = 0;
+            for (int sy = 0; sy < block; ++sy) {
+                for (int sx = 0; sx < block; ++sx) {
+                    Uint8 pr, pg, pb, pa;
+                    SDL_GetRGBA(source[static_cast<size_t>(y * block + sy) * sourceW + x * block + sx],
+                                sourceFormat, &pr, &pg, &pb, &pa);
+                    r += pr; g += pg; b += pb; a += pa;
+                }
+            }
+            dst[y * (small->pitch / 4) + x] = SDL_MapRGBA(small->format,
+                static_cast<Uint8>(r / (block * block)), static_cast<Uint8>(g / (block * block)),
+                static_cast<Uint8>(b / (block * block)), static_cast<Uint8>(a / (block * block)));
+        }
+    }
+    // A small Gaussian pass avoids a blocky, pixelated look when the snapshot
+    // is enlarged back to the display. This runs only once per transition.
+    std::vector<Uint32> downsampled(static_cast<size_t>(outW) * outH);
+    for (int y = 0; y < outH; ++y)
+        std::copy_n(dst + y * (small->pitch / 4), outW, downsampled.data() + y * outW);
+    constexpr int kernel[3] = {1, 2, 1};
+    for (int y = 0; y < outH; ++y) {
+        for (int x = 0; x < outW; ++x) {
+            unsigned int r = 0, g = 0, b = 0, a = 0;
+            for (int ky = -1; ky <= 1; ++ky) {
+                const int sy = std::clamp(y + ky, 0, outH - 1);
+                for (int kx = -1; kx <= 1; ++kx) {
+                    const int sx = std::clamp(x + kx, 0, outW - 1);
+                    Uint8 pr, pg, pb, pa;
+                    SDL_GetRGBA(downsampled[static_cast<size_t>(sy) * outW + sx], small->format,
+                                &pr, &pg, &pb, &pa);
+                    const unsigned int weight = kernel[ky + 1] * kernel[kx + 1];
+                    r += pr * weight; g += pg * weight; b += pb * weight; a += pa * weight;
+                }
+            }
+            dst[y * (small->pitch / 4) + x] = SDL_MapRGBA(small->format,
+                static_cast<Uint8>(r / 16), static_cast<Uint8>(g / 16),
+                static_cast<Uint8>(b / 16), static_cast<Uint8>(a / 16));
+        }
+    }
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, small);
+    SDL_FreeFormat(sourceFormat);
+    SDL_FreeSurface(small);
+    if (texture) SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    return texture;
+}
+
 int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) < 0) {
@@ -588,6 +649,7 @@ int main(int argc, char* argv[]) {
     float lockFnTapWindow = 0.0f;
     float unlockFade = 0.0f;
     float powerFadeAlpha = 0.0f;
+    float wakeFadeAlpha = 0.0f;
     float hudTimer = 0.0f;
     std::string hudLabel;
     AnimValue hudFill;
@@ -603,6 +665,7 @@ int main(int argc, char* argv[]) {
     bool pendingResume = false;
     ScreenState returnTargetState = ScreenState::Home;
     AppItem transitionItem;
+    SDL_Texture* transitionBlurTexture = nullptr;
     float transitionFromX = 320.0f, transitionFromY = 218.0f;
     std::string targetIconId;
 
@@ -646,6 +709,10 @@ int main(int argc, char* argv[]) {
     };
 
     auto prepareAppTransition = [&](const AppItem& item) {
+        if (transitionBlurTexture) {
+            SDL_DestroyTexture(transitionBlurTexture);
+            transitionBlurTexture = nullptr;
+        }
         transitionItem = item;
         const int size = (home.iconSizeMode == 0) ? 112 : (home.iconSizeMode == 2 ? 164 : 136);
         transitionFromX = 320.0f;
@@ -666,6 +733,41 @@ int main(int argc, char* argv[]) {
             }
             transitionFromY = 150.0f + size / 2.0f;
         }
+    };
+
+    auto animateHomeReturn = [&](const AppItem& anchor) {
+        if (transitionBlurTexture) {
+            SDL_DestroyTexture(transitionBlurTexture);
+            transitionBlurTexture = nullptr;
+        }
+        transitionItem = anchor;
+        transitionFromX = 320.0f;
+        transitionFromY = 218.0f;
+        tintFadeAlpha = 1.0f;
+        returnTargetState = ScreenState::Home;
+        subPopup.close();
+        const auto visible = home.filteredItems(allItems, cfg.pinnedIds);
+        auto selectedHome = std::find_if(visible.begin(), visible.end(), [&](const AppItem& item) { return item.id == anchor.id; });
+        home.selectedIdx = selectedHome == visible.end() ? 0 : static_cast<int>(selectedHome - visible.begin());
+        home.scrollX.snap(0.0f);
+        home.ensureVisible(home.selectedIdx, static_cast<int>(visible.size()));
+        state = ScreenState::ReturningFadeIn;
+    };
+
+    auto closeSystemCarousel = [&]() {
+        AppItem anchor;
+        const ItemKind kind = state == ScreenState::EmulatorGames ? ItemKind::EmulatorSystem : ItemKind::UserFolder;
+        const std::string& title = state == ScreenState::EmulatorGames ? currentEmuTitle : currentFolderTitle;
+        auto found = std::find_if(allItems.begin(), allItems.end(), [&](const AppItem& item) {
+            return item.kind == kind && item.title == title;
+        });
+        if (found != allItems.end()) anchor = *found;
+        else {
+            anchor.id = "carousel_exit";
+            anchor.title = title;
+            anchor.iconPath = assetsRoot + "/icons/glyph_emulators.png";
+        }
+        animateHomeReturn(anchor);
     };
 
     auto switchToProfile = [&](const std::string& uname) {
@@ -1011,7 +1113,8 @@ int main(int argc, char* argv[]) {
                 }
                 continue;
             }
-            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
+            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut ||
+                state == ScreenState::SystemSuspendFadeOut || state == ScreenState::ScreenSleepFadeOut) {
                 continue;
             }
             if (keyboard.anim.active) {
@@ -1024,14 +1127,13 @@ int main(int argc, char* argv[]) {
                 audio.resumeBgm();
                 audio.play("select");
                 enterLockscreen();
+                wakeFadeAlpha = 1.0f;
                 continue;
             }
             if (act == NavAction::PowerTap) {
                 audio.pauseBgm();
-                SystemBackend::setBrightness(0);
-                GlassCache::clear();
-                texCache.clear();
-                state = ScreenState::ScreenAsleep;
+                powerFadeAlpha = 0.0f;
+                state = ScreenState::ScreenSleepFadeOut;
                 continue;
             }
 
@@ -1212,10 +1314,7 @@ int main(int argc, char* argv[]) {
             if (act == NavAction::QuitCombo) {
                 audio.play("back");
                 if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) {
-                    subPopup.close();
-                    home.selectedIdx = 0;
-                    home.scrollX.snap(0.0f);
-                    state = ScreenState::Home;
+                    closeSystemCarousel();
                 } else if (state == ScreenState::FolderPicker) {
                     persistNow();
                     rebuildItems();
@@ -1421,10 +1520,7 @@ int main(int argc, char* argv[]) {
                         break;
                     case NavAction::B:
                         audio.play("back");
-                        subPopup.close();
-                        home.selectedIdx = 0;
-                        home.scrollX.snap(0.0f);
-                        state = ScreenState::Home;
+                        closeSystemCarousel();
                         break;
                     default: break;
                 }
@@ -1719,6 +1815,10 @@ int main(int argc, char* argv[]) {
                 GlassCache::clear();
                 TextTextureCache::clear();
                 texCache.clear();
+                if (transitionBlurTexture) {
+                    SDL_DestroyTexture(transitionBlurTexture);
+                    transitionBlurTexture = nullptr;
+                }
                 SDL_DestroyRenderer(renderer);
                 SDL_DestroyWindow(window);
                 SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
@@ -1883,19 +1983,41 @@ int main(int argc, char* argv[]) {
                 else state = returnTargetState;
             }
         } else if (state == ScreenState::SystemSuspendFadeOut) {
-            powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
+            powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.5f);
             if (powerFadeAlpha >= 1.0f) {
                 SystemBackend::setBrightness(0);
                 const bool didSuspendSystem = SystemBackend::suspendSystem();
                 SystemBackend::setBrightness(cfg.brightness);
                 audio.resumeBgm();
                 powerFadeAlpha = 0.0f;
-                settings.anim.open();
-                state = ScreenState::Settings;
+                settings.anim.close();
+                enterLockscreen();
+                wakeFadeAlpha = 1.0f;
                 if (!didSuspendSystem) showToast("El sistema no pudo entrar en reposo");
             }
+        } else if (state == ScreenState::ScreenSleepFadeOut) {
+            powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.8f);
+            if (powerFadeAlpha >= 1.0f) {
+                SystemBackend::setBrightness(0);
+                const bool didSuspendSystem = SystemBackend::suspendSystem();
+                SystemBackend::setBrightness(cfg.brightness);
+                powerFadeAlpha = 0.0f;
+                if (didSuspendSystem) {
+                    audio.resumeBgm();
+                    enterLockscreen();
+                    wakeFadeAlpha = 1.0f;
+                } else {
+                    // Keep the display asleep if this firmware lacks system suspend;
+                    // the next power tap still wakes to the animated lock screen.
+                    SystemBackend::setBrightness(0);
+                    GlassCache::clear();
+                    TextTextureCache::clear();
+                    texCache.clear();
+                    state = ScreenState::ScreenAsleep;
+                }
+            }
         } else if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
-            powerFadeAlpha = clamp01(powerFadeAlpha + dt * 1.4f);
+            powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.5f);
             if (powerFadeAlpha >= 1.0f) {
                 running = false;
                 if (state == ScreenState::RebootFadeOut) SystemBackend::rebootSystem();
@@ -1906,6 +2028,7 @@ int main(int argc, char* argv[]) {
         auto visibleHome = home.filteredItems(allItems, cfg.pinnedIds);
         lockFnTapWindow = std::max(0.0f, lockFnTapWindow - dt);
         unlockFade = std::max(0.0f, unlockFade - dt * 4.2f);
+        wakeFadeAlpha = std::max(0.0f, wakeFadeAlpha - dt * 2.8f);
         const auto& activeList = (state == ScreenState::EmulatorGames)
             ? currentRoms
             : (state == ScreenState::FolderGames ? currentFolderItems : visibleHome);
@@ -2073,14 +2196,12 @@ int main(int argc, char* argv[]) {
                 drawText(renderer, fontSm, std::to_string(fps) + " FPS", 295, 452, theme.textMuted);
             }
 
-            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut || state == ScreenState::SystemSuspendFadeOut) {
-                float p = easeOutCubic(powerFadeAlpha);
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {16, 20, 28, 255}, p);
-                GlassCache::drawGlass(renderer, 180, 188, 280, 104, 24, false, theme, 1.0f - p * 0.4f);
-                drawText(renderer, fontMd,
-                         state == ScreenState::RebootFadeOut ? "Reiniciando consola..." :
-                         (state == ScreenState::SystemSuspendFadeOut ? "Suspendiendo..." : "Apagando consola..."),
-                         320, 240, theme.textPrimary, true, true, 1.0f - p * 0.3f);
+            if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut ||
+                state == ScreenState::SystemSuspendFadeOut || state == ScreenState::ScreenSleepFadeOut) {
+                const float p = easeOutCubic(powerFadeAlpha);
+                // A clean full-screen fade keeps power transitions calm and avoids
+                // the distracting status card/text that used to sit over the scene.
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, p);
             }
         }
         if (unlockFade > 0.0f && state != ScreenState::Lockscreen) {
@@ -2089,39 +2210,43 @@ int main(int argc, char* argv[]) {
 
         if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
             const bool entering = state == ScreenState::LaunchingFadeOut;
-            const float p = easeOutCubic(tintFadeAlpha);
-            const float cx = transitionFromX + (320.0f - transitionFromX) * p;
-            const float cy = transitionFromY + (240.0f - transitionFromY) * p;
-            const int w = std::max(1, static_cast<int>(72 + 568 * p));
-            const int h = std::max(1, static_cast<int>(72 + 408 * p));
-            SDL_Texture* bg = transitionItem.bgPath.empty() ? nullptr : texCache.get(renderer, transitionItem.bgPath);
-            if (bg && p > 0.05f) {
-                SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(p * (entering ? 72.0f : 42.0f)));
-                SDL_RenderCopy(renderer, bg, nullptr, nullptr);
-                SDL_SetTextureAlphaMod(bg, 255);
+            const float raw = entering ? tintFadeAlpha : (1.0f - tintFadeAlpha);
+            const float p = easeOutCubic(raw);
+            if (!transitionBlurTexture) transitionBlurTexture = captureSoftBlur(renderer);
+            if (transitionBlurTexture) {
+                const float blurAlpha = entering ? p * 0.90f : (1.0f - p) * 0.78f;
+                SDL_SetTextureAlphaMod(transitionBlurTexture, static_cast<Uint8>(255.0f * blurAlpha));
+                SDL_Rect full{0, 0, 640, 480};
+                SDL_RenderCopy(renderer, transitionBlurTexture, nullptr, &full);
+                SDL_SetTextureAlphaMod(transitionBlurTexture, 255);
             }
-            // Fade the screen as the app card expands or contracts.
-            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, 0.56f * p);
-            const int x = static_cast<int>(cx - w / 2.0f), y = static_cast<int>(cy - h / 2.0f);
-            // Keep the launch card cheap: generating an SDF glass texture for
-            // every changing frame size caused allocation churn and visible flicker.
-            const int radius = std::min(34, h / 2);
-            fillRoundedRect(renderer, x - 2, y - 2, w + 4, h + 4, radius + 2, theme.focusBorder, 0.34f + 0.28f * p);
-            fillRoundedRect(renderer, x, y, w, h, radius, theme.cardBg, 0.18f + 0.16f * p);
+            const float veil = entering ? p * 0.18f : (1.0f - p) * 0.12f;
+            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {12, 18, 30, 255}, veil);
+
+            // Keep the selected app icon as the visual anchor: a gentle 18% scale
+            // and a soft fade, without growing a card across the whole screen.
+            const float travel = p * 0.14f;
+            const float cx = transitionFromX + (320.0f - transitionFromX) * travel;
+            const float cy = transitionFromY + (240.0f - transitionFromY) * travel;
+            const int size = static_cast<int>(116.0f + 28.0f * p);
+            float iconAlpha = entering ? (p < 0.62f ? 1.0f : (1.0f - (p - 0.62f) / 0.38f)) : (1.0f - p);
+            iconAlpha = clamp01(iconAlpha);
+            const int x = static_cast<int>(cx - size / 2.0f), y = static_cast<int>(cy - size / 2.0f);
+            const int radius = std::min(30, size / 3);
+            fillRoundedRect(renderer, x + 3, y + 7, size, size, radius, {12, 18, 30, 255}, 0.20f * iconAlpha);
+            fillRoundedRect(renderer, x, y, size, size, radius, {245, 250, 255, 255}, 0.22f * iconAlpha);
             const std::string& art = !transitionItem.coverPath.empty() ? transitionItem.coverPath : transitionItem.iconPath;
             SDL_Texture* icon = art.empty() ? nullptr : texCache.get(renderer, art);
-            if (icon) {
-                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255.0f * (1.0f - (entering ? 0.52f : 0.62f) * p)));
-                int inset = std::max(5, w / 20);
-                SDL_Rect dst{x + inset, y + inset, std::max(1, w - 2 * inset), std::max(1, h - 2 * inset)};
+            if (icon && iconAlpha > 0.01f) {
+                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255.0f * iconAlpha));
+                const int inset = std::max(5, size / 14);
+                SDL_Rect dst{x + inset, y + inset, size - inset * 2, size - inset * 2};
                 SDL_RenderCopy(renderer, icon, nullptr, &dst);
                 SDL_SetTextureAlphaMod(icon, 255);
-            } else if (!transitionItem.title.empty() && w > 200) {
-                drawText(renderer, fontLg, transitionItem.title, 320, 250, {255, 255, 255, 255}, true, true, p);
             }
-            if (!entering && p < 0.25f)
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, 0.22f * (1.0f - p / 0.25f));
         }
+        if (wakeFadeAlpha > 0.0f)
+            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, wakeFadeAlpha);
 
         // Apply Night Warm Filter & Contrast across every screen!
         GlassCache::applyDisplayPostProcess(renderer, cfg.nightMode, cfg.nightIntensity, cfg.contrast);
@@ -2134,6 +2259,7 @@ int main(int argc, char* argv[]) {
     GlassCache::clear();
     TextTextureCache::clear();
     texCache.clear();
+    if (transitionBlurTexture) SDL_DestroyTexture(transitionBlurTexture);
     audio.shutdown();
     if (fontLg) TTF_CloseFont(fontLg);
     if (fontMd) TTF_CloseFont(fontMd);
