@@ -55,7 +55,7 @@ public:
             {
                 std::lock_guard<std::mutex> lock(resultMutex);
                 workerEntries = std::move(catalog);
-                workerStatus = ok ? "Catálogo actualizado: " + std::to_string(workerEntries.size()) + " ports oficiales" : error;
+                workerStatus = ok ? (error.empty() ? "Catálogo actualizado: " : error + " · ") + std::to_string(workerEntries.size()) + " ports" : error;
                 operationSucceeded = ok;
                 wasInstall = false;
             }

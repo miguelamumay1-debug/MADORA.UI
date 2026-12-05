@@ -41,6 +41,7 @@ public:
     std::function<void()> onFactoryReset;
     std::function<void()> onOpenLockscreen;
     std::function<void()> onSwitchProfile;
+    std::function<void()> onUpdateMadora;
     std::function<void(bool)> onSwapABChanged;
     std::function<void()> onAppearanceChanged;
     std::function<void()> onSettingsChanged;
@@ -324,18 +325,18 @@ public:
         categories.push_back(controllers);
 
         SettingCategory scraper{"scraper", "Scraper", "Metadatos y material gráfico de EASYROMS", {}};
-        scraper.options.push_back({"scraper_source", "Fuente", "Proveedor de metadatos", SettingType::Info, false, 0, 0, 0, {}, "No configurada", nullptr});
-        scraper.options.push_back({"scraper_media", "Tipos de medios", "Carátula, captura, logo/marquee y vídeo", SettingType::Info, false, 0, 0, 0, {}, "Estructura EASYROMS", nullptr});
+        scraper.options.push_back({"scraper_source", "Fuente", "Proveedor que se usa al ejecutar EmulationStation", SettingType::Info, false, 0, 0, 0, {}, "EmulationStation / dArkOS", nullptr});
+        scraper.options.push_back({"scraper_media", "Tipos de medios", "Carátulas, capturas, logos y vídeos guardados por EmulationStation", SettingType::Info, false, 0, 0, 0, {}, "Estructura EASYROMS", nullptr});
         scraper.options.push_back({"scraper_region", "Región e idioma", "Preferencias de búsqueda", SettingType::Info, false, 0, 0, 0, {}, cfg.language, nullptr});
         scraper.options.push_back({"scraper_mode", "Modo de actualización", "Actualizar todo o solo faltantes", SettingType::Info, false, 0, 0, 0, {}, "No configurado", nullptr});
-        scraper.options.push_back({"scraper_game", "Buscar por juego", "Necesita proveedor scraper configurado", SettingType::Info, false, 0, 0, 0, {}, "No disponible", nullptr});
-        scraper.options.push_back({"scraper_folder", "Buscar por carpeta/sistema", "Necesita proveedor scraper configurado", SettingType::Info, false, 0, 0, 0, {}, "No disponible", nullptr});
+        scraper.options.push_back({"scraper_game", "Buscar por juego", "Abre EmulationStation para usar su scraper integrado", SettingType::Info, false, 0, 0, 0, {}, "Usar menú de EmulationStation", nullptr});
+        scraper.options.push_back({"scraper_folder", "Ubicación de medios", "Se leen desde gamelist.xml y las rutas EASYROMS", SettingType::Info, false, 0, 0, 0, {}, "Actualización de biblioteca", nullptr});
         categories.push_back(scraper);
 
         SettingCategory advanced{"advanced", "Avanzado", "Actualizaciones, copias y mantenimiento", {}};
         advanced.options.push_back({"system_info", "Información del sistema", "Procesador, memoria y temperatura", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
         advanced.options.push_back({"timezone", "Zona horaria", "Se hereda de la configuración de dArkOS", SettingType::Info, false, 0, 0, 0, {}, cfg.timezone, nullptr});
-        advanced.options.push_back({"updates", "Actualizaciones", "Madora se actualiza con el instalador; dArkOS por su gestor", SettingType::Info, false, 0, 0, 0, {}, "Gestionado por sistema", nullptr});
+        advanced.options.push_back({"updates", "Descargar e instalar actualización", "Descarga Madora y sus recursos; aplica el paquete al reiniciar", SettingType::Action, false, 0, 0, 0, {}, "Requiere conexión Wi-Fi", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "Copia esa carpeta", nullptr});
         advanced.options.push_back({"defaults", "Restablecer interfaz", "Vuelve a los ajustes iniciales del usuario activo", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { factoryResetConfirm = true; }});
@@ -484,30 +485,47 @@ public:
             drawText(r, fontMd, categories[i].title, lx + 22, iy + 11, th.textPrimary, false, false, a);
         }
 
-        int rx = 252, ry = 118 + offsetY, rw = 356, rh = 336;
-        GlassCache::drawGlass(r, rx, ry, rw, rh, 22, inOptionsPane, th, a);
-
         const auto& opts = categories[selectedCat].options;
-        int optStart = std::max(0, selectedOpt - 5);
-        for (int i = optStart; i < (int)opts.size() && i < optStart + 6; ++i) {
-            int rowIdx = i - optStart;
-            int oy = ry + 14 + rowIdx * 52;
-            bool sel = (inOptionsPane && i == selectedOpt);
-            if (sel) {
-                GlassCache::drawGlass(r, rx + 12, oy, rw - 24, 44, 14, true, th, a, selTint);
+        const auto& category = categories[selectedCat];
+        drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
+        drawText(r, fontSm, category.description, 254, 126 + offsetY, th.textMuted, false, false, a);
+
+        // Settings content follows the supplied design: clear cards in a
+        // two-column panel, with the selected setting easy to spot.
+        const int columns = 2, cardW = 170, cardH = 128, gapX = 12, gapY = 12;
+        const int gridX = 252, gridY = 151 + offsetY;
+        const int pageStart = (selectedOpt / 4) * 4;
+        for (int slot = 0; slot < 4 && pageStart + slot < static_cast<int>(opts.size()); ++slot) {
+            const int i = pageStart + slot;
+            const int x = gridX + (slot % columns) * (cardW + gapX);
+            const int y = gridY + (slot / columns) * (cardH + gapY);
+            const bool sel = inOptionsPane && i == selectedOpt;
+            GlassCache::drawGlass(r, x, y, cardW, cardH, 20, sel, th, a,
+                                  sel ? selTint : SDL_Color{th.cardBg.r, th.cardBg.g, th.cardBg.b, 220});
+            drawText(r, fontMd, opts[i].label, x + 14, y + 14, th.textPrimary, false, false, a);
+            drawText(r, fontSm, opts[i].description, x + 14, y + 42, th.textMuted, false, false, a);
+
+            if (opts[i].type == SettingType::Slider) {
+                const int barX = x + 14, barY = y + 92, barW = cardW - 28;
+                fillRoundedRect(r, barX, barY, barW, 8, 4, th.cardBorder, a);
+                const int span = std::max(1, opts[i].maxVal - opts[i].minVal);
+                const int fillW = std::max(8, barW * (opts[i].intVal - opts[i].minVal) / span);
+                fillRoundedRect(r, barX, barY, fillW, 8, 4, th.focusBorder, a);
+                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + cardW - 14, y + 108, th.textPrimary, a);
+            } else {
+                std::string value;
+                if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
+                else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty())
+                    value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
+                else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
+                else if (opts[i].type == SettingType::Action) value = "Abrir  ›";
+                drawText(r, fontSm, value, x + 14, y + 97, sel ? th.focusBorder : th.textPrimary, false, false, a);
             }
-            drawText(r, fontSm, opts[i].label, rx + 24, oy + 6, th.textPrimary, false, false, a);
-            drawText(r, fontSm, opts[i].description, rx + 24, oy + 24, th.textMuted, false, false, a);
-
-            std::string valStr;
-            if (opts[i].type == SettingType::Toggle) valStr = opts[i].boolVal ? "ON" : "OFF";
-            else if (opts[i].type == SettingType::Slider) valStr = std::to_string(opts[i].intVal) + "%";
-            else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty())
-                valStr = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
-            else if (opts[i].type == SettingType::Info) valStr = opts[i].infoText;
-            else if (opts[i].type == SettingType::Action) valStr = ">";
-
-            drawTextRight(r, fontSm, valStr, rx + rw - 24, oy + 14, th.textPrimary, a);
+        }
+        if (opts.size() > 4) {
+            const int pages = static_cast<int>((opts.size() + 3) / 4);
+            drawTextRight(r, fontSm, std::to_string(pageStart / 4 + 1) + " / " + std::to_string(pages),
+                          608, 438 + offsetY, th.textMuted, a);
         }
 
         if (wifiModalOpen) {

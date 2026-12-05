@@ -990,6 +990,20 @@ int main(int argc, char* argv[]) {
         tItem.id = "tool"; tItem.title = fs::path(toolPath).stem().string(); tItem.launchCmd = toolPath;
         requestGameLaunch(tItem, false, ScreenState::Home);
     };
+    settings.onUpdateMadora = [&]() {
+        const std::string updater = assetsRoot + "/update_madora.sh";
+        if (!fs::is_regular_file(updater)) {
+            showToast("Actualizador no incluido en esta instalación");
+            audio.play("error");
+            return;
+        }
+        settings.anim.close();
+        AppItem updaterItem;
+        updaterItem.id = "madora_update";
+        updaterItem.title = "Actualizar Madora";
+        updaterItem.launchCmd = updater;
+        requestGameLaunch(updaterItem, false, ScreenState::Home);
+    };
     settings.onOpenLockscreen = [&]() {
         settings.anim.close();
         enterLockscreen();
@@ -1853,10 +1867,20 @@ int main(int argc, char* argv[]) {
                         // Keep every emulator child in an isolated session so suspend/resume
                         // reaches the renderer even if its launcher changes process groups.
                         if (setsid() < 0) _exit(126);
-                        std::string cmd = pendingIsRom
-                            ? pendingLaunchCmd
-                            : ("chmod +x \"" + pendingLaunchCmd + "\" && bash \"" + pendingLaunchCmd + "\"");
-                        execl("/bin/sh", "sh", "-c", cmd.c_str(), nullptr);
+                        if (pendingIsRom) {
+                            execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
+                        } else {
+                            // Invoke launcher scripts as files, not as a generated
+                            // shell command. This handles spaces in paths and gives
+                            // ports the working directory they expect; no network is
+                            // required to start an already installed port.
+                            const fs::path script = fs::absolute(pendingLaunchCmd).lexically_normal();
+                            if (!cfg.portsDirectory.empty()) setenv("PORTS_DIR", cfg.portsDirectory.c_str(), 1);
+                            setenv("PORTMASTER_DIR", cfg.portsDirectory.c_str(), 1);
+                            std::error_code cwdError;
+                            fs::current_path(script.parent_path(), cwdError);
+                            execl("/bin/bash", "bash", script.c_str(), nullptr);
+                        }
                         _exit(127);
                     } else if (pid > 0) {
                         suspendedPid = pid;

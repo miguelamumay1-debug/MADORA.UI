@@ -58,11 +58,29 @@ if [ -f "\$MADORA_SRC/restore_es.flag" ] && [ -f "${ES_SH}.bak" ]; then
     exec "$ES_SH" "\$@"
 fi
 
-if [ -f "\$MADORA_SRC/update.flag" ] && [ -f "\$MADORA_SRC/madora-ui" ]; then
+if [ -f "\$MADORA_SRC/update.flag" ] && [ ! -f "\$MADORA_SRC/update-staging/madora-ui" ] && [ -f "\$MADORA_SRC/madora-ui" ]; then
     sudo mkdir -p /opt/madora
     sudo cp -r "\$MADORA_SRC/"* /opt/madora/
     sudo chmod +x /opt/madora/madora-ui
     rm -f "\$MADORA_SRC/update.flag"
+fi
+
+if [ -f "\$MADORA_SRC/update.flag" ] && [ -f "\$MADORA_SRC/update-staging/madora-ui" ] && [ -d "\$MADORA_SRC/update-staging/assets" ]; then
+    sudo mkdir -p /opt/madora
+    if sudo cp "\$MADORA_SRC/update-staging/madora-ui" /opt/madora/madora-ui.new && sudo chmod +x /opt/madora/madora-ui.new; then
+        sudo mv /opt/madora/madora-ui.new /opt/madora/madora-ui
+        sudo rm -rf /opt/madora/assets.new /opt/madora/assets.previous
+        if sudo cp -a "\$MADORA_SRC/update-staging/assets" /opt/madora/assets.new; then
+            [ ! -d /opt/madora/assets ] || sudo mv /opt/madora/assets /opt/madora/assets.previous
+            if sudo mv /opt/madora/assets.new /opt/madora/assets; then
+                sudo cp "\$MADORA_SRC/update-staging/version.txt" /opt/madora/version.txt 2>/dev/null || true
+                sudo rm -f "\$MADORA_SRC/update.flag"
+                sudo rm -rf "\$MADORA_SRC/update-staging" /opt/madora/assets.previous
+            else
+                [ ! -d /opt/madora/assets.previous ] || sudo mv /opt/madora/assets.previous /opt/madora/assets
+            fi
+        fi
+    fi
 fi
 
 cd /opt/madora

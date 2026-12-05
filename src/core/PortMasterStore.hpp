@@ -131,16 +131,33 @@ class PortMasterStore {
 public:
     static bool loadOfficialCatalog(const std::string& portsDir, std::vector<StoreEntry>& entries, std::string& error) {
         const std::string cli = findHarbourmaster(portsDir);
-        if (cli.empty()) { error = "PortMaster no está instalado en esta consola"; return false; }
-
         const std::string file = "/tmp/madora-portmaster-ports.json";
-        std::error_code ec; fs::remove(file, ec);
-        if (run(cli, portsDir, "update", "pm") != 0 || run(cli, portsDir, "ports.json", file) != 0 || !fs::is_regular_file(file)) {
-            error = "No se pudo actualizar el catálogo oficial; revisa la conexión";
+        const fs::path cachePath = fs::path(portsDir).parent_path() / "madora" / "cache" / "portmaster-ports.json";
+        std::string raw;
+        bool freshCatalog = false;
+        if (!cli.empty()) {
+            std::error_code ec;
+            fs::remove(file, ec);
+            if (run(cli, portsDir, "update", "pm") == 0 &&
+                run(cli, portsDir, "ports.json", file) == 0 && fs::is_regular_file(file)) {
+                std::ifstream downloaded(file, std::ios::binary);
+                raw.assign(std::istreambuf_iterator<char>(downloaded), std::istreambuf_iterator<char>());
+                freshCatalog = !raw.empty();
+            }
+        }
+        // Keep the last valid official catalogue on the SD card so the store
+        // can still open and search while the console is offline.
+        if (raw.empty() && fs::is_regular_file(cachePath)) {
+            std::ifstream cached(cachePath, std::ios::binary);
+            raw.assign(std::istreambuf_iterator<char>(cached), std::istreambuf_iterator<char>());
+            if (!raw.empty()) error = "Sin conexión: mostrando el último catálogo guardado";
+        }
+        if (raw.empty()) {
+            error = cli.empty()
+                ? "PortMaster aún no está instalado y no hay catálogo guardado"
+                : "No hubo conexión y todavía no hay un catálogo guardado";
             return false;
         }
-        std::ifstream in(file, std::ios::binary);
-        std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         Json root = Parser(raw).parse();
         const Json& ports = root.get("ports");
         if (ports.kind != Json::Kind::Array) { error = "PortMaster devolvió un catálogo no válido"; return false; }
@@ -168,6 +185,16 @@ public:
         }
         std::sort(entries.begin(), entries.end(), [](const StoreEntry& a, const StoreEntry& b) { return a.name < b.name; });
         if (entries.empty()) { error = "El catálogo oficial no contiene ports descargables"; return false; }
+
+        if (freshCatalog) {
+            error.clear();
+            std::error_code ec;
+            fs::create_directories(cachePath.parent_path(), ec);
+            if (!ec) {
+                std::ofstream cached(cachePath, std::ios::binary | std::ios::trunc);
+                if (cached) cached << raw;
+            }
+        }
 
         std::vector<std::string> installed;
         if (fs::is_directory(portsDir)) {
