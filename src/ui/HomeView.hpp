@@ -294,24 +294,19 @@ public:
                 fillRoundedRect(r, cx - 3, cy - 3, cw + 6, ch + 6, 29, th.focusGlow, 0.18f);
             }
             SDL_Color tileGlass = th.cardBg;
-            tileGlass.a = hasArtwork ? 34 : (focused || grabbed ? 174 : 132);
+            tileGlass.a = hasArtwork ? 28 : (focused || grabbed ? 158 : 112);
             GlassCache::drawGlass(r, cx, cy, cw, ch, 26, focused || grabbed, th, 1.0f, tileGlass);
-            if (!hasArtwork) {
-                fillRoundedRect(r, cx + 10, cy + 9, cw - 20, std::max(4, ch / 13),
-                                std::max(12, ch / 5), {255, 255, 255, 255}, focused ? 0.26f : 0.14f);
-            }
             SDL_Texture* tex = texCache.get(r, imgPath);
             if (tex) {
-                SDL_SetTextureAlphaMod(tex, focused ? 240 : 218);
+                SDL_SetTextureAlphaMod(tex, 255);
                 if (hasArtwork || items[i].kind == ItemKind::CustomWidget) {
                     SDL_Rect dst{cx + 8, cy + 8, cw - 16, ch - 16};
                     SDL_RenderCopy(r, tex, nullptr, &dst);
                 } else {
-                    int iconSz = (cw * 76) / 100;
+                    int iconSz = (cw * 82) / 100;
                     SDL_Rect dst{cx + (cw - iconSz) / 2, cy + (ch - iconSz) / 2, iconSz, iconSz};
                     SDL_RenderCopy(r, tex, nullptr, &dst);
                 }
-                SDL_SetTextureAlphaMod(tex, 255);
             } else {
                 drawText(r, fontTitle, items[i].title, cx + cw / 2, cy + ch / 2, th.textPrimary, true, true);
             }
@@ -443,10 +438,9 @@ public:
             if (dFocus) GlassCache::drawGlass(r, ix - 3, iy - 3, 48, 48, 16, true, th);
             SDL_Texture* itex = texCache.get(r, dockIcons[d]);
             if (itex) {
-                SDL_SetTextureAlphaMod(itex, dFocus ? 235 : 205);
+                SDL_SetTextureAlphaMod(itex, 255);
                 SDL_Rect dst{ix, iy, 42, 42};
                 SDL_RenderCopy(r, itex, nullptr, &dst);
-                SDL_SetTextureAlphaMod(itex, 255);
             }
         }
 

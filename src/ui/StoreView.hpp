@@ -77,7 +77,12 @@ public:
             success = operationSucceeded;
             installed = wasInstall;
             installedId = workerTargetId;
-            if (!workerEntries.empty()) entries = std::move(workerEntries);
+            if (!workerEntries.empty()) {
+                entries = std::move(workerEntries);
+                std::sort(entries.begin(), entries.end(), [](const StoreEntry& a, const StoreEntry& b) {
+                    return lower(a.name) < lower(b.name);
+                });
+            }
         }
         if (installed && success) {
             for (auto& entry : entries) if (entry.id == installedId) entry.installed = true;
@@ -139,7 +144,7 @@ public:
         std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
         drawText(r, fontLg, init, 48, 48 + offsetY, th.textPrimary, true, true, a);
 
-        const char* tabs[] = {"Installed", "All ports", "Search"};
+        const char* tabs[] = {"Instalados", "Catálogo", "Buscar"};
         int widths[] = {116, 112, 90};
         int tx = 126;
         for (int t = 0; t < 3; ++t) {
@@ -176,7 +181,12 @@ public:
         }
         std::string message = busy.load() ? getWorkerStatus() : statusMsg;
         if (list.empty() && !busy.load()) message = searchQuery.empty() ? "No se encontraron ports en esta sección" : "No hay resultados para: " + searchQuery;
-        drawText(r, fontSm, message, 320, 430 + offsetY, th.textMuted, true, true, a);
+        if (!list.empty()) {
+            const int pages = static_cast<int>((list.size() + 5) / 6);
+            const int curPage = (pageStart / 6) + 1;
+            message = "Pág. " + std::to_string(curPage) + "/" + std::to_string(pages) + " · " + std::to_string(list.size()) + " ports · " + message;
+        }
+        drawText(r, fontSm, message, 320, 434 + offsetY, th.textMuted, true, true, a);
     }
 
 private:

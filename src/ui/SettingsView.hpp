@@ -59,7 +59,7 @@ public:
         inOptionsPane = false;
         editingOption = false;
 
-        SettingCategory ui{"ui", "Interfaz", "Tema, fondo, iconos y cristal", {}};
+        SettingCategory ui{"ui", "Apariencia", "Tema, fondo, iconos y cristal", {}};
         ui.options.push_back({"theme_mode", "Tema", "Cristal claro u oscuro", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
             {"Claro", "Oscuro"}, "", [&cfg, this]() {
                 cfg.darkMode = (optionIntValue("theme_mode") == 1);
@@ -85,26 +85,15 @@ public:
                 cfg.iconSize = optionIntValue("icon_size");
                 if (onIconSizeChanged) onIconSizeChanged(cfg.iconSize);
             }});
-        ui.options.push_back({"profile_avatar", "Foto de perfil", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onOpenSetAvatar) onOpenSetAvatar(); }});
         ui.options.push_back({"glass_strength", "Opacidad del cristal", "Intensidad del vidrio esmerilado", SettingType::Slider, false, cfg.glassStrength, 0, 100, {}, "",
             [&cfg, this]() {
                 cfg.glassStrength = optionIntValue("glass_strength");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
-        ui.options.push_back({"glass_refraction", "Refracción del cristal", "Reflejos y bordes de luz", SettingType::Slider, false, cfg.glassRefraction, 0, 100, {}, "",
-            [&cfg, this]() {
-                cfg.glassRefraction = optionIntValue("glass_refraction");
-                if (onAppearanceChanged) onAppearanceChanged();
-            }});
-        ui.options.push_back({"fps", "Contador de FPS", "Mostrar velocidad de la interfaz", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.showFps = optionBoolValue("fps"); }});
-        ui.options.push_back({"clock24", "Reloj de 24 horas", "Formato del reloj", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
-            [&cfg, this]() { cfg.clock24h = optionBoolValue("clock24"); }});
         ui.options.push_back({"edithome", "Editar inicio", "Ordenar y cambiar tamaño de iconos", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
-        ui.options.push_back({"custom_icon", "Cambiar icono seleccionado", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onOpenSetIcon) onOpenSetIcon(); }});
+        ui.options.push_back({"clock24", "Reloj de 24 horas", "Formato del reloj", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
+            [&cfg, this]() { cfg.clock24h = optionBoolValue("clock24"); }});
         categories.push_back(ui);
 
         SettingCategory disp{"display", "Pantalla y energía", "Brillo, bloqueo y batería", {}};
@@ -300,11 +289,6 @@ public:
         addSavedToggle(games, "game_fps", "Contador FPS de RetroArch", "Mostrar FPS durante la emulación", "fps_show");
         games.options.push_back({"refresh_library", "Actualizar lista de juegos", "Volver a leer ports, sistemas y EASYROMS", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
-        games.options.push_back({"ai_translate", "Traducción con IA", "Requiere integración y conexión; no disponible en esta versión", SettingType::Info, false, 0, 0, 0, {}, "No disponible", nullptr});
-        games.options.push_back({"achievements", "RetroAchievements", "Cuenta y modo Hardcore desde RetroArch", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
-        games.options.push_back({"netplay", "Netplay", "Requiere núcleo y red compatibles", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
-        games.options.push_back({"bios_check", "Revisar BIOS faltantes", "Comprueba BIOS al actualizar la biblioteca", SettingType::Info, false, 0, 0, 0, {}, "Escaneo manual", nullptr});
-        games.options.push_back({"per_game", "Opciones por juego/sistema", "RetroArch conserva overrides compatibles", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
         categories.push_back(games);
 
         SettingCategory collections{"collections", "Colecciones", "Visibilidad, agrupación y orden de juegos", {}};
@@ -347,6 +331,12 @@ public:
                 cfg.swapAB = optionBoolValue("swapab");
                 if (onSwapABChanged) onSwapABChanged(cfg.swapAB);
             }});
+        advanced.options.push_back({"fps", "Contador de FPS", "Mostrar velocidad de la interfaz", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
+            [&cfg, this]() { cfg.showFps = optionBoolValue("fps"); }});
+        advanced.options.push_back({"profile_avatar", "Foto de perfil", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onOpenSetAvatar) onOpenSetAvatar(); }});
+        advanced.options.push_back({"custom_icon", "Cambiar icono seleccionado", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onOpenSetIcon) onOpenSetIcon(); }});
         advanced.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
         advanced.options.push_back({"temp", "Temperatura de CPU", "Temperatura del procesador", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
         advanced.options.push_back({"timezone", "Zona horaria", "Se hereda de la configuración de dArkOS", SettingType::Info, false, 0, 0, 0, {}, cfg.timezone, nullptr});
@@ -539,6 +529,10 @@ public:
                 GlassCache::drawGlass(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, selTint);
             }
             drawText(r, fontMd, categories[i].title, lx + 22, iy + 11, th.textPrimary, false, false, a);
+        }
+        if (categories.size() > 6) {
+            std::string catPage = std::to_string(selectedCat + 1) + "/" + std::to_string(categories.size());
+            drawTextRight(r, fontSm, catPage, lx + lw - 14, ly + lh - 18, th.textMuted, a);
         }
 
         const auto& opts = categories[selectedCat].options;

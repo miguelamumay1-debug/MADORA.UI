@@ -230,9 +230,8 @@ public:
         return !isSessionAlive(sessionId);
     }
 
-    static SDL_Texture* captureFramebuffer(SDL_Renderer* renderer, pid_t sessionId, std::string& outTempPath) {
+    static SDL_Surface* captureFramebufferSurface(pid_t sessionId, std::string& outTempPath) {
         outTempPath.clear();
-        if (!renderer) return nullptr;
         int fb = open("/dev/fb0", O_RDONLY);
         if (fb < 0) return nullptr;
 
@@ -307,9 +306,7 @@ public:
         if (SDL_SaveBMP(surf, outTempPath.c_str()) != 0) {
             outTempPath.clear();
         }
-        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
-        SDL_FreeSurface(surf);
-        return tex;
+        return surf;
     }
 
     // Release/re-acquire DRM master on /dev/dri/card* without destroying SDL_Window/Renderer

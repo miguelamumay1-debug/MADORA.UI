@@ -1289,6 +1289,11 @@ int main(int argc, char* argv[]) {
                         if (!queuedLaunchItem.id.empty() || !queuedLaunchItem.launchCmd.empty()) {
                             requestGameLaunch(queuedLaunchItem, queuedIsRom, queuedReturnState);
                         } else {
+                            audio.init(assetsRoot, cfg.romsRoot);
+                            audio.setMasterVolume(cfg.systemVolume);
+                            audio.setBgmEnabled(cfg.bgmEnabled);
+                            audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                            audio.resumeBgm();
                             audio.play("select");
                             state = ScreenState::Home;
                         }
@@ -1834,6 +1839,8 @@ int main(int argc, char* argv[]) {
                 bool selfExited = false;
                 bool exitedImmediatelyOnResume = false;
                 bool leaderExited = false;
+                SDL_Surface* capSurf = nullptr;
+                std::string capPath;
                 const Uint32 gameStartedAt = SDL_GetTicks();
                 bool gamePowerProfileApplied = isResume;
                 int sessionCheckCounter = 0;
@@ -1841,26 +1848,18 @@ int main(int argc, char* argv[]) {
                 while (true) {
                     std::vector<NavAction> sa;
                     bool sq = false;
-                    supInput.poll(0.002f, sa, sq);
+                    supInput.poll(0.008f, sa, sq);
 
                     if (supInput.pollStartSelectChord(220)) {
-                        // Strict order: capture -> pause session -> show lockscreen
-                        std::string capPath;
-                        SDL_Texture* capTex = SessionManager::captureFramebuffer(renderer, gameGroup, capPath);
-                        if (capTex) {
-                            if (suspendedFrameTex) SDL_DestroyTexture(suspendedFrameTex);
-                            suspendedFrameTex = capTex;
-                            if (!suspendedFramePath.empty() && suspendedFramePath != capPath) {
-                                std::error_code ec;
-                                fs::remove(suspendedFramePath, ec);
-                            }
-                            suspendedFramePath = capPath;
-                        }
+                        // Strict order: CPU capture -> pause session -> restore DRM/window -> GPU texture -> show lockscreen
+                        capSurf = SessionManager::captureFramebufferSurface(gameGroup, capPath);
                         if (SessionManager::suspendSession(gameGroup)) {
-                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capTex ? "yes" : "no"));
+                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capSurf ? "yes" : "no"));
                             suspendedNow = true;
                             break;
                         }
+                        if (capSurf) { SDL_FreeSurface(capSurf); capSurf = nullptr; }
+                        if (!capPath.empty()) { std::error_code ec; fs::remove(capPath, ec); capPath.clear(); }
                         if (!SessionManager::isSessionAlive(gameGroup)) {
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited during suspend attempt session=" + std::to_string(gameGroup));
                             selfExited = true;
@@ -1887,7 +1886,7 @@ int main(int argc, char* argv[]) {
                         else if (res < 0 && errno == ECHILD)
                             leaderExited = true;
                     }
-                    if (++sessionCheckCounter >= 50) {
+                    if (++sessionCheckCounter >= 30) {
                         sessionCheckCounter = 0;
                         if (!SessionManager::isSessionAlive(gameGroup)) {
                             if (isResume && static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) < 1500) {
@@ -1898,7 +1897,7 @@ int main(int argc, char* argv[]) {
                             break;
                         }
                     }
-                    usleep(1000);
+                    usleep(8000);
                 }
                 supInput.shutdown();
                 audio.stopExternalBgMusic();
@@ -1907,18 +1906,32 @@ int main(int argc, char* argv[]) {
                 }
                 SDL_ShowWindow(window);
                 SDL_RaiseWindow(window);
+                if (capSurf) {
+                    if (suspendedFrameTex) SDL_DestroyTexture(suspendedFrameTex);
+                    suspendedFrameTex = SDL_CreateTextureFromSurface(renderer, capSurf);
+                    SDL_FreeSurface(capSurf);
+                    capSurf = nullptr;
+                    if (!suspendedFramePath.empty() && suspendedFramePath != capPath) {
+                        std::error_code ec;
+                        fs::remove(suspendedFramePath, ec);
+                    }
+                    suspendedFramePath = capPath;
+                }
                 SystemBackend::setBrightness(std::max(10, cfg.brightness));
                 powerFadeAlpha = 0.0f;
                 wakeFadeAlpha = 0.0f;
                 unlockFade = 0.0f;
 
-                audio.currentTrackIdx = curTrk;
-                audio.bgmInGames = cfg.bgmInGames;
-                audio.init(assetsRoot, cfg.romsRoot);
-                audio.setMasterVolume(cfg.systemVolume);
-                audio.setBgmEnabled(cfg.bgmEnabled);
-                audio.setSfxEnabled(cfg.uiSoundsEnabled);
-                audio.resumeBgm();
+                // Keep ALSA untouched while a game session is SIGSTOP'd so we never contend for /dev/snd/*
+                if (!suspendedNow && !suspendFailed) {
+                    audio.currentTrackIdx = curTrk;
+                    audio.bgmInGames = cfg.bgmInGames;
+                    audio.init(assetsRoot, cfg.romsRoot);
+                    audio.setMasterVolume(cfg.systemVolume);
+                    audio.setBgmEnabled(cfg.bgmEnabled);
+                    audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                    audio.resumeBgm();
+                }
                 SystemBackend::setPowerSaver(cfg.powerSaver);
                 input.init();
                 input.swapAB = cfg.swapAB;
