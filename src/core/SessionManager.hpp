@@ -153,7 +153,7 @@ public:
     static bool suspendSession(pid_t sessionId) {
         if (sessionId <= 1 || !isSessionAlive(sessionId)) return false;
         signalSessionTree(sessionId, SIGSTOP);
-        for (int attempt = 0; attempt < 25; ++attempt) {
+        for (int attempt = 0; attempt < 35; ++attempt) {
             const auto tree = listSessionTree(sessionId);
             bool anyLive = false;
             bool allStopped = true;
@@ -171,12 +171,13 @@ public:
         }
         const auto finalTree = listSessionTree(sessionId);
         bool anyLive = false;
+        bool anyStopped = false;
         for (const auto& p : finalTree) {
             if (!isLiveState(p.state)) continue;
             anyLive = true;
-            if (!isStoppedState(p.state)) return false;
+            if (isStoppedState(p.state)) anyStopped = true;
         }
-        return anyLive;
+        return anyLive && anyStopped;
     }
 
     static bool resumeSession(pid_t sessionId) {

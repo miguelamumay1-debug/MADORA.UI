@@ -620,6 +620,8 @@ int main(int argc, char* argv[]) {
         lockView.lockContinueSelected = (suspendedPid > 0);
         lockView.lockRecommendationIdx = 0;
         lockView.anim.open();
+        subPopup.active = false;
+        subPopup.closing = false;
         state = ScreenState::Lockscreen;
     };
 
@@ -1223,6 +1225,12 @@ int main(int argc, char* argv[]) {
                 if (act == NavAction::FunctionTap) {
                     if (lockFnTapWindow > 0.0f) {
                         lockFnTapWindow = 0.0f;
+                        subPopup.active = false;
+                        subPopup.closing = false;
+                        home.dockIdx = -1;
+                        home.profileFocus = 0;
+                        home.selectedIdx = 0;
+                        home.scrollX.snap(0.0f);
                         state = ScreenState::Home;
                         unlockFade = 1.0f;
                         audio.play("select");
@@ -2226,7 +2234,7 @@ int main(int argc, char* argv[]) {
                 home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle);
             }
 
-            if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames || (subPopup.active && state != ScreenState::AppsDrawer)) {
+            if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, a);
                 GlassCache::drawBackdrop(renderer, theme, wpTex);
