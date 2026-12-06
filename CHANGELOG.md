@@ -1,18 +1,24 @@
 # Cambios de esta actualización
 
-## Tienda y ports
+## Novedades
 
-- Catálogo oficial de PortMaster con copia local para consultar la tienda sin red.
-- La descarga e instalación de ports sigue necesitando conexión y PortMaster instalado.
-- Lanzamiento de scripts de ports desde su carpeta y con las variables de entorno de PortMaster.
+- Guía de Software y actualizaciones dentro de Ajustes, con preparación, pasos, comprobaciones y solución inicial de problemas.
+- Plantilla de notas de versión disponible desde la consola.
+- OOBE ampliado con configuración del perfil, preferencias y opciones iniciales.
 
-## Interfaz
+## Mejoras y rendimiento
 
-- Ajustes organizados en tarjetas de dos columnas, con valores y controles visibles.
-- Iconos de tienda, ajustes, música y galería basados en los recursos enviados por el usuario.
-- Se añadió una acción de actualización desde la consola. Descarga y valida el paquete antes de pedir reinicio.
+- Ajustes agrupados en las ocho secciones solicitadas y con navegación mediante controles.
+- Carátulas y avatares con esquinas redondeadas.
+- La actualización descarga el programa, los recursos, la versión y estas notas desde GitHub Releases.
 
-## Aplicación de la actualización
+## Corrección de errores
 
-- El paquete preparado se instala al iniciar Madora, para no sustituir recursos que la interfaz todavía está usando.
-- La versión y este registro de cambios se conservan junto a la instalación.
+- La guía aclara que los archivos se validan y preparan antes de reiniciar, para reducir confusiones durante la instalación.
+
+## Avisos importantes
+
+- La consola necesita una conexión a internet estable para descargar una actualización.
+- Haz una copia de tus perfiles y partidas guardadas antes de actualizar.
+- Mantén la consola conectada a la corriente o con suficiente batería. No la apagues mientras descarga, reinicia o aplica archivos.
+- El instalador prepara la actualización y reinicia automáticamente; Madora aplica los archivos al iniciar.

@@ -30,6 +30,9 @@ public:
     bool wifiModalOpen = false;
     int selectedWifi = 0;
     bool factoryResetConfirm = false;
+    bool softwareGuideOpen = false;
+    int softwareGuidePage = 0; // 0 = actualización, 1 = notas de versión
+    int softwareGuideScroll = 0;
 
     std::function<void()> onOpenSearch;
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
@@ -326,6 +329,13 @@ public:
         categories.push_back(scraper);
 
         SettingCategory advanced{"advanced", "Sistema y opciones avanzadas", "Consola, herramientas, actualizaciones y mantenimiento", {}};
+        advanced.options.push_back({"software_guide", "Software y actualizaciones", "Preparación, pasos y solución de problemas", SettingType::Action, false, 0, 0, 0, {}, "Ver guía", [this]() {
+            softwareGuidePage = 0; softwareGuideScroll = 0; softwareGuideOpen = true;
+        }});
+        advanced.options.push_back({"release_notes_template", "Notas de la versión", "Plantilla para publicar cada actualización", SettingType::Action, false, 0, 0, 0, {}, "Ver plantilla", [this]() {
+            softwareGuidePage = 1; softwareGuideScroll = 0; softwareGuideOpen = true;
+        }});
+        advanced.options.push_back({"updates", "Buscar y actualizar Madora", "Descarga y valida la versión; prepara la instalación y reinicia", SettingType::Action, false, 0, 0, 0, {}, "Requiere internet", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
         advanced.options.push_back({"lang", "Idioma", "Idioma de la interfaz", SettingType::Cycle, false, cfg.language == "English" ? 1 : 0, 0, 0,
             {"Español", "English"}, "", [&cfg, this]() { cfg.language = optionIntValue("lang") == 1 ? "English" : "Español"; }});
         advanced.options.push_back({"swapab", "Intercambiar A y B", "Invertir confirmar y volver", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
@@ -352,7 +362,6 @@ public:
             setenv("TZ", cfg.timezone.c_str(), 1); tzset();
 #endif
         }});
-        advanced.options.push_back({"updates", "Actualizar Madora", "Descarga Madora y sus recursos; aplica al reiniciar", SettingType::Action, false, 0, 0, 0, {}, "Requiere Wi-Fi", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "EASYROMS/madora/users", nullptr});
         advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(advanced);
@@ -392,6 +401,27 @@ public:
 
     bool handleAction(NavAction act, AudioManager& audio) {
         if (!anim.active || anim.closing) return false;
+
+        if (softwareGuideOpen) {
+            if (act == NavAction::B) {
+                softwareGuideOpen = false; audio.play("back"); return true;
+            }
+            if (act == NavAction::Left || act == NavAction::Right) {
+                softwareGuidePage = 1 - softwareGuidePage; softwareGuideScroll = 0; audio.play("move"); return true;
+            }
+            if (act == NavAction::Up || act == NavAction::Down) {
+                const auto lines = softwareGuideLines(softwareGuidePage);
+                const int maxScroll = std::max(0, static_cast<int>(lines.size()) - 6);
+                softwareGuideScroll = std::max(0, std::min(maxScroll, softwareGuideScroll + (act == NavAction::Down ? 1 : -1)));
+                audio.play("move"); return true;
+            }
+            if (act == NavAction::Y && softwareGuidePage == 0) {
+                softwareGuideOpen = false; audio.play("select");
+                if (onUpdateMadora) onUpdateMadora();
+                return true;
+            }
+            return true;
+        }
 
         if (factoryResetConfirm) {
             if (act == NavAction::A) {
@@ -620,9 +650,67 @@ public:
             drawText(r, fontSm, "Tus juegos y perfiles se conservarán.", mx + mw / 2, my + 100, th.textMuted, true, true, a);
             drawText(r, fontSm, "A: Restablecer     B: Cancelar", mx + mw / 2, my + 138, th.focusBorder, true, true, a);
         }
+
+        if (softwareGuideOpen) {
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.82f * a);
+            const int mx = 42, my = 32, mw = 556, mh = 416;
+            GlassCache::drawGlass(r, mx, my, mw, mh, 24, true, th, a);
+            const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
+            drawText(r, fontMd, title, mx + 24, my + 18, th.textPrimary, false, false, a);
+            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Release Notes / Changelog", mx + 24, my + 46, th.textMuted, false, false, a);
+            drawTextRight(r, fontSm, "← / → cambiar sección", mx + mw - 20, my + 26, th.textMuted, a);
+            const auto lines = softwareGuideLines(softwareGuidePage);
+            const int first = std::max(0, std::min(softwareGuideScroll, std::max(0, static_cast<int>(lines.size()) - 6)));
+            for (int row = 0; row < 6 && first + row < static_cast<int>(lines.size()); ++row) {
+                const int y = my + 82 + row * 43;
+                if ((first + row) == softwareGuideScroll)
+                    GlassCache::drawGlass(r, mx + 14, y - 3, mw - 28, 40, 12, true, th, a,
+                                          {th.cardBg.r, th.cardBg.g, th.cardBg.b, 150});
+                drawTextWrapped(r, fontSm, lines[first + row], mx + 26, y + 3, mw - 52, 2,
+                                (lines[first + row].size() < 38 ? th.focusBorder : th.textPrimary), a);
+            }
+            if (lines.size() > 6) {
+                drawTextRight(r, fontSm, std::to_string(first + 1) + "–" + std::to_string(std::min(first + 6, static_cast<int>(lines.size()))) + " / " + std::to_string(lines.size()), mx + mw - 20, my + mh - 48, th.textMuted, a);
+            }
+            const std::string footer = softwareGuidePage == 0
+                ? "↑ / ↓ leer   ·   Y descargar e instalar   ·   B cerrar"
+                : "↑ / ↓ leer   ·   ← / → cambiar sección   ·   B cerrar";
+            drawText(r, fontSm, footer, mx + mw / 2, my + mh - 20, th.textPrimary, true, true, a);
+        }
     }
 
 private:
+    static std::vector<std::string> softwareGuideLines(int page) {
+        if (page == 0) return {
+            "PREPARACIÓN PREVIA",
+            "1. Respalda perfiles en EASYROMS/madora/users y copia tus partidas guardadas. Comprueba que puedes ver el respaldo.",
+            "2. Conecta la consola a la corriente o carga la batería por encima del 50 %. Comprueba el indicador de batería.",
+            "3. Conéctate a Wi-Fi estable y revisa que EASYROMS tenga espacio libre. Comprueba el icono de red antes de seguir.",
+            "INSTALAR UNA ACTUALIZACIÓN",
+            "1. En esta sección, elige Buscar y actualizar Madora. Comprueba que aparezca el proceso de actualización.",
+            "2. El actualizador descarga Madora, sus recursos y las notas desde GitHub Releases. Comprueba que informe que la descarga terminó.",
+            "3. Se validan y preparan los archivos; después la consola se reinicia y aplica la actualización al iniciar Madora. Comprueba que la consola reinicie por sí sola.",
+            "4. No apagues ni desconectes la consola durante la descarga o instalación. Espera a que vuelva a aparecer la pantalla de Inicio.",
+            "5. Comprueba que Madora abra normalmente y que la versión/notas correspondan al lanzamiento latest de GitHub.",
+            "SI FALLA O PARECE BLOQUEADA",
+            "Si falla la descarga: revisa el Wi-Fi y el espacio libre; vuelve a intentarlo cuando la conexión sea estable.",
+            "Si sigue descargando, espera unos minutos. No fuerces el apagado mientras la consola reinicia o aplica archivos.",
+            "Si Madora no vuelve a abrirse, reinicia la consola una vez. Si el problema continúa, vuelve a ejecutar el actualizador o pide ayuda con el modelo de consola y el mensaje mostrado."
+        };
+        return {
+            "Madora UI — versión: [X.Y.Z] — fecha: [AAAA-MM-DD]",
+            "NOVEDADES",
+            "• [Funciones nuevas que se agregan en esta versión.]",
+            "MEJORAS Y RENDIMIENTO",
+            "• [Cambios de velocidad, memoria, batería o facilidad de uso.]",
+            "CORRECCIÓN DE ERRORES",
+            "• [Problema corregido y en qué pantalla o situación ocurría.]",
+            "AVISOS IMPORTANTES",
+            "• [Requisitos, acciones necesarias, compatibilidad o problemas conocidos.]",
+            "Publica este texto en CHANGELOG.md y en las notas del lanzamiento de GitHub. Usa frases breves y menciona si se requiere reiniciar."
+        };
+    }
+
     bool currentPreferenceValue(const std::string& id) const {
         for (const auto& category : categories) for (const auto& option : category.options)
             if (option.id == id) return option.boolVal;
