@@ -2,6 +2,7 @@
 
 ## Novedades
 
+- Logo oficial para la actualización 1, visible en el apartado de notas y en el lanzamiento de GitHub.
 - Guía de Software y actualizaciones dentro de Ajustes, con preparación, pasos, comprobaciones y solución inicial de problemas.
 - Plantilla de notas de versión disponible desde la consola.
 - OOBE ampliado con configuración del perfil, preferencias y opciones iniciales.

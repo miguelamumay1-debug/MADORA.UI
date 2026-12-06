@@ -2327,7 +2327,7 @@ int main(int argc, char* argv[]) {
                               cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath);
 
             if (settings.anim.active) {
-                settings.render(renderer, fontLg, fontMd, fontSm, theme);
+                settings.render(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot);
             }
             if (store.anim.active) {
                 store.render(renderer, texCache, fontLg, fontMd, fontSm, theme, cfg.activeUser);

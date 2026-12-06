@@ -32,6 +32,10 @@ jobs:
           cp -r assets dist/madora/
           cp -r boot dist/madora/
           cp CHANGELOG.md dist/CHANGELOG.md
+          RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
+          LOGO_SOURCE="assets/release-logos/v${RELEASE_VERSION}.png"
+          test -s "$LOGO_SOURCE"
+          cp "$LOGO_SOURCE" "dist/madora-update-logo-v${RELEASE_VERSION}.png"
           (cd dist/madora && zip -qr ../madora-assets.zip assets)
           echo "${{ github.sha }}" > dist/version.txt
 
@@ -46,4 +50,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "Madora UI Latest" --notes "Auto-built ARM64 release for RK3326"
-          gh release upload latest dist/madora/madora-ui dist/madora-assets.zip dist/version.txt dist/CHANGELOG.md --clobber
+          RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
+          gh release upload latest dist/madora/madora-ui dist/madora-assets.zip dist/version.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
+          {
+            cat dist/CHANGELOG.md
+            printf '\n\n![Logo de Madora, actualización %s](https://github.com/%s/releases/download/latest/madora-update-logo-v%s.png)\n' "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_VERSION"
+          } > dist/release-notes.md
+          gh release edit latest --title "Madora UI - Actualización ${RELEASE_VERSION}" --notes-file dist/release-notes.md

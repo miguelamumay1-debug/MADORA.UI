@@ -1,6 +1,7 @@
 #pragma once
 #include "DrawUtils.hpp"
 #include "Animations.hpp"
+#include "TextureCache.hpp"
 #include "../core/Types.hpp"
 #include "../core/AudioManager.hpp"
 #include "../core/SystemBackend.hpp"
@@ -14,6 +15,7 @@
 #include <iterator>
 #include <cstdlib>
 #include <ctime>
+#include <fstream>
 
 namespace madora {
 
@@ -549,7 +551,8 @@ public:
         return true;
     }
 
-    void render(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, const ThemeColors& th) {
+    void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+                const ThemeColors& th, const std::string& assetsRoot) {
         if (!anim.active) return;
         float a = anim.alpha();
         GlassCache::drawBackdrop(r, th);
@@ -658,6 +661,14 @@ public:
             const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
             drawText(r, fontMd, title, mx + 24, my + 18, th.textPrimary, false, false, a);
             drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Release Notes / Changelog", mx + 24, my + 46, th.textMuted, false, false, a);
+            if (softwareGuidePage == 1) {
+                std::ifstream versionFile(assetsRoot + "/release-logos/current-version.txt");
+                std::string version = "1";
+                if (versionFile.is_open()) { std::string loaded; if (std::getline(versionFile, loaded) && !loaded.empty()) version = loaded; }
+                SDL_Texture* logo = texCache.get(r, assetsRoot + "/release-logos/v" + version + ".png");
+                if (logo) { SDL_Rect logoDst{mx + mw - 94, my + 42, 70, 70}; SDL_RenderCopy(r, logo, nullptr, &logoDst); }
+                drawText(r, fontSm, "Actualización " + version, mx + mw - 130, my + 116, th.textMuted, true, true, a);
+            }
             drawTextRight(r, fontSm, "← / → cambiar sección", mx + mw - 20, my + 26, th.textMuted, a);
             const auto lines = softwareGuideLines(softwareGuidePage);
             const int first = std::max(0, std::min(softwareGuideScroll, std::max(0, static_cast<int>(lines.size()) - 6)));
