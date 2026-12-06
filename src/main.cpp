@@ -435,6 +435,8 @@ int main(int argc, char* argv[]) {
     std::string suspendedTitle;
     std::string suspendedFramePath;
     SDL_Texture* suspendedFrameTex = nullptr;
+    AppItem suspendedItem;
+    bool suspendedIsRom = false;
     AppItem queuedLaunchItem;
     bool queuedIsRom = false;
     ScreenState queuedReturnState = ScreenState::Home;
@@ -452,6 +454,8 @@ int main(int argc, char* argv[]) {
         suspendedPid = -1;
         suspendedId.clear();
         suspendedTitle.clear();
+        suspendedItem = AppItem{};
+        suspendedIsRom = false;
     };
 
     auto rebuildItems = [&]() {
@@ -767,20 +771,22 @@ int main(int argc, char* argv[]) {
     auto resumeSuspendedGame = [&]() {
 #ifdef __linux__
         if (suspendedPid <= 0 || !SessionManager::isSessionAlive(suspendedPid)) {
-            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Suspended session already ended title=\"" + suspendedTitle + "\" session=" + std::to_string(suspendedPid));
+            SessionManager::logEvent(cfg.romsRoot, "RESUME_RELAUNCH", "Suspended session ended; relaunching title=\"" + suspendedTitle + "\"");
+            AppItem relaunch = suspendedItem;
+            bool relaunchRom = suspendedIsRom;
             clearSuspendedState();
-            showToast("El juego ya se cerró");
-            state = ScreenState::Home;
-            return;
-        }
-        SessionManager::logEvent(cfg.romsRoot, "RESUME", "Resuming title=\"" + suspendedTitle + "\" session=" + std::to_string(suspendedPid));
-        if (!SessionManager::resumeSession(suspendedPid)) {
-            SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to resume session=" + std::to_string(suspendedPid));
-            audio.play("error");
-            showToast("No se pudo reanudar el juego; puedes cerrarlo");
-            queuedLaunchItem = AppItem{};
-            lockView.suspendBtnIdx = 0;
-            state = ScreenState::SuspendPrompt;
+            if (!relaunch.launchCmd.empty()) {
+                pendingLaunchId = relaunch.id;
+                pendingLaunchTitle = relaunch.title;
+                pendingLaunchCmd = relaunch.launchCmd;
+                pendingIsRom = relaunchRom;
+                returnTargetState = ScreenState::Home;
+                tintFadeAlpha = 0.0f;
+                state = ScreenState::LaunchingFadeOut;
+            } else {
+                showToast("El juego ya se cerró");
+                state = ScreenState::Home;
+            }
             return;
         }
         audio.play("select");
@@ -815,6 +821,8 @@ int main(int argc, char* argv[]) {
         prepareAppTransition(item);
         audio.play("open");
         recordRecent(item.id);
+        suspendedItem = item;
+        suspendedIsRom = isRom;
         pendingLaunchId = item.id;
         pendingLaunchTitle = item.title;
         pendingLaunchCmd = item.launchCmd;
@@ -1782,6 +1790,34 @@ int main(int argc, char* argv[]) {
             if (keepMusic) audio.startExternalBgMusic();
 
 #ifdef __linux__
+            if (isResume && suspendedPid > 0) {
+                SessionManager::logEvent(cfg.romsRoot, "RESUME", "Resuming title=\"" + suspendedTitle + "\" session=" + std::to_string(suspendedPid));
+                if (!SessionManager::resumeSession(suspendedPid)) {
+                    SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to resume session=" + std::to_string(suspendedPid));
+                    audio.stopExternalBgMusic();
+                    SDL_ShowWindow(window);
+                    SDL_RaiseWindow(window);
+                    SystemBackend::setBrightness(std::max(10, cfg.brightness));
+                    audio.currentTrackIdx = curTrk;
+                    audio.bgmInGames = cfg.bgmInGames;
+                    audio.init(assetsRoot, cfg.romsRoot);
+                    audio.setMasterVolume(cfg.systemVolume);
+                    audio.setBgmEnabled(cfg.bgmEnabled);
+                    audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                    audio.resumeBgm();
+                    SystemBackend::setPowerSaver(cfg.powerSaver);
+                    input.init();
+                    input.swapAB = cfg.swapAB;
+                    input.resetStartSelectChord();
+                    SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+                    lastTick = SDL_GetPerformanceCounter();
+                    showToast("No se pudo reanudar el juego; puedes cerrarlo");
+                    queuedLaunchItem = AppItem{};
+                    lockView.suspendBtnIdx = 0;
+                    state = ScreenState::SuspendPrompt;
+                    return;
+                }
+            }
             if (suspendedPid > 0) {
                 const pid_t gameGroup = suspendedPid;
                 InputManager supInput;
@@ -1790,6 +1826,7 @@ int main(int argc, char* argv[]) {
                 bool suspendedNow = false;
                 bool suspendFailed = false;
                 bool selfExited = false;
+                bool exitedImmediatelyOnResume = false;
                 bool leaderExited = false;
                 const Uint32 gameStartedAt = SDL_GetTicks();
                 bool gamePowerProfileApplied = isResume;
@@ -1847,6 +1884,9 @@ int main(int argc, char* argv[]) {
                     if (++sessionCheckCounter >= 50) {
                         sessionCheckCounter = 0;
                         if (!SessionManager::isSessionAlive(gameGroup)) {
+                            if (isResume && static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) < 1500) {
+                                exitedImmediatelyOnResume = true;
+                            }
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
                             selfExited = true;
                             break;
@@ -1858,6 +1898,10 @@ int main(int argc, char* argv[]) {
                 audio.stopExternalBgMusic();
                 SDL_ShowWindow(window);
                 SDL_RaiseWindow(window);
+                SystemBackend::setBrightness(std::max(10, cfg.brightness));
+                powerFadeAlpha = 0.0f;
+                wakeFadeAlpha = 0.0f;
+                unlockFade = 0.0f;
 
                 audio.currentTrackIdx = curTrk;
                 audio.bgmInGames = cfg.bgmInGames;
@@ -1880,6 +1924,20 @@ int main(int argc, char* argv[]) {
                     queuedLaunchItem = AppItem{};
                     lockView.suspendBtnIdx = 0;
                     state = ScreenState::SuspendPrompt;
+                } else if (exitedImmediatelyOnResume && !suspendedItem.launchCmd.empty()) {
+                    SessionManager::logEvent(cfg.romsRoot, "RESUME_RELAUNCH", "Game exited right after SIGCONT; relaunching title=\"" + suspendedItem.title + "\"");
+                    AppItem relaunch = suspendedItem;
+                    bool relaunchRom = suspendedIsRom;
+                    clearSuspendedState();
+                    suspendedItem = relaunch;
+                    suspendedIsRom = relaunchRom;
+                    pendingLaunchId = relaunch.id;
+                    pendingLaunchTitle = relaunch.title;
+                    pendingLaunchCmd = relaunch.launchCmd;
+                    pendingIsRom = relaunchRom;
+                    returnTargetState = ScreenState::Home;
+                    tintFadeAlpha = 1.0f;
+                    state = ScreenState::LaunchingFadeOut;
                 } else {
                     (void)selfExited;
                     clearSuspendedState();
@@ -2213,41 +2271,11 @@ int main(int argc, char* argv[]) {
         }
 
         if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
-            const bool entering = state == ScreenState::LaunchingFadeOut;
+            const bool entering = (state == ScreenState::LaunchingFadeOut);
             const float raw = entering ? tintFadeAlpha : (1.0f - tintFadeAlpha);
-            const float p = easeOutCubic(raw);
-            if (!transitionBlurTexture) transitionBlurTexture = captureSoftBlur(renderer);
-            if (transitionBlurTexture) {
-                const float blurAlpha = entering ? p * 0.34f : (1.0f - p) * 0.22f;
-                SDL_SetTextureAlphaMod(transitionBlurTexture, static_cast<Uint8>(255.0f * blurAlpha));
-                SDL_Rect full{0, 0, 640, 480};
-                SDL_RenderCopy(renderer, transitionBlurTexture, nullptr, &full);
-                SDL_SetTextureAlphaMod(transitionBlurTexture, 255);
-            }
-            const float veil = entering ? p * 0.06f : (1.0f - p) * 0.04f;
-            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {12, 18, 30, 255}, veil);
-
-            // Keep the selected app icon as the visual anchor: a gentle 18% scale
-            // and a soft fade, without growing a card across the whole screen.
-            const float travel = p * 0.06f;
-            const float cx = transitionFromX + (320.0f - transitionFromX) * travel;
-            const float cy = transitionFromY + (240.0f - transitionFromY) * travel;
-            const int size = static_cast<int>(116.0f + 14.0f * p);
-            float iconAlpha = entering ? (p < 0.62f ? 1.0f : (1.0f - (p - 0.62f) / 0.38f)) : (1.0f - p);
-            iconAlpha = clamp01(iconAlpha);
-            const int x = static_cast<int>(cx - size / 2.0f), y = static_cast<int>(cy - size / 2.0f);
-            const int radius = std::min(30, size / 3);
-            fillRoundedRect(renderer, x + 3, y + 7, size, size, radius, {12, 18, 30, 255}, 0.20f * iconAlpha);
-            fillRoundedRect(renderer, x, y, size, size, radius, {245, 250, 255, 255}, 0.22f * iconAlpha);
-            const std::string& art = !transitionItem.coverPath.empty() ? transitionItem.coverPath : transitionItem.iconPath;
-            SDL_Texture* icon = art.empty() ? nullptr : texCache.get(renderer, art);
-            if (icon && iconAlpha > 0.01f) {
-                SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255.0f * iconAlpha));
-                const int inset = std::max(5, size / 14);
-                SDL_Rect dst{x + inset, y + inset, size - inset * 2, size - inset * 2};
-                SDL_RenderCopy(renderer, icon, nullptr, &dst);
-                SDL_SetTextureAlphaMod(icon, 255);
-            }
+            const float p = easeOutCubic(clamp01(raw));
+            const float veil = entering ? p : (1.0f - p);
+            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {10, 14, 24, 255}, veil * 0.85f);
         }
         if (wakeFadeAlpha > 0.0f)
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, wakeFadeAlpha);

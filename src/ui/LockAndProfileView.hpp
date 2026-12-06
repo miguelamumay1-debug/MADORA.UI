@@ -190,7 +190,7 @@ public:
             SDL_SetTextureAlphaMod(pausedFrameTex, 255);
             SDL_Rect full{0, 0, 640, 480};
             SDL_RenderCopy(r, pausedFrameTex, nullptr, &full);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.56f * alpha);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.30f * alpha);
         } else {
             if (!art) art = wallpaperTex;
             GlassCache::drawBackdrop(r, th, art);

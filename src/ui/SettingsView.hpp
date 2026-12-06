@@ -215,19 +215,19 @@ public:
         sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(sys);
 
-        SettingCategory quit{"quit", "Perfiles y energía", "Bloqueo, usuarios y controles de energía", {}};
+        SettingCategory quit{"quit", "Energía y perfiles", "Apagar, reiniciar, bloqueo y usuarios", {}};
+        quit.options.push_back({"poweroff", "Apagar consola", "Apagar el sistema de forma segura", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }});
+        quit.options.push_back({"reboot", "Reiniciar consola", "Reiniciar dArkOS", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onRebootAnim) onRebootAnim(); else SystemBackend::rebootSystem(); }});
+        quit.options.push_back({"suspend_system", "Suspender consola", "Poner el sistema en reposo", SettingType::Action, false, 0, 0, 0, {}, "",
+            [this]() { if (onSuspendAnim) onSuspendAnim(); }});
         quit.options.push_back({"lock", "Bloquear pantalla", "Mostrar la pantalla de bloqueo", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenLockscreen) onOpenLockscreen(); }});
         quit.options.push_back({"profile", "Cambiar usuario", "Perfiles de usuario", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onSwitchProfile) onSwitchProfile(); }});
         quit.options.push_back({"restart_ui", "Reiniciar interfaz", "Cerrar y volver a abrir Madora", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onQuitApp) onQuitApp(); }});
-        quit.options.push_back({"suspend_system", "Suspender consola", "Poner el sistema en reposo hasta reactivarlo", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onSuspendAnim) onSuspendAnim(); }});
-        quit.options.push_back({"reboot", "Reiniciar consola", "Reiniciar dArkOS", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onRebootAnim) onRebootAnim(); else SystemBackend::rebootSystem(); }});
-        quit.options.push_back({"poweroff", "Apagar consola", "Apagar el sistema de forma segura", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }});
         quit.options.push_back({"factory_reset_ui", "Restablecer interfaz", "Volver a los ajustes iniciales de este usuario", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { factoryResetConfirm = true; }});
         categories.push_back(quit);
@@ -339,41 +339,38 @@ public:
         scraper.options.push_back({"scraper_folder", "Ubicación de medios", "Se leen desde gamelist.xml y las rutas EASYROMS", SettingType::Info, false, 0, 0, 0, {}, "Actualización de biblioteca", nullptr});
         categories.push_back(scraper);
 
-        SettingCategory advanced{"advanced", "Sistema", "Opciones avanzadas, energía y herramientas dArkOS", {}};
-        advanced.options.push_back({"system_info", "Información del sistema", "Procesador, memoria y temperatura", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
+        SettingCategory advanced{"advanced", "Sistema", "Opciones del sistema, actualizaciones y mantenimiento", {}};
+        advanced.options.push_back({"lang", "Idioma", "Idioma de la interfaz", SettingType::Cycle, false, 0, 0, 0,
+            {"Español", "English"}, "", nullptr});
+        advanced.options.push_back({"swapab", "Intercambiar A y B", "Invertir confirmar y volver", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
+            [&cfg, this]() {
+                cfg.swapAB = optionBoolValue("swapab");
+                if (onSwapABChanged) onSwapABChanged(cfg.swapAB);
+            }});
+        advanced.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
+        advanced.options.push_back({"temp", "Temperatura de CPU", "Temperatura del procesador", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
         advanced.options.push_back({"timezone", "Zona horaria", "Se hereda de la configuración de dArkOS", SettingType::Info, false, 0, 0, 0, {}, cfg.timezone, nullptr});
-        advanced.options.push_back({"updates", "Descargar e instalar actualización", "Descarga Madora y sus recursos; aplica el paquete al reiniciar", SettingType::Action, false, 0, 0, 0, {}, "Requiere conexión Wi-Fi", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
-        advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "Copia esa carpeta", nullptr});
-        advanced.options.push_back({"defaults", "Restablecer interfaz", "Vuelve a los ajustes iniciales del usuario activo", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { factoryResetConfirm = true; }});
-        advanced.options.push_back({"reset_ra", "Restablecer RetroArch", "Se administra desde RetroArch/dArkOS", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
-        advanced.options.push_back({"restart_ui", "Reiniciar interfaz", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "Madora", nullptr});
-        advanced.options.push_back({"restart_system", "Reiniciar sistema", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
-        advanced.options.push_back({"power_off", "Apagar consola", "Disponible en Perfiles y energía", SettingType::Info, false, 0, 0, 0, {}, "dArkOS", nullptr});
+        advanced.options.push_back({"updates", "Actualizar Madora", "Descarga Madora y sus recursos; aplica al reiniciar", SettingType::Action, false, 0, 0, 0, {}, "Requiere Wi-Fi", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
+        advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "EASYROMS/madora/users", nullptr});
+        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(advanced);
 
-        // Keep the requested eight-section order. System, PortMaster, energy,
-        // and dArkOS utilities live under the final system section.
         auto findCategory = [&](const std::string& id) -> SettingCategory* {
             for (auto& category : categories) if (category.id == id) return &category;
             return nullptr;
         };
-        auto mergeIntoSystem = [&](const std::string& id) {
-            SettingCategory* source = findCategory(id);
-            SettingCategory* system = findCategory("advanced");
-            if (source && system && source != system)
-                system->options.insert(system->options.end(),
+        auto mergeCategory = [&](const std::string& fromId, const std::string& intoId) {
+            SettingCategory* source = findCategory(fromId);
+            SettingCategory* target = findCategory(intoId);
+            if (source && target && source != target)
+                target->options.insert(target->options.end(),
                     std::make_move_iterator(source->options.begin()),
                     std::make_move_iterator(source->options.end()));
         };
-        mergeIntoSystem("display");
-        mergeIntoSystem("system");
-        mergeIntoSystem("quit");
-        mergeIntoSystem("portmaster");
-        mergeIntoSystem("tools");
+        mergeCategory("tools", "portmaster");
 
         const std::vector<std::string> desiredOrder = {
-            "games", "collections", "ui", "sound", "controllers", "scraper", "network", "advanced"
+            "display", "ui", "sound", "network", "games", "portmaster", "advanced", "quit"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());
