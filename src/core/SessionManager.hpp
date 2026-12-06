@@ -8,6 +8,7 @@
 #include <sstream>
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <ctime>
 #include <cerrno>
 #include <cstdio>

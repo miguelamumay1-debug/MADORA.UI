@@ -190,7 +190,7 @@ public:
             SDL_SetTextureAlphaMod(pausedFrameTex, 255);
             SDL_Rect full{0, 0, 640, 480};
             SDL_RenderCopy(r, pausedFrameTex, nullptr, &full);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.darkMode ? SDL_Color{10, 14, 24, 255} : SDL_Color{235, 242, 248, 255}, 0.56f * alpha);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.56f * alpha);
         } else {
             if (!art) art = wallpaperTex;
             GlassCache::drawBackdrop(r, th, art);
@@ -219,7 +219,7 @@ public:
             if (title.size() > 24) title = title.substr(0, 22) + "…";
             drawText(r, fontMd, "Continuar", 64, 184, th.textPrimary, false, true);
             drawText(r, fontSm, title, 64, 214, th.textMuted, false, true);
-            drawText(r, fontSm, "(A) Reanudar", 342, 209, th.focusRing, true, true);
+            drawText(r, fontSm, "(A) Reanudar", 342, 209, th.focusBorder, true, true);
         }
 
         // Recommendations stay in a vertical rail on the right.
