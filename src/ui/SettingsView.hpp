@@ -6,6 +6,7 @@
 #include "../core/AudioManager.hpp"
 #include "../core/SystemBackend.hpp"
 #include "../core/PortManager.hpp"
+#include "../core/EmulatorManager.hpp"
 #include "../core/InputManager.hpp"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <unordered_map>
 
 namespace madora {
 
@@ -59,7 +61,7 @@ public:
     std::function<void(int)> onIconSizeChanged;
     std::function<void(const std::string&)> onLaunchTool;
 
-    void buildCategories(MadoraConfig& cfg, AudioManager& audio) {
+    void buildCategories(MadoraConfig& cfg, AudioManager& audio, const std::string& romsRoot = "/roms") {
         categories.clear();
         selectedCat = 0;
         selectedOpt = 0;
@@ -211,7 +213,7 @@ public:
         sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
         categories.push_back(sys);
 
-        SettingCategory quit{"quit", "Energía y perfiles", "Apagar, reiniciar, bloqueo y usuarios", {}};
+        SettingCategory quit{"quit", "Apagado y ajustes", "Apagar, reiniciar, bloqueo y usuarios", {}};
         quit.options.push_back({"poweroff", "Apagar consola", "Apagar el sistema de forma segura", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }});
         quit.options.push_back({"reboot", "Reiniciar consola", "Reiniciar dArkOS", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -298,6 +300,68 @@ public:
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
         categories.push_back(games);
 
+        SettingCategory emulators{"emulators", "Emuladores", "Selecciona el emulador por sistema", {}};
+        auto savedEmulator = [&cfg](const std::string& system) {
+            const std::string prefix = "emulator_" + system + "=";
+            for (const auto& entry : cfg.preferences) if (entry.rfind(prefix, 0) == 0) return entry.substr(prefix.size());
+            return std::string("default");
+        };
+        std::vector<std::string> coreFiles;
+#ifdef __linux__
+        for (const auto& dir : {std::string("/home/ark/.config/retroarch/cores"), std::string("/opt/retroarch/cores")}) {
+            std::error_code ec;
+            if (std::filesystem::exists(dir, ec)) for (const auto& entry : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+                if (entry.is_regular_file() && entry.path().extension() == ".so") coreFiles.push_back(entry.path().filename().string());
+            }
+        }
+#endif
+        std::sort(coreFiles.begin(), coreFiles.end());
+        coreFiles.erase(std::unique(coreFiles.begin(), coreFiles.end()), coreFiles.end());
+        auto coreMatchesSystem = [](const std::string& system, const std::string& core) {
+            const std::unordered_map<std::string, std::vector<std::string>> compatible = {
+                {"gba", {"mgba", "gpsp", "vbam"}}, {"gb", {"gambatte", "gearboy", "mgba"}},
+                {"gbc", {"gambatte", "gearboy", "mgba"}}, {"snes", {"snes9x", "bsnes"}},
+                {"nes", {"fceumm", "nestopia", "quicknes"}}, {"n64", {"mupen64plus"}},
+                {"nds", {"melonds", "desmume"}}, {"psx", {"pcsx_rearmed", "swanstation", "mednafen_psx"}},
+                {"psp", {"ppsspp"}}, {"megadrive", {"genesis_plus_gx", "picodrive"}},
+                {"genesis", {"genesis_plus_gx", "picodrive"}}, {"arcade", {"fbneo", "mame"}},
+                {"fbneo", {"fbneo"}}, {"mame", {"mame"}}, {"neogeo", {"fbneo", "mame"}},
+                {"dreamcast", {"flycast"}}
+            };
+            auto found = compatible.find(system);
+            if (found == compatible.end()) return false;
+            return std::any_of(found->second.begin(), found->second.end(), [&](const std::string& name) { return core.find(name) != std::string::npos; });
+        };
+        for (const auto& system : EmulatorManager::systemDefinitions(romsRoot)) {
+            const std::string dir = romsRoot + "/" + system.folder;
+            if (!std::filesystem::is_directory(dir)) continue;
+            std::vector<std::string> choices{"Predeterminado de dArkOS"};
+            std::vector<std::string> coreValues{"default"};
+            for (const auto& core : coreFiles) {
+                if (coreMatchesSystem(system.folder, core) && core != system.retroarchCore) {
+                    choices.push_back(core.substr(0, core.find("_libretro")));
+                    coreValues.push_back(core);
+                }
+            }
+            if (!system.retroarchCore.empty() && std::find(coreValues.begin(), coreValues.end(), system.retroarchCore) == coreValues.end()) {
+                choices.push_back(system.retroarchCore.substr(0, system.retroarchCore.find("_libretro")));
+                coreValues.push_back(system.retroarchCore);
+            }
+            const std::string current = savedEmulator(system.folder);
+            auto found = std::find(coreValues.begin(), coreValues.end(), current);
+            int initial = found == coreValues.end() ? 0 : static_cast<int>(found - coreValues.begin());
+            const std::string id = "emulator_" + system.folder;
+            emulators.options.push_back({id, system.displayName, "Emulador para este sistema", SettingType::Cycle, false, initial, 0, 0, choices, "", [&cfg, this, id, coreValues]() {
+                const int idx = std::max(0, std::min(optionIntValue(id), static_cast<int>(coreValues.size()) - 1));
+                const std::string prefix = id + "=";
+                cfg.preferences.erase(std::remove_if(cfg.preferences.begin(), cfg.preferences.end(), [&](const std::string& entry) { return entry.rfind(prefix, 0) == 0; }), cfg.preferences.end());
+                cfg.preferences.push_back(prefix + coreValues[idx]);
+                if (onSettingsChanged) onSettingsChanged();
+            }});
+        }
+        if (emulators.options.empty()) emulators.options.push_back({"emu_none", "Sin sistemas detectados", "Agrega ROMs a EASYROMS para configurar sus emuladores", SettingType::Info, false, 0, 0, 0, {}, "", nullptr});
+        categories.push_back(std::move(emulators));
+
         SettingCategory collections{"collections", "Colecciones de juegos", "Visibilidad, agrupación y orden de juegos", {}};
         addSavedToggle(collections, "collection_favorites", "Favoritos", "Mostrar colección automática");
         addSavedToggle(collections, "collection_recent", "Jugados recientemente", "Mostrar colección automática");
@@ -382,13 +446,10 @@ public:
         };
         mergeCategory("tools", "portmaster");
         mergeCategory("display", "ui");
-        mergeCategory("quit", "advanced");
         mergeCategory("portmaster", "advanced");
 
-        // Keep the eight main settings groups in the exact sequence requested:
-        // Games, Collections, UI, Sound, Controllers, Scraper, Network, System.
         const std::vector<std::string> desiredOrder = {
-            "games", "collections", "ui", "sound", "controllers", "scraper", "network", "advanced"
+            "games", "emulators", "collections", "ui", "sound", "controllers", "scraper", "network", "advanced", "quit"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());
@@ -473,9 +534,7 @@ public:
                     selectedCat = (selectedCat - 1 + (int)categories.size()) % (int)categories.size();
                     selectedOpt = 0;
                 } else if (!editingOption) {
-                    const int pageStart = (selectedOpt / 4) * 4;
-                    if (selectedOpt >= pageStart + 2) selectedOpt -= 2;
-                    else if (pageStart > 0) selectedOpt -= 2;
+                    selectedOpt = std::max(0, selectedOpt - 1);
                 }
                 audio.play("move");
                 return true;
@@ -484,9 +543,7 @@ public:
                     selectedCat = (selectedCat + 1) % (int)categories.size();
                     selectedOpt = 0;
                 } else if (!editingOption) {
-                    const int pageStart = (selectedOpt / 4) * 4;
-                    const int pageEnd = std::min(pageStart + 4, static_cast<int>(categories[selectedCat].options.size()));
-                    if (selectedOpt + 2 < static_cast<int>(categories[selectedCat].options.size())) selectedOpt += 2;
+                    selectedOpt = std::min(std::max(0, static_cast<int>(categories[selectedCat].options.size()) - 1), selectedOpt + 1);
                 }
                 audio.play("move");
                 return true;
@@ -497,21 +554,14 @@ public:
                 } else if (editingOption) {
                     adjustOption(1, audio);
                 } else {
-                    const int pageStart = (selectedOpt / 4) * 4;
-                    const int pageEnd = std::min(pageStart + 4, static_cast<int>(categories[selectedCat].options.size()));
-                    if (selectedOpt % 2 == 0 && selectedOpt + 1 < pageEnd) {
-                        ++selectedOpt;
-                        audio.play("move");
-                    }
+                    const auto type = categories[selectedCat].options[selectedOpt].type;
+                    if (type == SettingType::Cycle || type == SettingType::Slider) { editingOption = true; adjustOption(1, audio); }
                 }
                 return true;
             case NavAction::Left:
                 if (inOptionsPane) {
                     if (editingOption) {
                         adjustOption(-1, audio);
-                    } else if (selectedOpt % 2 == 1) {
-                        --selectedOpt;
-                        audio.play("move");
                     } else {
                         inOptionsPane = false;
                         audio.play("move");
@@ -570,63 +620,62 @@ public:
         bool isDark = (th.bgTop.r < 128);
         SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
 
-        int catStart = std::max(0, selectedCat - 5);
-        for (int i = catStart; i < (int)categories.size() && i < catStart + 6; ++i) {
+        const int catVisible = 6;
+        int catStart = std::max(0, std::min(selectedCat - catVisible + 1, static_cast<int>(categories.size()) - catVisible));
+        catStart = std::max(0, catStart);
+        for (int i = catStart; i < (int)categories.size() && i < catStart + catVisible; ++i) {
             int rowIdx = i - catStart;
             int iy = ly + 14 + rowIdx * 51;
             bool sel = (i == selectedCat);
             if (sel) {
                 GlassCache::drawGlass(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, selTint);
             }
-            drawText(r, fontMd, categories[i].title, lx + 22, iy + 11, th.textPrimary, false, false, a);
+            drawText(r, fontSm, categories[i].title, lx + 22, iy + 13, th.textPrimary, false, false, a);
         }
         if (categories.size() > 6) {
             std::string catPage = std::to_string(selectedCat + 1) + "/" + std::to_string(categories.size());
             drawTextRight(r, fontSm, catPage, lx + lw - 14, ly + lh - 18, th.textMuted, a);
         }
 
-        const auto& opts = categories[selectedCat].options;
+        if (categories.empty()) return;
+        selectedCat = std::max(0, std::min(selectedCat, static_cast<int>(categories.size()) - 1));
         const auto& category = categories[selectedCat];
+        if (category.options.empty()) return;
+        selectedOpt = std::max(0, std::min(selectedOpt, static_cast<int>(category.options.size()) - 1));
+        const auto& opts = category.options;
         drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
         drawTextWrapped(r, fontSm, category.subtitle, 254, 126 + offsetY, 350, 1, th.textMuted, a);
 
-        // Settings content follows the supplied design: clear cards in a
-        // two-column panel, with the selected setting easy to spot.
-        const int columns = 2, cardW = 170, cardH = 128, gapX = 12, gapY = 12;
-        const int gridX = 252, gridY = 151 + offsetY;
-        const int pageStart = (selectedOpt / 4) * 4;
-        for (int slot = 0; slot < 4 && pageStart + slot < static_cast<int>(opts.size()); ++slot) {
-            const int i = pageStart + slot;
-            const int x = gridX + (slot % columns) * (cardW + gapX);
-            const int y = gridY + (slot / columns) * (cardH + gapY);
+        // Rows keep labels and headings aligned and readable on the handheld screen.
+        const int rowX = 252, rowY = 154 + offsetY, rowW = 356, rowH = 48, rowGap = 7, visibleRows = 5;
+        const int firstOpt = std::max(0, std::min(selectedOpt - visibleRows + 1, static_cast<int>(opts.size()) - visibleRows));
+        for (int slot = 0; slot < visibleRows && firstOpt + slot < static_cast<int>(opts.size()); ++slot) {
+            const int i = firstOpt + slot;
+            const int x = rowX;
+            const int y = rowY + slot * (rowH + rowGap);
             const bool sel = inOptionsPane && i == selectedOpt;
-            GlassCache::drawGlass(r, x, y, cardW, cardH, 20, sel, th, a,
-                                  sel ? selTint : SDL_Color{th.cardBg.r, th.cardBg.g, th.cardBg.b, 220});
-            drawTextWrapped(r, fontMd, opts[i].label, x + 14, y + 11, cardW - 28, 2, th.textPrimary, a);
-            drawTextWrapped(r, fontSm, opts[i].description, x + 14, y + 48, cardW - 28, 2, th.textMuted, a);
-
+            GlassCache::drawGlass(r, x, y, rowW, rowH, 14, sel, th, a,
+                                  sel ? selTint : SDL_Color{th.cardBg.r, th.cardBg.g, th.cardBg.b, 190});
+            drawTextWrapped(r, fontSm, opts[i].label, x + 12, y + 6, 202, 1, th.textPrimary, a);
+            std::string value;
+            if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
+            else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty()) value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
+            else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
+            else if (opts[i].type == SettingType::Action) value = "Abrir  ›";
             if (opts[i].type == SettingType::Slider) {
-                const int barX = x + 14, barY = y + 92, barW = cardW - 28;
-                fillRoundedRect(r, barX, barY, barW, 8, 4, th.cardBorder, a);
+                const int barX = x + 218, barY = y + 32, barW = 106;
+                fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
                 const int span = std::max(1, opts[i].maxVal - opts[i].minVal);
                 const int fillW = std::max(8, barW * (opts[i].intVal - opts[i].minVal) / span);
                 fillRoundedRect(r, barX, barY, fillW, 8, 4, th.focusBorder, a);
-                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + cardW - 14, y + 108, th.textPrimary, a);
+                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 10, y + 8, th.textPrimary, a);
             } else {
-                std::string value;
-                if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
-                else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty())
-                    value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
-                else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
-                else if (opts[i].type == SettingType::Action) value = "Abrir  ›";
-                drawTextWrapped(r, fontSm, value, x + 14, y + 91, cardW - 28, 2,
-                                sel ? th.focusBorder : th.textPrimary, a);
+                drawTextWrapped(r, fontSm, value, x + 218, y + 6, 126, 2, sel ? th.focusBorder : th.textPrimary, a);
             }
+            drawTextWrapped(r, fontSm, opts[i].description, x + 12, y + 27, 198, 1, th.textMuted, a);
         }
-        if (opts.size() > 4) {
-            const int pages = static_cast<int>((opts.size() + 3) / 4);
-            drawTextRight(r, fontSm, std::to_string(pageStart / 4 + 1) + " / " + std::to_string(pages),
-                          608, 438 + offsetY, th.textMuted, a);
+        if (opts.size() > visibleRows) {
+            drawTextRight(r, fontSm, std::to_string(firstOpt + 1) + "–" + std::to_string(std::min(firstOpt + visibleRows, static_cast<int>(opts.size()))) + " / " + std::to_string(opts.size()), 608, 442 + offsetY, th.textMuted, a);
         }
 
         if (wifiModalOpen) {

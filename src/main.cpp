@@ -524,7 +524,7 @@ int main(int argc, char* argv[]) {
         for (auto& emu : emus) {
             allItems.push_back(emu);
             drawerItems.push_back(emu);
-            auto roms = EmulatorManager::scanSystemRoms(cfg.romsRoot, emu.systemId, assetsRoot);
+            auto roms = EmulatorManager::scanSystemRoms(cfg.romsRoot, emu.systemId, assetsRoot, cfg.preferences);
             for (auto& r : roms) {
                 drawerItems.push_back(r);
                 if (std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), r.id) != cfg.pinnedIds.end()) {
@@ -545,6 +545,10 @@ int main(int argc, char* argv[]) {
                 for (const auto& ext : {".png", ".jpg", ".jpeg"}) {
                     const std::string path = cfg.romsRoot + "/madora/icons/" + safeId + ext;
                     if (fs::exists(path)) { item.iconPath = path; item.coverPath = path; break; }
+                }
+                for (const auto& ext : {".png", ".jpg", ".jpeg"}) {
+                    const std::string path = cfg.romsRoot + "/madora/backgrounds/" + safeId + ext;
+                    if (fs::exists(path)) { item.bgPath = path; break; }
                 }
             }
         };
@@ -592,6 +596,9 @@ int main(int argc, char* argv[]) {
     SDL_Texture* transitionBlurTexture = nullptr;
     float transitionFromX = 320.0f, transitionFromY = 218.0f;
     std::string targetIconId;
+    bool customizePickerOpen = false;
+    int customizePickerChoice = 0;
+    std::string customizeItemTitle;
     ScreenState avatarReturnState = ScreenState::Home;
 
     auto showToast = [&](const std::string& msg) {
@@ -734,7 +741,7 @@ int main(int argc, char* argv[]) {
         userAvatarPaths = scanUserAvatars(usersDir, scanUsers(usersDir));
         GlassCache::clear();
         rebuildItems();
-        settings.buildCategories(cfg, audio);
+        settings.buildCategories(cfg, audio, cfg.romsRoot);
         persistNow();
     };
 
@@ -766,7 +773,7 @@ int main(int argc, char* argv[]) {
         theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
         GlassCache::clear();
         rebuildItems();
-        settings.buildCategories(cfg, audio);
+        settings.buildCategories(cfg, audio, cfg.romsRoot);
         settings.anim.close();
         state = ScreenState::Home;
         persistNow();
@@ -784,22 +791,10 @@ int main(int argc, char* argv[]) {
     auto resumeSuspendedGame = [&]() {
 #ifdef __linux__
         if (suspendedPid <= 0 || !SessionManager::isSessionAlive(suspendedPid)) {
-            SessionManager::logEvent(cfg.romsRoot, "RESUME_RELAUNCH", "Suspended session ended; relaunching title=\"" + suspendedTitle + "\"");
-            AppItem relaunch = suspendedItem;
-            bool relaunchRom = suspendedIsRom;
+            SessionManager::logEvent(cfg.romsRoot, "RESUME_GONE", "Suspended session ended before resume; returning to Home title=\"" + suspendedTitle + "\"");
             clearSuspendedState();
-            if (!relaunch.launchCmd.empty()) {
-                pendingLaunchId = relaunch.id;
-                pendingLaunchTitle = relaunch.title;
-                pendingLaunchCmd = relaunch.launchCmd;
-                pendingIsRom = relaunchRom;
-                returnTargetState = ScreenState::Home;
-                tintFadeAlpha = 0.0f;
-                state = ScreenState::LaunchingFadeOut;
-            } else {
-                showToast("El juego ya se cerró");
-                state = ScreenState::Home;
-            }
+            showToast("El juego se cerró y ya no se puede reanudar");
+            state = ScreenState::Home;
             return;
         }
         audio.play("select");
@@ -1036,9 +1031,22 @@ int main(int argc, char* argv[]) {
         filesView.anim.close();
         state = ScreenState::Home;
     };
+    filesView.onSetAppBackground = [&](const std::string& img) {
+        std::string safeId = targetIconId;
+        for (char& c : safeId) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) c = '_';
+        const std::string dir = cfg.romsRoot + "/madora/backgrounds";
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        const std::string dest = dir + "/" + safeId + fs::path(img).extension().string();
+        fs::copy_file(img, dest, fs::copy_options::overwrite_existing, ec);
+        if (ec) showToast("No se pudo copiar la carátula");
+        else { rebuildItems(); showToast("Carátula de fondo actualizada"); }
+        filesView.anim.close();
+        state = ScreenState::Home;
+    };
 
     store.onPortInstalled = rebuildItems;
-    settings.buildCategories(cfg, audio);
+    settings.buildCategories(cfg, audio, cfg.romsRoot);
 
     Uint64 lastTick = SDL_GetPerformanceCounter();
     Uint64 freq = SDL_GetPerformanceFrequency();
@@ -1219,7 +1227,7 @@ int main(int argc, char* argv[]) {
                             if (std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), favorite) == cfg.pinnedIds.end()) cfg.pinnedIds.push_back(favorite);
                         std::ofstream fOobe(oobeFlagPath); if (fOobe.is_open()) fOobe << "1\n";
                         usersList = {cfg.activeUser}; cfgPath = usersDir + "/" + cfg.activeUser + ".cfg";
-                        persistNow(); rebuildItems(); settings.buildCategories(cfg, audio); state = ScreenState::Home;
+                        persistNow(); rebuildItems(); settings.buildCategories(cfg, audio, cfg.romsRoot); state = ScreenState::Home;
                     } else {
                         audio.play("select");
                         lockView.setOobeStep(step + 1);
@@ -1468,7 +1476,27 @@ int main(int argc, char* argv[]) {
 
             if (state == ScreenState::AppsDrawer) {
                 const int drawerCount = static_cast<int>(drawerItems.size());
-                if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
+                if (customizePickerOpen) {
+                    if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
+                        customizePickerChoice = 1 - customizePickerChoice;
+                        audio.play("move");
+                    } else if (act == NavAction::B) { customizePickerOpen = false; audio.play("back"); }
+                    else if (act == NavAction::A) {
+                        customizePickerOpen = false;
+                        audio.play("select");
+                        if (customizePickerChoice == 0) filesView.openAppIcon(cfg.romsRoot);
+                        else filesView.openAppBackground(cfg.romsRoot);
+                        state = ScreenState::Files;
+                    }
+                    continue;
+                }
+                if (act == NavAction::SearchCombo && appsDrawerIdx >= 0 && appsDrawerIdx < drawerCount && drawerItems[appsDrawerIdx].id != "apps_drawer") {
+                    targetIconId = drawerItems[appsDrawerIdx].id;
+                    customizeItemTitle = drawerItems[appsDrawerIdx].title;
+                    customizePickerChoice = 0;
+                    customizePickerOpen = true;
+                    audio.play("select");
+                } else if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
                     int next = appsDrawerIdx;
                     if (act == NavAction::Left) next = (appsDrawerIdx / 4) * 4 + (appsDrawerIdx % 4 + 3) % 4;
                     if (act == NavAction::Right) next = (appsDrawerIdx / 4) * 4 + (appsDrawerIdx % 4 + 1) % 4;
@@ -1498,11 +1526,11 @@ int main(int argc, char* argv[]) {
                     } else if (item.id == "drawer_music") { subPopup.close(); openMusicPlayer(); }
                     else if (item.id == "drawer_gallery") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
                     else if (item.id == "drawer_files") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
-                    else if (item.id == "drawer_settings") { subPopup.close(); settings.buildCategories(cfg, audio); settings.anim.open(); state = ScreenState::Settings; }
+                    else if (item.id == "drawer_settings") { subPopup.close(); settings.buildCategories(cfg, audio, cfg.romsRoot); settings.anim.open(); state = ScreenState::Settings; }
                     else {
                         if (item.kind == ItemKind::EmulatorSystem) {
                             currentEmuTitle = item.title;
-                            currentRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, item.systemId, assetsRoot);
+                            currentRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, item.systemId, assetsRoot, cfg.preferences);
                             home.selectedIdx = 0;
                             home.scrollX.snap(0.0f);
                             subPopup.open();
@@ -1585,6 +1613,22 @@ int main(int argc, char* argv[]) {
             if (state == ScreenState::Home) {
                 auto visible = home.filteredItems(allItems, cfg.pinnedIds);
                 int count = static_cast<int>(visible.size());
+                if (customizePickerOpen) {
+                    if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
+                        customizePickerChoice = 1 - customizePickerChoice;
+                        audio.play("move");
+                    } else if (act == NavAction::B) {
+                        customizePickerOpen = false;
+                        audio.play("back");
+                    } else if (act == NavAction::A) {
+                        customizePickerOpen = false;
+                        audio.play("select");
+                        if (customizePickerChoice == 0) filesView.openAppIcon(cfg.romsRoot);
+                        else filesView.openAppBackground(cfg.romsRoot);
+                        state = ScreenState::Files;
+                    }
+                    continue;
+                }
                 switch (act) {
                     case NavAction::Left:
                         if (home.dockIdx != -1) {
@@ -1657,11 +1701,19 @@ int main(int argc, char* argv[]) {
                         }
                         break;
                     case NavAction::Start:
-                    case NavAction::SearchCombo:
                         audio.play("select");
-                        settings.buildCategories(cfg, audio);
+                        settings.buildCategories(cfg, audio, cfg.romsRoot);
                         settings.anim.open();
                         state = ScreenState::Settings;
+                        break;
+                    case NavAction::SearchCombo:
+                        if (home.dockIdx == -1 && !home.profileFocus && home.selectedIdx >= 0 && home.selectedIdx < count && visible[home.selectedIdx].id != "apps_drawer") {
+                            targetIconId = visible[home.selectedIdx].id;
+                            customizeItemTitle = visible[home.selectedIdx].title;
+                            customizePickerChoice = 0;
+                            customizePickerOpen = true;
+                            audio.play("select");
+                        } else { showToast("Selecciona primero una app o emulador"); audio.play("error"); }
                         break;
                     case NavAction::CreateFolderCombo:
                         audio.play("select");
@@ -1724,7 +1776,7 @@ int main(int argc, char* argv[]) {
                             }
                         } else if (home.dockIdx == 4) {
                             audio.play("select");
-                            settings.buildCategories(cfg, audio);
+                            settings.buildCategories(cfg, audio, cfg.romsRoot);
                             settings.anim.open();
                             state = ScreenState::Settings;
                         } else if (home.dockIdx == 3) {
@@ -1796,7 +1848,7 @@ int main(int argc, char* argv[]) {
                             } else if (chosen.kind == ItemKind::EmulatorSystem) {
                                 audio.play("select");
                                 currentEmuTitle = chosen.title;
-                                currentRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, chosen.systemId, assetsRoot);
+                                currentRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, chosen.systemId, assetsRoot, cfg.preferences);
                                 home.selectedIdx = 0;
                                 home.scrollX.snap(0.0f);
                                 subPopup.open();
@@ -1895,7 +1947,6 @@ int main(int argc, char* argv[]) {
                 bool suspendedNow = false;
                 bool suspendFailed = false;
                 bool selfExited = false;
-                bool exitedImmediatelyOnResume = false;
                 bool leaderExited = false;
                 SDL_Surface* capSurf = nullptr;
                 std::string capPath;
@@ -1947,9 +1998,6 @@ int main(int argc, char* argv[]) {
                     if (++sessionCheckCounter >= 30) {
                         sessionCheckCounter = 0;
                         if (!SessionManager::isSessionAlive(gameGroup)) {
-                            if (isResume && static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) < 1500) {
-                                exitedImmediatelyOnResume = true;
-                            }
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
                             selfExited = true;
                             break;
@@ -2004,26 +2052,13 @@ int main(int argc, char* argv[]) {
                     queuedLaunchItem = AppItem{};
                     lockView.suspendBtnIdx = 0;
                     state = ScreenState::SuspendPrompt;
-                } else if (exitedImmediatelyOnResume && !suspendedItem.launchCmd.empty()) {
-                    SessionManager::logEvent(cfg.romsRoot, "RESUME_RELAUNCH", "Game exited right after SIGCONT; relaunching title=\"" + suspendedItem.title + "\"");
-                    AppItem relaunch = suspendedItem;
-                    bool relaunchRom = suspendedIsRom;
-                    clearSuspendedState();
-                    suspendedItem = relaunch;
-                    suspendedIsRom = relaunchRom;
-                    pendingLaunchId = relaunch.id;
-                    pendingLaunchTitle = relaunch.title;
-                    pendingLaunchCmd = relaunch.launchCmd;
-                    pendingIsRom = relaunchRom;
-                    returnTargetState = ScreenState::Home;
-                    tintFadeAlpha = 1.0f;
-                    state = ScreenState::LaunchingFadeOut;
                 } else {
                     (void)selfExited;
                     clearSuspendedState();
                     rebuildItems();
                     tintFadeAlpha = 1.0f;
                     state = ScreenState::ReturningFadeIn;
+                    if (isResume) showToast("El juego se cerró al reanudarlo");
                 }
             }
 #else
@@ -2328,6 +2363,16 @@ int main(int argc, char* argv[]) {
 
             if (settings.anim.active) {
                 settings.render(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot);
+            }
+            if (customizePickerOpen) {
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.58f);
+                GlassCache::drawGlass(renderer, 112, 150, 416, 180, 24, true, theme);
+                drawText(renderer, fontMd, "Personalizar " + customizeItemTitle, 320, 174, theme.textPrimary, true, true);
+                GlassCache::drawGlass(renderer, 138, 204, 170, 72, 18, customizePickerChoice == 0, theme);
+                GlassCache::drawGlass(renderer, 332, 204, 170, 72, 18, customizePickerChoice == 1, theme);
+                drawText(renderer, fontSm, "Cambiar icono", 223, 239, theme.textPrimary, true, true);
+                drawText(renderer, fontSm, "Cambiar carátula", 417, 239, theme.textPrimary, true, true);
+                drawText(renderer, fontSm, "← / → elegir   ·   A abrir archivos   ·   B volver", 320, 304, theme.textMuted, true, true);
             }
             if (store.anim.active) {
                 store.render(renderer, texCache, fontLg, fontMd, fontSm, theme, cfg.activeUser);

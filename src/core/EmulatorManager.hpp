@@ -180,7 +180,8 @@ public:
         return systems;
     }
 
-    static std::vector<AppItem> scanSystemRoms(const std::string& romsRoot, const std::string& systemId, const std::string& assetsRoot) {
+    static std::vector<AppItem> scanSystemRoms(const std::string& romsRoot, const std::string& systemId, const std::string& assetsRoot,
+                                               const std::vector<std::string>& preferences = {}) {
         std::vector<AppItem> roms;
         std::string sysDir = romsRoot + "/" + systemId;
         if (!fs::exists(sysDir) || !fs::is_directory(sysDir)) return roms;
@@ -224,8 +225,22 @@ public:
                 }
             }
 
+            std::string selectedCore;
+            const std::string corePrefix = "emulator_" + systemId + "=";
+            for (const auto& pref : preferences) if (pref.rfind(corePrefix, 0) == 0) { selectedCore = pref.substr(corePrefix.size()); break; }
             if (!matched.launchTemplate.empty()) {
                 rom.launchCmd = matched.launchTemplate;
+                if (!selectedCore.empty() && selectedCore != "default" && rom.launchCmd.find("retroarch") != std::string::npos) {
+                    std::string corePath;
+                    for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + selectedCore,
+                                                  std::string("/opt/retroarch/cores/") + selectedCore}) {
+                        if (fs::exists(candidate)) { corePath = candidate; break; }
+                    }
+                    if (!corePath.empty()) {
+                        const std::regex coreArg("(-L\\s+)(\\\"?)[^\\s\\\"']+\\.so");
+                        rom.launchCmd = std::regex_replace(rom.launchCmd, coreArg, "$1$2" + corePath, std::regex_constants::format_first_only);
+                    }
+                }
                 std::string path = entry.path().string();
                 const std::string quoted = shellQuote(path);
                 // ArkOS's Drastic command has historically used a perfmax governor
@@ -249,7 +264,19 @@ public:
                 rom.launchCmd = "sudo perfmax On; nice -n -19 " + shellQuote(launcher) + " " +
                                 shellQuote(entry.path().string()) + "; sudo perfnorm";
             } else {
-                rom.launchCmd = "retroarch -L /home/ark/.config/retroarch/cores/" + matched.retroarchCore + " " +
+                std::string core = matched.retroarchCore;
+                std::string corePath;
+                if (!selectedCore.empty() && selectedCore != "default") {
+                    for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + selectedCore,
+                                                  std::string("/opt/retroarch/cores/") + selectedCore}) {
+                        if (fs::exists(candidate)) { core = selectedCore; corePath = candidate; break; }
+                    }
+                }
+                if (corePath.empty()) {
+                    const std::string homeCore = "/home/ark/.config/retroarch/cores/" + core;
+                    corePath = fs::exists(homeCore) ? homeCore : "/opt/retroarch/cores/" + core;
+                }
+                rom.launchCmd = "retroarch -L " + shellQuote(corePath) + " " +
                                 shellQuote(entry.path().string());
             }
             roms.push_back(rom);

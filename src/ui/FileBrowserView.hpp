@@ -24,7 +24,7 @@ struct FileEntry {
 
 class FileBrowserView {
 public:
-    enum class SelectMode { Wallpaper, Avatar, AppIcon };
+    enum class SelectMode { Wallpaper, Avatar, AppIcon, AppBackground };
     PopupTransition anim;
     std::string rootDir = "/roms";
     std::string currentDir = "/roms";
@@ -37,6 +37,7 @@ public:
     std::function<void(const std::string& imgPath)> onSetWallpaper;
     std::function<void(const std::string& imgPath)> onSetAvatar;
     std::function<void(const std::string& imgPath)> onSetIcon;
+    std::function<void(const std::string& imgPath)> onSetAppBackground;
 
     void open(const std::string& startDir) {
         selectMode = SelectMode::Wallpaper;
@@ -57,6 +58,12 @@ public:
         open(startDir);
         selectMode = SelectMode::AppIcon;
         statusHint = "A: Abrir   ·   Y: Usar como icono   ·   B: Volver";
+    }
+
+    void openAppBackground(const std::string& startDir) {
+        open(startDir);
+        selectMode = SelectMode::AppBackground;
+        statusHint = "A: Abrir   ·   Y: Usar como carátula/fondo   ·   B: Volver";
     }
 
     void loadDir() {
@@ -119,6 +126,8 @@ public:
                             if (onSetAvatar) onSetAvatar(entries[selected].fullPath);
                         } else if (selectMode == SelectMode::AppIcon) {
                             if (onSetIcon) onSetIcon(entries[selected].fullPath);
+                        } else if (selectMode == SelectMode::AppBackground) {
+                            if (onSetAppBackground) onSetAppBackground(entries[selected].fullPath);
                         } else if (onSetWallpaper) onSetWallpaper(entries[selected].fullPath);
                     } else {
                         audio.play("error");
