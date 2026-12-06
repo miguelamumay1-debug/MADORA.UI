@@ -311,6 +311,33 @@ public:
         SDL_FreeSurface(surf);
         return tex;
     }
+
+    // Release/re-acquire DRM master on /dev/dri/card* without destroying SDL_Window/Renderer
+    // so KMSDRM ports (e.g. gmloader/Geometry Dash, box86, RetroArch) can own the display.
+    static bool setDrmMaster(bool acquire) {
+        constexpr unsigned long kDrmSetMaster = 0x641eUL;
+        constexpr unsigned long kDrmDropMaster = 0x641fUL;
+        std::error_code ec;
+        bool touched = false;
+        bool allOk = true;
+        for (fs::directory_iterator it("/proc/self/fd", ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string fdName = it->path().filename().string();
+            if (fdName.empty() || !std::all_of(fdName.begin(), fdName.end(), [](unsigned char c) { return std::isdigit(c); }))
+                continue;
+            char target[256];
+            ssize_t len = readlink(it->path().c_str(), target, sizeof(target) - 1);
+            if (len <= 0) continue;
+            target[len] = '\0';
+            if (std::string(target).rfind("/dev/dri/card", 0) != 0) continue;
+            int fd = 0;
+            try { fd = std::stoi(fdName); } catch (...) { continue; }
+            touched = true;
+            if (ioctl(fd, acquire ? kDrmSetMaster : kDrmDropMaster, 0) != 0) {
+                allOk = false;
+            }
+        }
+        return !touched || allOk;
+    }
 #endif
 };
 

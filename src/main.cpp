@@ -1784,10 +1784,15 @@ int main(int argc, char* argv[]) {
         auto watchRunningGameSession = [&](bool isResume) {
             bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
             int curTrk = audio.currentTrackIdx;
-            input.shutdown();
-            audio.shutdown();
-            SDL_HideWindow(window);
-            if (keepMusic) audio.startExternalBgMusic();
+            if (isResume) {
+                input.shutdown();
+                audio.shutdown();
+                SDL_HideWindow(window);
+#ifdef __linux__
+                SessionManager::setDrmMaster(false);
+#endif
+                if (keepMusic) audio.startExternalBgMusic();
+            }
 
 #ifdef __linux__
             if (isResume && suspendedPid > 0) {
@@ -1795,6 +1800,7 @@ int main(int argc, char* argv[]) {
                 if (!SessionManager::resumeSession(suspendedPid)) {
                     SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to resume session=" + std::to_string(suspendedPid));
                     audio.stopExternalBgMusic();
+                    SessionManager::setDrmMaster(true);
                     SDL_ShowWindow(window);
                     SDL_RaiseWindow(window);
                     SystemBackend::setBrightness(std::max(10, cfg.brightness));
@@ -1896,6 +1902,9 @@ int main(int argc, char* argv[]) {
                 }
                 supInput.shutdown();
                 audio.stopExternalBgMusic();
+                if (!SessionManager::setDrmMaster(true)) {
+                    SessionManager::logEvent(cfg.romsRoot, "WARN", "DRM master still held by child session=" + std::to_string(gameGroup));
+                }
                 SDL_ShowWindow(window);
                 SDL_RaiseWindow(window);
                 SystemBackend::setBrightness(std::max(10, cfg.brightness));
@@ -1989,12 +1998,25 @@ int main(int argc, char* argv[]) {
             tintFadeAlpha = clamp01(tintFadeAlpha + dt * 4.8f);
             if (tintFadeAlpha >= 1.0f) {
 #ifdef __linux__
+                const bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
+                const int curTrk = audio.currentTrackIdx;
+                input.shutdown();
+                audio.shutdown();
+                SDL_HideWindow(window);
+                SessionManager::setDrmMaster(false);
+                if (keepMusic) audio.startExternalBgMusic();
                 {
                     pid_t pid = fork();
                     if (pid == 0) {
                         // Isolate the game and all its launch-script children so suspend/exit
                         // controls manage the whole session without restarting Madora.
                         if (setsid() < 0) _exit(126);
+                        if (!std::getenv("HOME") || !*std::getenv("HOME")) setenv("HOME", "/home/ark", 1);
+                        if (!std::getenv("XDG_DATA_HOME") || !*std::getenv("XDG_DATA_HOME")) {
+                            std::string xdg = std::string(std::getenv("HOME")) + "/.local/share";
+                            setenv("XDG_DATA_HOME", xdg.c_str(), 1);
+                        }
+                        if (!std::getenv("CUR_TTY") || !*std::getenv("CUR_TTY")) setenv("CUR_TTY", "/dev/tty0", 1);
                         if (pendingIsRom) {
                             execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
                         } else {
@@ -2013,6 +2035,19 @@ int main(int argc, char* argv[]) {
                         SessionManager::logEvent(cfg.romsRoot, "START", "Launched title=\"" + suspendedTitle + "\" id=\"" + suspendedId + "\" session=" + std::to_string(pid));
                     } else {
                         SessionManager::logEvent(cfg.romsRoot, "ERROR", "fork() failed for title=\"" + pendingLaunchTitle + "\"");
+                        audio.stopExternalBgMusic();
+                        SessionManager::setDrmMaster(true);
+                        SDL_ShowWindow(window);
+                        SDL_RaiseWindow(window);
+                        audio.currentTrackIdx = curTrk;
+                        audio.bgmInGames = cfg.bgmInGames;
+                        audio.init(assetsRoot, cfg.romsRoot);
+                        audio.setMasterVolume(cfg.systemVolume);
+                        audio.setBgmEnabled(cfg.bgmEnabled);
+                        audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                        audio.resumeBgm();
+                        input.init();
+                        input.swapAB = cfg.swapAB;
                         showToast("No se pudo iniciar el juego");
                         pendingLaunchCmd.clear();
                         state = returnTargetState;
