@@ -193,7 +193,7 @@ public:
             bool focused = i == selected;
             GlassCache::drawGlass(r, x, y, cardWidth, cardHeight, 20, focused, th, alpha);
 
-            SDL_Texture* icon = texCache.get(r, !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath);
+            SDL_Texture* icon = texCache.getRounded(r, !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath, 0.18f);
             if (icon) {
                 SDL_SetTextureAlphaMod(icon, 255);
                 SDL_Rect dst{x + (cardWidth - iconSize) / 2, y + 7, iconSize, iconSize};
@@ -233,7 +233,7 @@ public:
         drawText(r, fontSm, "r2", 596, 23, th.textPrimary, true, true, alphaMul);
 
         GlassCache::drawGlass(r, 20, 50, 58, 58, 29, profileFocus == 1, th, alphaMul);
-        SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.get(r, avatarPath);
+        SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
         if (avatar) {
             SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * alphaMul));
             SDL_Rect avatarRect{28, 58, 42, 42};
@@ -296,7 +296,7 @@ public:
             SDL_Color tileGlass = th.cardBg;
             tileGlass.a = hasArtwork ? 28 : (focused || grabbed ? 158 : 112);
             GlassCache::drawGlass(r, cx, cy, cw, ch, 26, focused || grabbed, th, 1.0f, tileGlass);
-            SDL_Texture* tex = texCache.get(r, imgPath);
+            SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.18f);
             if (tex) {
                 SDL_SetTextureAlphaMod(tex, 255);
                 if (hasArtwork || items[i].kind == ItemKind::CustomWidget) {

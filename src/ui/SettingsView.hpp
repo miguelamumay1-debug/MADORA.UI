@@ -12,6 +12,8 @@
 #include <string>
 #include <functional>
 #include <iterator>
+#include <cstdlib>
+#include <ctime>
 
 namespace madora {
 
@@ -59,7 +61,7 @@ public:
         inOptionsPane = false;
         editingOption = false;
 
-        SettingCategory ui{"ui", "Apariencia", "Tema, fondo, iconos y cristal", {}};
+        SettingCategory ui{"ui", "Interfaz de usuario", "Tema, apariencia, pantalla y energía", {}};
         ui.options.push_back({"theme_mode", "Tema", "Cristal claro u oscuro", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
             {"Claro", "Oscuro"}, "", [&cfg, this]() {
                 cfg.darkMode = (optionIntValue("theme_mode") == 1);
@@ -291,7 +293,7 @@ public:
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
         categories.push_back(games);
 
-        SettingCategory collections{"collections", "Colecciones", "Visibilidad, agrupación y orden de juegos", {}};
+        SettingCategory collections{"collections", "Colecciones de juegos", "Visibilidad, agrupación y orden de juegos", {}};
         addSavedToggle(collections, "collection_favorites", "Favoritos", "Mostrar colección automática");
         addSavedToggle(collections, "collection_recent", "Jugados recientemente", "Mostrar colección automática");
         addSavedToggle(collections, "collection_never", "Nunca jugados", "Mostrar colección automática");
@@ -305,7 +307,7 @@ public:
         addSavedToggle(collections, "collection_console_name", "Nombre de consola", "Mostrar consola junto al juego");
         categories.push_back(collections);
 
-        SettingCategory controllers{"controllers", "Mandos", "Asignación, jugadores y atajos", {}};
+        SettingCategory controllers{"controllers", "Controles", "Asignación, jugadores y atajos", {}};
         controllers.options.push_back({"controller_config", "Configurar mando", "Usa el asistente de controles de RetroArch", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
         addSavedCycle(controllers, "controller_players", "Orden de jugadores", "Orden de conexión", {"Automático", "Jugador 1 primero", "Jugador 2 primero"});
         addSavedToggle(controllers, "controller_activity", "Indicador de mando", "Mostrar actividad y batería si el mando lo informa");
@@ -323,9 +325,9 @@ public:
         scraper.options.push_back({"scraper_folder", "Ubicación de medios", "Se leen desde gamelist.xml y las rutas EASYROMS", SettingType::Info, false, 0, 0, 0, {}, "Actualización de biblioteca", nullptr});
         categories.push_back(scraper);
 
-        SettingCategory advanced{"advanced", "Sistema", "Opciones del sistema, actualizaciones y mantenimiento", {}};
-        advanced.options.push_back({"lang", "Idioma", "Idioma de la interfaz", SettingType::Cycle, false, 0, 0, 0,
-            {"Español", "English"}, "", nullptr});
+        SettingCategory advanced{"advanced", "Sistema y opciones avanzadas", "Consola, herramientas, actualizaciones y mantenimiento", {}};
+        advanced.options.push_back({"lang", "Idioma", "Idioma de la interfaz", SettingType::Cycle, false, cfg.language == "English" ? 1 : 0, 0, 0,
+            {"Español", "English"}, "", [&cfg, this]() { cfg.language = optionIntValue("lang") == 1 ? "English" : "Español"; }});
         advanced.options.push_back({"swapab", "Intercambiar A y B", "Invertir confirmar y volver", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
             [&cfg, this]() {
                 cfg.swapAB = optionBoolValue("swapab");
@@ -339,7 +341,17 @@ public:
             [this]() { if (onOpenSetIcon) onOpenSetIcon(); }});
         advanced.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
         advanced.options.push_back({"temp", "Temperatura de CPU", "Temperatura del procesador", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
-        advanced.options.push_back({"timezone", "Zona horaria", "Se hereda de la configuración de dArkOS", SettingType::Info, false, 0, 0, 0, {}, cfg.timezone, nullptr});
+        const std::vector<std::string> timezones = {"America/Bogota", "America/Mexico_City", "America/Argentina/Buenos_Aires", "Europe/Madrid", "UTC"};
+        int timezoneIndex = 0;
+        auto timezoneIt = std::find(timezones.begin(), timezones.end(), cfg.timezone);
+        if (timezoneIt != timezones.end()) timezoneIndex = static_cast<int>(timezoneIt - timezones.begin());
+        advanced.options.push_back({"timezone", "Zona horaria", "Zona local de Madora", SettingType::Cycle, false, timezoneIndex, 0, 0, timezones, "", [&cfg, this, timezones]() {
+            const int idx = std::max(0, std::min(optionIntValue("timezone"), static_cast<int>(timezones.size()) - 1));
+            cfg.timezone = timezones[idx];
+#ifdef __linux__
+            setenv("TZ", cfg.timezone.c_str(), 1); tzset();
+#endif
+        }});
         advanced.options.push_back({"updates", "Actualizar Madora", "Descarga Madora y sus recursos; aplica al reiniciar", SettingType::Action, false, 0, 0, 0, {}, "Requiere Wi-Fi", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "EASYROMS/madora/users", nullptr});
         advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
@@ -358,9 +370,14 @@ public:
                     std::make_move_iterator(source->options.end()));
         };
         mergeCategory("tools", "portmaster");
+        mergeCategory("display", "ui");
+        mergeCategory("quit", "advanced");
+        mergeCategory("portmaster", "advanced");
 
+        // Keep the eight main settings groups in the exact sequence requested:
+        // Games, Collections, UI, Sound, Controllers, Scraper, Network, System.
         const std::vector<std::string> desiredOrder = {
-            "display", "ui", "sound", "network", "games", "portmaster", "advanced", "quit"
+            "games", "collections", "ui", "sound", "controllers", "scraper", "network", "advanced"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());

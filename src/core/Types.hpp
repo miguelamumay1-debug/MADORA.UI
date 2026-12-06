@@ -128,6 +128,8 @@ struct MadoraConfig {
     int bgStyleIdx = 0;
     std::string wallpaperPath;
     std::string avatarPath;
+    std::string profileAge = "";
+    std::vector<std::string> favoriteIds;
     int iconSize = 1;
     int glassStrength = 76;
     int glassRefraction = 58;
@@ -159,7 +161,7 @@ struct MadoraConfig {
     // System
     std::string language = "Español";
     bool swapAB = false;
-    std::string timezone = "UTC-5";
+    std::string timezone = "America/Bogota";
 
     // Store & Paths
     std::string storeRepoUrl = "https://raw.githubusercontent.com/PortsMaster/PortMaster-New/main/ports.json";

@@ -17,18 +17,23 @@ public:
     static constexpr int MAX_USERS = 9;
     PopupTransition anim;
     PopupTransition profileAnim;
-    int oobeStep = 0;       // 0..5
+    static constexpr int OOBE_STEPS = 13;
+    int oobeStep = 0;       // 0..12
     int previousOobeStep = 0;
     bool oobeInitialized = false;
     AnimValue oobeTransition;
     int oobeChoice = 0;     // Used for Language (0=ES,1=EN) & Theme (0=Light,1=Dark)
+    int oobeAvatarIndex = 0;
+    int oobeAgeIndex = 0;
+    int oobeTimezoneIndex = 0;
+    int oobeFavoriteCursor = 0;
     int selectedProfile = 0;
     int lockRecommendationIdx = 0;
     bool lockContinueSelected = true;
     int suspendBtnIdx = 0;  // 0 = Si (A), 1 = No (B)
 
     void setOobeStep(int step) {
-        step = std::max(0, std::min(5, step));
+        step = std::max(0, std::min(OOBE_STEPS - 1, step));
         if (!oobeInitialized) {
             oobeStep = previousOobeStep = step;
             oobeTransition.snap(1.0f);
@@ -51,65 +56,55 @@ public:
         drawText(r, fontSm, clockStr, 575, 29, th.textPrimary, true, true, alpha);
     }
 
-    // 6-step First-Time OOBE (never shown again once completed)
-    void renderOobe(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
-                    const ThemeColors& th, const std::string& clockStr) {
+    // Guided first-run setup with an illustration rail and controller hints.
+    void renderOobe(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+                    const ThemeColors& th, const std::string& clockStr, const std::string& assetsRoot,
+                    const std::string& userName, const std::string& profileAge, const std::string& favoriteTitle) {
         GlassCache::drawBackdrop(r, th);
         renderClockPill(r, fontSm, th, clockStr);
-
-        // Step indicator dots (6 steps)
-        for (int s = 0; s < 6; ++s) {
-            int dx = 260 + s * 22;
-            fillRoundedRect(r, dx, 30, 12, 6, 3, s == oobeStep ? th.focusBorder : th.cardBorder);
-        }
-
-        auto renderStep = [&](int step, float alpha) {
-        if (step == 0) {
-            drawText(r, fontLg, "Bienvenido a R36s", 320, 130, th.textPrimary, true, true, alpha);
-            drawText(r, fontSm, "Una nueva experiencia de uso para tu consola", 320, 168, th.textMuted, true, true, alpha);
-            GlassCache::drawGlass(r, 200, 310, 240, 58, 29, true, th, alpha);
-            drawText(r, fontMd, "empecemos", 320, 339, th.textPrimary, true, true, alpha);
-        } else if (step == 1) {
-            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th, alpha);
-            drawText(r, fontLg, "Términos de uso", 320, 126, th.textPrimary, true, true, alpha);
-            drawText(r, fontSm, "Madora OS es una interfaz personalizada para consolas RK3326.", 320, 184, th.textMuted, true, true, alpha);
-            drawText(r, fontSm, "Cada perfil guarda su propia configuración en EASYROMS/madora/users.", 320, 212, th.textMuted, true, true, alpha);
-            drawText(r, fontSm, "Al continuar aceptas el uso bajo tu propia responsabilidad.", 320, 240, th.textMuted, true, true, alpha);
-            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th, alpha);
-            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true, alpha);
-        } else if (step == 2) {
-            GlassCache::drawGlass(r, 48, 86, 544, 286, 24, false, th, alpha);
-            drawText(r, fontLg, "Términos de uso de ports", 320, 126, th.textPrimary, true, true, alpha);
-            drawText(r, fontSm, "Los ports y PortMaster ejecutan motores nativos en tu consola.", 320, 184, th.textMuted, true, true, alpha);
-            drawText(r, fontSm, "Algunos ports requieren archivos originales de tus juegos legales.", 320, 212, th.textMuted, true, true, alpha);
-            drawText(r, fontSm, "Madora no incluye ROMs ni archivos protegidos por derechos.", 320, 240, th.textMuted, true, true, alpha);
-            GlassCache::drawGlass(r, 190, 302, 260, 48, 24, true, th, alpha);
-            drawText(r, fontMd, "(A) Aceptar y continuar", 320, 326, th.textPrimary, true, true, alpha);
-        } else if (step == 3) {
-            drawText(r, fontLg, "Idioma / Language", 320, 126, th.textPrimary, true, true, alpha);
-            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th, alpha);
-            drawText(r, fontMd, "Español", 205, 254, th.textPrimary, true, true, alpha);
-            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th, alpha);
-            drawText(r, fontMd, "English", 435, 254, th.textPrimary, true, true, alpha);
-            drawText(r, fontSm, "Izquierda/Derecha para elegir · (A) Confirmar", 320, 356, th.textMuted, true, true, alpha);
-        } else if (step == 4) {
-            drawText(r, fontLg, "Modo claro u oscuro", 320, 126, th.textPrimary, true, true, alpha);
-            GlassCache::drawGlass(r, 110, 210, 190, 88, 24, oobeChoice == 0, th, alpha);
-            drawText(r, fontMd, "Claro (Light)", 205, 254, th.textPrimary, true, true, alpha);
-            GlassCache::drawGlass(r, 340, 210, 190, 88, 24, oobeChoice == 1, th, alpha);
-            drawText(r, fontMd, "Oscuro (Dark)", 435, 254, th.textPrimary, true, true, alpha);
-            drawText(r, fontSm, "Izquierda/Derecha para ver · (A) Confirmar", 320, 356, th.textMuted, true, true, alpha);
-        } else {
-            drawText(r, fontLg, "Crea tu cuenta", 320, 130, th.textPrimary, true, true, alpha);
-            drawText(r, fontSm, "Tu perfil guardará tema, juegos, carpetas y partidas.", 320, 172, th.textMuted, true, true, alpha);
-            GlassCache::drawGlass(r, 180, 260, 280, 62, 31, true, th, alpha);
-            drawText(r, fontMd, "(A) Crear usuario", 320, 291, th.textPrimary, true, true, alpha);
-        }
-        };
-        const float progress = easeOutCubic(oobeTransition.current);
-        if (previousOobeStep != oobeStep && oobeTransition.current < 1.0f)
-            renderStep(previousOobeStep, 1.0f - progress);
-        renderStep(oobeStep, progress);
+        static const char* titles[OOBE_STEPS] = {"Bienvenido a Madora", "Tu foto de perfil", "Tu nombre", "Sobre ti", "Juegos favoritos", "Pantalla de inicio", "Idioma", "Zona horaria", "Internet", "Paquetes y actualizaciones", "Términos de uso", "Uso de juegos y ports", "Todo listo"};
+        static const char* details[OOBE_STEPS] = {"Vamos a preparar tu consola paso a paso.", "Elige una de las seis imágenes o carga una propia.", "Crea el nombre que aparecerá en tu perfil.", "Selecciona una edad aproximada; es opcional.", "Escoge un juego para guardarlo como favorito.", "Elige el aspecto de Madora.", "Selecciona el idioma de la interfaz.", "Elige tu zona horaria local.", "Configura la conexión Wi-Fi ahora o más tarde.", "Podrás instalar PortMaster y buscar actualizaciones desde Madora.", "Madora es una interfaz para tu consola. Úsala respetando las normas locales.", "Madora no incluye ROMs. Usa copias y archivos de juego que tengas derecho a utilizar.", "Que cada partida te regale un buen recuerdo. ¡Disfruta Madora!"};
+        static const char* art[OOBE_STEPS] = {"glyph_home.png", "icon_profile.png", "icon_profile.png", "icon_profile.png", "icon_emulators.png", "icon_home.png", "glyph_settings.png", "glyph_settings.png", "glyph_wifi.png", "glyph_store.png", "glyph_settings.png", "icon_ports.png", "madora_wordmark.png"};
+        static const char* avatars[6] = {"1F60A.png", "1F60E.png", "1F60D.png", "1F680.png", "1F3AE.png", "1F47E.png"};
+        const int stepCount = std::max(0, std::min(OOBE_STEPS, oobeStep + 1));
+        drawText(r, fontSm, std::to_string(stepCount) + " / " + std::to_string(OOBE_STEPS), 567, 54, th.textMuted, true, true);
+        for (int s = 0; s < OOBE_STEPS; ++s) fillRoundedRect(r, 32 + s * 43, 28, 35, 4, 2, s == oobeStep ? th.focusBorder : th.cardBorder);
+        GlassCache::drawGlass(r, 28, 76, 180, 326, 24, false, th);
+        const std::string artPath = assetsRoot + "/icons/" + std::string(art[oobeStep]);
+        SDL_Texture* illustration = texCache.getRounded(r, artPath, 0.18f);
+        if (!illustration && oobeStep == 8) illustration = texCache.getRounded(r, assetsRoot + "/icons/icon_settings.png", 0.18f);
+        if (illustration) { SDL_Rect dst{65, 151, 106, 106}; SDL_RenderCopy(r, illustration, nullptr, &dst); }
+        drawText(r, fontSm, "CONFIGURACIÓN", 118, 112, th.textMuted, true, true);
+        drawText(r, fontSm, "Paso " + std::to_string(stepCount), 118, 363, th.textMuted, true, true);
+        GlassCache::drawGlass(r, 226, 76, 386, 326, 24, false, th);
+        drawText(r, fontLg, titles[oobeStep], 248, 117, th.textPrimary, false, true);
+        drawTextWrapped(r, fontSm, details[oobeStep], 248, 144, 334, 3, th.textMuted);
+        if (oobeStep == 1) {
+            for (int i = 0; i < 6; ++i) {
+                int x = 257 + (i % 3) * 96, y = 205 + (i / 3) * 74;
+                GlassCache::drawGlass(r, x, y, 72, 64, 18, i == oobeAvatarIndex, th);
+                SDL_Texture* avatar = texCache.getRounded(r, assetsRoot + "/avatars/" + avatars[i], 0.49f);
+                if (avatar) { SDL_Rect dst{x + 13, y + 5, 46, 46}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
+            }
+            drawText(r, fontSm, "(Y) Subir foto  ·  (A) Elegir", 419, 370, th.textMuted, true, true);
+        } else if (oobeStep == 2) drawText(r, fontMd, "Nombre: " + (userName.empty() ? "Sin elegir" : userName) + "   (A) Editar", 248, 236, th.textPrimary);
+        else if (oobeStep == 3) drawText(r, fontMd, profileAge.empty() ? "Prefiero no indicarla" : profileAge, 248, 236, th.textPrimary);
+        else if (oobeStep == 4) drawText(r, fontMd, favoriteTitle.empty() ? "Elige desde tu biblioteca (izquierda / derecha)" : "Favorito: " + favoriteTitle, 248, 236, th.textPrimary);
+        else if (oobeStep == 5) drawText(r, fontMd, oobeChoice ? "Oscuro" : "Claro", 248, 236, th.textPrimary);
+        else if (oobeStep == 6) drawText(r, fontMd, oobeChoice ? "English" : "Español", 248, 236, th.textPrimary);
+        else if (oobeStep == 7) { static const char* zones[] = {"America/Bogota (UTC−5)", "America/Mexico_City", "America/Argentina/Buenos_Aires", "Europe/Madrid", "UTC"}; drawText(r, fontMd, zones[oobeTimezoneIndex % 5], 248, 236, th.textPrimary); }
+        else if (oobeStep == 8) drawText(r, fontMd, "Pulsa A para abrir la herramienta Wi-Fi", 248, 236, th.textPrimary);
+        else if (oobeStep == 9) drawText(r, fontMd, oobeChoice ? "Buscar actualización de Madora" : "Abrir PortMaster", 248, 236, th.textPrimary);
+        else if (oobeStep == 10 || oobeStep == 11) drawText(r, fontSm, "A para confirmar y continuar · B para volver", 248, 250, th.textPrimary);
+        else if (oobeStep == 12) drawText(r, fontMd, "¡Que lo disfrutes, " + (userName.empty() ? std::string("jugador") : userName) + "!", 248, 236, th.textPrimary);
+        if (oobeStep == 3 || oobeStep == 5 || oobeStep == 6 || oobeStep == 7)
+            drawText(r, fontSm, "← / → para cambiar · A continuar", 248, 300, th.textMuted);
+        else if (oobeStep == 4) drawText(r, fontSm, "← / → elegir juego · Y marcar favorito · A continuar", 248, 300, th.textMuted);
+        else if (oobeStep == 8) drawText(r, fontSm, "A abrir Wi-Fi · Y continuar sin conectar", 248, 300, th.textMuted);
+        else if (oobeStep == 9) drawText(r, fontSm, "← / → elegir · A abrir · Y continuar", 248, 300, th.textMuted);
+        drawText(r, fontSm, "B Atrás       A Continuar", 419, 383, th.textMuted, true, true);
+        const float fade = 1.0f - easeOutCubic(oobeTransition.current);
+        if (fade > 0.01f) fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, fade * 0.28f);
     }
 
     // 14.png: Multi-user profile selector (up to 9 users + "+" button)
@@ -148,7 +143,7 @@ public:
             if (i < (int)users.size()) {
                 SDL_Texture* avatar = nullptr;
                 auto avatarIt = avatarPaths.find(users[i]);
-                if (avatarIt != avatarPaths.end()) avatar = texCache.get(r, avatarIt->second);
+                if (avatarIt != avatarPaths.end()) avatar = texCache.getRounded(r, avatarIt->second, 0.49f);
                 if (avatar) {
                     SDL_SetTextureAlphaMod(avatar, 255);
                     int inset = circleSz / 7;
@@ -231,7 +226,7 @@ public:
                 GlassCache::drawGlass(r, 452, y, 164, 70, 18, selected, th);
                 const auto& item = recommendations[i];
                 const std::string& p = !item.coverPath.empty() ? item.coverPath : item.iconPath;
-                SDL_Texture* icon = p.empty() ? nullptr : texCache.get(r, p);
+                SDL_Texture* icon = p.empty() ? nullptr : texCache.getRounded(r, p, 0.18f);
                 if (icon) { SDL_Rect dst{460, y + 8, 54, 54}; SDL_RenderCopy(r, icon, nullptr, &dst); }
                 std::string title = item.title.size() > 12 ? item.title.substr(0, 10) + "…" : item.title;
                 drawText(r, fontSm, title, 522, y + 20, th.textPrimary, true, true);

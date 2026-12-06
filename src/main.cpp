@@ -138,6 +138,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
     if (!f.is_open()) return;
     cfg.pinnedIds.clear();
     cfg.recentIds.clear();
+    cfg.favoriteIds.clear();
     cfg.homeOrder.clear();
     cfg.folders.clear();
     std::string line;
@@ -154,6 +155,9 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;
             else if (k == "avatar") cfg.avatarPath = v;
+            else if (k == "timezone") cfg.timezone = v;
+            else if (k == "profileAge") cfg.profileAge = v;
+            else if (k == "favorite" && !v.empty()) cfg.favoriteIds.push_back(v);
             else if (k == "iconSize") cfg.iconSize = std::max(0, std::min(2, std::stoi(v)));
             else if (k == "glassStrength") cfg.glassStrength = std::max(0, std::min(100, std::stoi(v)));
             else if (k == "glassRefraction") cfg.glassRefraction = std::max(0, std::min(100, std::stoi(v)));
@@ -200,6 +204,8 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "bgStyleIdx=" << cfg.bgStyleIdx << "\n";
     f << "wallpaper=" << cfg.wallpaperPath << "\n";
     f << "avatar=" << cfg.avatarPath << "\n";
+    f << "timezone=" << cfg.timezone << "\n";
+    f << "profileAge=" << cfg.profileAge << "\n";
     f << "iconSize=" << cfg.iconSize << "\n";
     f << "glassStrength=" << cfg.glassStrength << "\n";
     f << "glassRefraction=" << cfg.glassRefraction << "\n";
@@ -218,6 +224,7 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "swapAB=" << (cfg.swapAB ? 1 : 0) << "\n";
     f << "track=" << trackIdx << "\n";
     for (const auto& id : cfg.pinnedIds) f << "pinned=" << id << "\n";
+    for (const auto& id : cfg.favoriteIds) f << "favorite=" << id << "\n";
     for (const auto& id : cfg.recentIds) f << "recent=" << id << "\n";
     for (const auto& id : cfg.homeOrder) f << "order=" << id << "\n";
     for (const auto& uf : cfg.folders) {
@@ -388,6 +395,9 @@ int main(int argc, char* argv[]) {
 
     int savedTrackIdx = 0;
     if (!isFirstBoot) loadConfig(cfg, savedTrackIdx, cfgPath);
+#ifdef __linux__
+    if (!cfg.timezone.empty()) { setenv("TZ", cfg.timezone.c_str(), 1); tzset(); }
+#endif
 
     SystemBackend::setBrightness(cfg.brightness);
     SystemBackend::setPowerSaver(cfg.powerSaver);
@@ -582,6 +592,7 @@ int main(int argc, char* argv[]) {
     SDL_Texture* transitionBlurTexture = nullptr;
     float transitionFromX = 320.0f, transitionFromY = 218.0f;
     std::string targetIconId;
+    ScreenState avatarReturnState = ScreenState::Home;
 
     auto showToast = [&](const std::string& msg) {
         toastMsg = msg;
@@ -898,6 +909,7 @@ int main(int argc, char* argv[]) {
     };
     settings.onOpenSetAvatar = [&]() {
         settings.anim.close();
+        avatarReturnState = ScreenState::Home;
         filesView.openAvatar(cfg.romsRoot);
         state = ScreenState::Files;
     };
@@ -1004,10 +1016,10 @@ int main(int argc, char* argv[]) {
     };
     filesView.onSetAvatar = [&](const std::string& img) {
         cfg.avatarPath = img;
-        persistNow();
+        if (avatarReturnState != ScreenState::Oobe) persistNow();
         userAvatarPaths[cfg.activeUser] = img;
         filesView.anim.close();
-        state = ScreenState::Home;
+        state = avatarReturnState;
         showToast("Foto de perfil actualizada");
     };
     filesView.onSetIcon = [&](const std::string& img) {
@@ -1109,73 +1121,111 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::Oobe) {
-                if (lockView.oobeStep == 0) {
-                    if (act == NavAction::A || act == NavAction::Start) {
-                        audio.play("select");
-                        lockView.setOobeStep(1);
-                    }
-                } else if (lockView.oobeStep == 1 || lockView.oobeStep == 2) {
-                    if (act == NavAction::A) {
-                        audio.play("select");
-                        lockView.setOobeStep(lockView.oobeStep + 1);
-                        lockView.oobeChoice = 0;
-                    } else if (act == NavAction::B) {
-                        audio.play("back");
-                        lockView.setOobeStep(lockView.oobeStep - 1);
-                    }
-                } else if (lockView.oobeStep == 3) {
-                    if (act == NavAction::Left || act == NavAction::Right) {
-                        lockView.oobeChoice = 1 - lockView.oobeChoice;
-                        audio.play("move");
-                    } else if (act == NavAction::A) {
-                        cfg.language = (lockView.oobeChoice == 0) ? "Español" : "English";
-                        audio.play("select");
-                        lockView.setOobeStep(4);
-                        lockView.oobeChoice = cfg.darkMode ? 1 : 0;
-                    } else if (act == NavAction::B) {
-                        audio.play("back");
-                        lockView.setOobeStep(2);
-                    }
-                } else if (lockView.oobeStep == 4) {
-                    if (act == NavAction::Left || act == NavAction::Right) {
-                        lockView.oobeChoice = 1 - lockView.oobeChoice;
-                        cfg.darkMode = (lockView.oobeChoice == 1);
+                const int step = lockView.oobeStep;
+                auto selectOobeAvatar = [&]() {
+                    static const char* avatars[] = {"1F60A.png", "1F60E.png", "1F60D.png", "1F680.png", "1F3AE.png", "1F47E.png"};
+                    cfg.avatarPath = assetsRoot + "/avatars/" + avatars[lockView.oobeAvatarIndex % 6];
+                };
+                if ((act == NavAction::B) && step > 0) {
+                    audio.play("back");
+                    lockView.setOobeStep(step - 1);
+                    if (step - 1 == 5) lockView.oobeChoice = cfg.darkMode ? 1 : 0;
+                    else if (step - 1 == 6) lockView.oobeChoice = cfg.language == "English" ? 1 : 0;
+                } else if ((step == 1) && (act == NavAction::Left || act == NavAction::Right)) {
+                    lockView.oobeAvatarIndex = (lockView.oobeAvatarIndex + (act == NavAction::Right ? 1 : 5)) % 6;
+                    selectOobeAvatar(); audio.play("move");
+                } else if (step == 1 && act == NavAction::Y) {
+                    avatarReturnState = ScreenState::Oobe;
+                    filesView.openAvatar(cfg.romsRoot);
+                    state = ScreenState::Files;
+                } else if (step == 8 && act == NavAction::Y) {
+                    audio.play("select"); lockView.setOobeStep(9);
+                } else if (step == 3 && (act == NavAction::Left || act == NavAction::Right)) {
+                    lockView.oobeAgeIndex = (lockView.oobeAgeIndex + (act == NavAction::Right ? 1 : 3)) % 4;
+                    static const char* ages[] = {"Prefiero no indicarla", "Menos de 13", "13–17", "18 o más"};
+                    cfg.profileAge = ages[lockView.oobeAgeIndex]; audio.play("move");
+                } else if ((step == 5 || step == 6) && (act == NavAction::Left || act == NavAction::Right)) {
+                    lockView.oobeChoice = 1 - lockView.oobeChoice;
+                    if (step == 5) {
+                        cfg.darkMode = lockView.oobeChoice == 1;
                         theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
                         GlassCache::clear();
-                        audio.play("move");
-                    } else if (act == NavAction::A) {
-                        audio.play("select");
-                        lockView.setOobeStep(5);
-                    } else if (act == NavAction::B) {
-                        audio.play("back");
-                        lockView.setOobeStep(3);
                     }
-                } else if (lockView.oobeStep == 5) {
-                    if (act == NavAction::A) {
+                    audio.play("move");
+                } else if (step == 7 && (act == NavAction::Left || act == NavAction::Right)) {
+                    lockView.oobeTimezoneIndex = (lockView.oobeTimezoneIndex + (act == NavAction::Right ? 1 : 4)) % 5;
+                    static const char* zones[] = {"America/Bogota", "America/Mexico_City", "America/Argentina/Buenos_Aires", "Europe/Madrid", "UTC"};
+                    cfg.timezone = zones[lockView.oobeTimezoneIndex];
+#ifdef __linux__
+                    setenv("TZ", cfg.timezone.c_str(), 1); tzset();
+#endif
+                    audio.play("move");
+                } else if (step == 9 && (act == NavAction::Left || act == NavAction::Right)) {
+                    lockView.oobeChoice = 1 - lockView.oobeChoice;
+                    audio.play("move");
+                } else if (step == 4 && (act == NavAction::Left || act == NavAction::Right)) {
+                    std::vector<AppItem> candidates;
+                    for (const auto& item : allItems) if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame) candidates.push_back(item);
+                    if (!candidates.empty()) lockView.oobeFavoriteCursor = (lockView.oobeFavoriteCursor + (act == NavAction::Right ? 1 : static_cast<int>(candidates.size()) - 1)) % static_cast<int>(candidates.size());
+                    audio.play("move");
+                } else if (step == 4 && act == NavAction::Y) {
+                    std::vector<AppItem> candidates;
+                    for (const auto& item : allItems) if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame) candidates.push_back(item);
+                    if (!candidates.empty()) {
+                        const auto& id = candidates[lockView.oobeFavoriteCursor % candidates.size()].id;
+                        auto it = std::find(cfg.favoriteIds.begin(), cfg.favoriteIds.end(), id);
+                        if (it == cfg.favoriteIds.end()) cfg.favoriteIds.push_back(id); else cfg.favoriteIds.erase(it);
                         audio.play("select");
-                        keyboard.open("Crea tu Cuenta", "m", false,
-                            [&](const std::string& uname) {
-                                std::string finalName = normalizeUserName(uname);
-                                if (finalName.empty()) finalName = "m";
-                                if (fs::exists(usersDir + "/" + finalName + ".cfg")) {
-                                    showToast("Ese usuario ya existe");
-                                    return;
-                                }
-                                std::ofstream fOobe(oobeFlagPath);
-                                if (fOobe.is_open()) fOobe << "1\n";
-                                usersList.clear();
-                                usersList.push_back(finalName);
-                                cfg.activeUser = finalName;
-                                cfgPath = usersDir + "/" + finalName + ".cfg";
-                                persistNow();
-                                rebuildItems();
-                                settings.buildCategories(cfg, audio);
-                                state = ScreenState::Home;
-                            },
-                            nullptr);
-                    } else if (act == NavAction::B) {
-                        audio.play("back");
-                        lockView.setOobeStep(4);
+                    }
+                } else if ((act == NavAction::A || act == NavAction::Start) && step == 2) {
+                    keyboard.open("Nombre de perfil", cfg.activeUser.empty() ? "Jugador" : cfg.activeUser, false,
+                        [&](const std::string& uname) {
+                            std::string finalName = normalizeUserName(uname);
+                            if (finalName.empty()) { showToast("Escribe un nombre para continuar"); return; }
+                            if (fs::exists(usersDir + "/" + finalName + ".cfg") && finalName != cfg.activeUser) { showToast("Ese nombre ya existe"); return; }
+                            cfg.activeUser = finalName;
+                            lockView.setOobeStep(3);
+                        }, nullptr);
+                } else if (step == 9 && act == NavAction::A) {
+                    AppItem packageAction;
+                    packageAction.id = lockView.oobeChoice ? "madora_update" : "ports_hub";
+                    packageAction.title = lockView.oobeChoice ? "Actualizar Madora" : "PortMaster";
+                    packageAction.launchCmd = lockView.oobeChoice ? assetsRoot + "/update_madora.sh" : findPortMasterScript();
+                    if (packageAction.launchCmd.empty() || !fs::is_regular_file(packageAction.launchCmd)) {
+                        showToast(lockView.oobeChoice ? "Actualizador no incluido" : "PortMaster.sh no encontrado");
+                        audio.play("error");
+                    } else requestGameLaunch(packageAction, false, ScreenState::Oobe);
+                } else if (step == 9 && act == NavAction::Y) {
+                    audio.play("select"); lockView.setOobeStep(10);
+                } else if (act == NavAction::A || act == NavAction::Start) {
+                    if (step == 1) selectOobeAvatar();
+                    if (step == 5) cfg.darkMode = lockView.oobeChoice == 1;
+                    if (step == 6) cfg.language = lockView.oobeChoice == 0 ? "Español" : "English";
+                    if (step == 8) {
+                        std::string wifi = SystemBackend::findDarkosWifiScript();
+                        if (!wifi.empty()) { AppItem w; w.id = "oobe_wifi"; w.title = "Wi-Fi"; w.launchCmd = wifi; requestGameLaunch(w, false, ScreenState::Oobe); }
+                        else showToast("Configura Wi-Fi más tarde en Ajustes");
+                    }
+                    if (step == 9) showToast("PortMaster y Actualizar Madora están disponibles desde Inicio");
+                    if (step == 4) {
+                        std::vector<AppItem> candidates;
+                        for (const auto& item : allItems) if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame) candidates.push_back(item);
+                        if (!candidates.empty() && cfg.favoriteIds.empty()) cfg.favoriteIds.push_back(candidates[lockView.oobeFavoriteCursor % candidates.size()].id);
+                    }
+                    if (step == LockAndProfileView::OOBE_STEPS - 1) {
+                        const std::string finalName = normalizeUserName(cfg.activeUser);
+                        cfg.activeUser = finalName.empty() ? "Jugador" : finalName;
+                        for (const auto& favorite : cfg.favoriteIds)
+                            if (std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), favorite) == cfg.pinnedIds.end()) cfg.pinnedIds.push_back(favorite);
+                        std::ofstream fOobe(oobeFlagPath); if (fOobe.is_open()) fOobe << "1\n";
+                        usersList = {cfg.activeUser}; cfgPath = usersDir + "/" + cfg.activeUser + ".cfg";
+                        persistNow(); rebuildItems(); settings.buildCategories(cfg, audio); state = ScreenState::Home;
+                    } else {
+                        audio.play("select");
+                        lockView.setOobeStep(step + 1);
+                        if (step + 1 == 5) lockView.oobeFavoriteCursor = 0;
+                        if (step + 1 == 5 || step + 1 == 6 || step + 1 == 9) lockView.oobeChoice = 0;
+                        if (step + 1 == 7) lockView.oobeTimezoneIndex = 0;
                     }
                 }
                 continue;
@@ -2197,7 +2247,16 @@ int main(int argc, char* argv[]) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
         } else if (state == ScreenState::Oobe) {
-            lockView.renderOobe(renderer, fontLg, fontMd, fontSm, theme, SystemBackend::getClockString(cfg.clock24h));
+            std::string oobeFavoriteTitle;
+            std::vector<AppItem> oobeCandidates;
+            for (const auto& item : allItems) if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame) oobeCandidates.push_back(item);
+            if (!oobeCandidates.empty()) {
+                const int idx = lockView.oobeFavoriteCursor % static_cast<int>(oobeCandidates.size());
+                oobeFavoriteTitle = oobeCandidates[idx].title;
+            }
+            lockView.renderOobe(renderer, texCache, fontLg, fontMd, fontSm, theme,
+                                SystemBackend::getClockString(cfg.clock24h), assetsRoot, cfg.activeUser,
+                                cfg.profileAge, oobeFavoriteTitle);
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::ProfileSelect) {
             lockView.renderProfiles(renderer, texCache, fontLg, fontMd, fontSm, theme, usersList, userAvatarPaths,
@@ -2331,7 +2390,7 @@ int main(int argc, char* argv[]) {
             const float raw = entering ? tintFadeAlpha : (1.0f - tintFadeAlpha);
             const float p = easeOutCubic(clamp01(raw));
             const float veil = entering ? p : (1.0f - p);
-            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {10, 14, 24, 255}, veil * 0.85f);
+            fillRoundedRect(renderer, 0, 0, 640, 480, 0, {10, 14, 24, 255}, veil);
         }
         if (wakeFadeAlpha > 0.0f)
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, wakeFadeAlpha);

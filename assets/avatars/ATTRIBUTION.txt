@@ -1,0 +1,13 @@
+OpenMoji profile avatar artwork
+
+The six default profile images in this directory are OpenMoji color PNG assets:
+- 1F60A: smiling face
+- 1F60E: smiling face with sunglasses
+- 1F60D: smiling face with heart-eyes
+- 1F680: rocket
+- 1F3AE: video game controller
+- 1F47E: alien monster
+
+Source: https://github.com/hfg-gmuend/openmoji
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+The license text is included in OPENMOJI-LICENSE.txt.
