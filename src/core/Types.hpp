@@ -24,6 +24,7 @@ enum class ScreenState {
     EditHome,
     OnScreenKeyboard,
     LaunchingFadeOut,
+    ResumingFadeOut,
     ReturningFadeIn,
     PowerOffFadeOut,
     RebootFadeOut,

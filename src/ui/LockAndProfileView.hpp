@@ -24,6 +24,7 @@ public:
     int oobeChoice = 0;     // Used for Language (0=ES,1=EN) & Theme (0=Light,1=Dark)
     int selectedProfile = 0;
     int lockRecommendationIdx = 0;
+    bool lockContinueSelected = true;
     int suspendBtnIdx = 0;  // 0 = Si (A), 1 = No (B)
 
     void setOobeStep(int step) {
@@ -173,37 +174,60 @@ public:
                           const std::string& activeUser, const std::string& avatarPath,
                           const std::string& clockStr, const std::string& assetsRoot,
                           const std::string& nowPlaying, int availableMemoryMb, SDL_Texture* wallpaperTex = nullptr,
-                          SDL_Texture* pausedFrameTex = nullptr) {
+                          SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
+                          float overlayAlpha = 1.0f) {
+        (void)activeUser; (void)avatarPath; (void)availableMemoryMb;
+        const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
         SDL_Texture* art = nullptr;
-        if (lockRecommendationIdx >= 0 && lockRecommendationIdx < static_cast<int>(recommendations.size())) {
+        if (!isSuspended && lockRecommendationIdx >= 0 && lockRecommendationIdx < static_cast<int>(recommendations.size())) {
             const auto& selected = recommendations[lockRecommendationIdx];
             if (!selected.bgPath.empty()) art = texCache.get(r, selected.bgPath);
             else if (!selected.coverPath.empty()) art = texCache.get(r, selected.coverPath);
         }
-        if (pausedFrameTex) art = pausedFrameTex;
-        if (!art) art = wallpaperTex;
-        GlassCache::drawBackdrop(r, th, art);
-        if (art) {
-            SDL_SetTextureAlphaMod(art, pausedFrameTex ? 105 : 36);
-            SDL_Rect blur1{-8, -6, 656, 492};
-            SDL_RenderCopy(r, art, nullptr, &blur1);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, {235, 242, 248, 255}, pausedFrameTex ? 0.30f : 0.12f);
-            SDL_SetTextureAlphaMod(art, 255);
+        if (pausedFrameTex) {
+            // Render the captured paused game frame at full opacity first so
+            // fading the lockscreen in/out never flashes black or flickers.
+            SDL_SetTextureAlphaMod(pausedFrameTex, 255);
+            SDL_Rect full{0, 0, 640, 480};
+            SDL_RenderCopy(r, pausedFrameTex, nullptr, &full);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.darkMode ? SDL_Color{10, 14, 24, 255} : SDL_Color{235, 242, 248, 255}, 0.56f * alpha);
+        } else {
+            if (!art) art = wallpaperTex;
+            GlassCache::drawBackdrop(r, th, art);
+            if (art) {
+                SDL_SetTextureAlphaMod(art, static_cast<Uint8>(36.0f * alpha));
+                SDL_Rect blur1{-8, -6, 656, 492};
+                SDL_RenderCopy(r, art, nullptr, &blur1);
+                fillRoundedRect(r, 0, 0, 640, 480, 0, {235, 242, 248, 255}, 0.12f * alpha);
+                SDL_SetTextureAlphaMod(art, 255);
+            }
         }
+        if (alpha <= 0.02f) return;
+
         // Fine graph-paper grid and a subtle warm white veil, matching the reference.
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(r, 95, 125, 150, 54);
+        SDL_SetRenderDrawColor(r, 95, 125, 150, static_cast<Uint8>(54.0f * alpha));
         for (int x = 0; x <= 640; x += 20) SDL_RenderDrawLine(r, x, 0, x, 480);
         for (int y = 0; y <= 480; y += 20) SDL_RenderDrawLine(r, 0, y, 640, y);
         SDL_SetRenderDrawColor(r, 30, 48, 65, 255);
         drawText(r, fontLg, clockStr, 42, 56, th.textPrimary, false, true);
+
+        if (isSuspended) {
+            const bool contSel = lockContinueSelected || recommendations.empty();
+            GlassCache::drawGlass(r, 42, 164, 364, 90, 22, contSel, th);
+            std::string title = suspendedTitle.empty() ? "Juego suspendido" : suspendedTitle;
+            if (title.size() > 24) title = title.substr(0, 22) + "…";
+            drawText(r, fontMd, "Continuar", 64, 184, th.textPrimary, false, true);
+            drawText(r, fontSm, title, 64, 214, th.textMuted, false, true);
+            drawText(r, fontSm, "(A) Reanudar", 342, 209, th.focusRing, true, true);
+        }
 
         // Recommendations stay in a vertical rail on the right.
         if (!recommendations.empty()) {
             drawText(r, fontSm, "JUEGOS", 518, 64, th.textMuted, true, true);
             for (int i = 0; i < static_cast<int>(recommendations.size()) && i < 4; ++i) {
                 int y = 86 + i * 82;
-                bool selected = i == lockRecommendationIdx;
+                bool selected = (!isSuspended || !lockContinueSelected) && (i == lockRecommendationIdx);
                 GlassCache::drawGlass(r, 452, y, 164, 70, 18, selected, th);
                 const auto& item = recommendations[i];
                 const std::string& p = !item.coverPath.empty() ? item.coverPath : item.iconPath;
@@ -219,8 +243,6 @@ public:
         if (homeIcon) { SDL_Rect dst{300, 410, 40, 40}; SDL_RenderCopy(r, homeIcon, nullptr, &dst); }
         else drawText(r, fontLg, "⌂", 320, 430, th.textPrimary, true, true);
         drawText(r, fontSm, "pulsa FN dos veces", 320, 394, th.textPrimary, true, true);
-        if (isSuspended && lockRecommendationIdx >= 0 && lockRecommendationIdx < static_cast<int>(recommendations.size()))
-            drawText(r, fontSm, "Reanudar: A", 535, 420, th.textMuted, true, true);
         if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 42, 454, th.textMuted);
     }
 

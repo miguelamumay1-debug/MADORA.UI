@@ -1,0 +1,316 @@
+#pragma once
+#include <SDL2/SDL.h>
+#include <string>
+#include <vector>
+#include <unordered_set>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <algorithm>
+#include <cctype>
+#include <ctime>
+#include <cerrno>
+#include <cstdio>
+
+#ifdef __linux__
+#include <unistd.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <sys/ioctl.h>
+#include <linux/fb.h>
+#endif
+
+namespace fs = std::filesystem;
+
+namespace madora {
+
+struct SessionProcInfo {
+    int pid = 0;
+    int ppid = 0;
+    int pgid = 0;
+    int sid = 0;
+    char state = '?';
+};
+
+class SessionManager {
+public:
+    static std::string logFilePath(const std::string& romsRoot = "/roms") {
+#ifdef __linux__
+        std::error_code ec;
+        std::string dir = romsRoot + "/madora";
+        if (fs::exists(dir, ec)) return dir + "/madora_lifecycle.log";
+        return "/tmp/madora_lifecycle.log";
+#else
+        (void)romsRoot;
+        return "./madora_lifecycle.log";
+#endif
+    }
+
+    static void logEvent(const std::string& romsRoot, const std::string& tag, const std::string& msg) {
+        std::time_t now = std::time(nullptr);
+        std::tm tmBuf{};
+#ifdef _WIN32
+        localtime_s(&tmBuf, &now);
+#else
+        localtime_r(&now, &tmBuf);
+#endif
+        char ts[32];
+        std::snprintf(ts, sizeof(ts), "%04d-%02d-%02d %02d:%02d:%02d",
+                      tmBuf.tm_year + 1900, tmBuf.tm_mon + 1, tmBuf.tm_mday,
+                      tmBuf.tm_hour, tmBuf.tm_min, tmBuf.tm_sec);
+        const std::string line = std::string("[") + ts + "] [" + tag + "] " + msg;
+        SDL_Log("%s", line.c_str());
+        std::ofstream out(logFilePath(romsRoot), std::ios::app);
+        if (out.is_open()) out << line << '\n';
+    }
+
+#ifdef __linux__
+    static std::vector<SessionProcInfo> scanAllProcs() {
+        std::vector<SessionProcInfo> all;
+        std::error_code ec;
+        for (fs::directory_iterator it("/proc", ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string name = it->path().filename().string();
+            if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c); }))
+                continue;
+            int pid = 0;
+            try { pid = std::stoi(name); } catch (...) { continue; }
+            std::ifstream stat(it->path() / "stat");
+            std::string line;
+            if (!std::getline(stat, line)) continue;
+            const auto close = line.rfind(')');
+            if (close == std::string::npos || close + 2 >= line.size()) continue;
+            std::istringstream fields(line.substr(close + 2));
+            char state = 0;
+            long ppid = 0, pgid = 0, sid = 0;
+            if (fields >> state >> ppid >> pgid >> sid) {
+                SessionProcInfo info;
+                info.pid = pid;
+                info.ppid = static_cast<int>(ppid);
+                info.pgid = static_cast<int>(pgid);
+                info.sid = static_cast<int>(sid);
+                info.state = state;
+                all.push_back(info);
+            }
+        }
+        return all;
+    }
+
+    // Finds every process belonging to the game session, including descendants
+    // that changed process group or session.
+    static std::vector<SessionProcInfo> listSessionTree(pid_t sessionId) {
+        std::vector<SessionProcInfo> matched;
+        if (sessionId <= 1) return matched;
+        const auto all = scanAllProcs();
+        std::unordered_set<int> tracked;
+        tracked.insert(static_cast<int>(sessionId));
+        for (const auto& p : all) {
+            if (p.sid == sessionId || p.pgid == sessionId || p.pid == sessionId) {
+                tracked.insert(p.pid);
+            }
+        }
+        bool added = true;
+        while (added) {
+            added = false;
+            for (const auto& p : all) {
+                if (tracked.count(p.ppid) && !tracked.count(p.pid)) {
+                    tracked.insert(p.pid);
+                    added = true;
+                }
+            }
+        }
+        for (const auto& p : all) {
+            if (tracked.count(p.pid)) matched.push_back(p);
+        }
+        return matched;
+    }
+
+    static bool isLiveState(char state) {
+        return state != 'Z' && state != 'X';
+    }
+
+    static bool isStoppedState(char state) {
+        return state == 'T' || state == 't';
+    }
+
+    static bool isSessionAlive(pid_t sessionId) {
+        for (const auto& p : listSessionTree(sessionId)) {
+            if (isLiveState(p.state)) return true;
+        }
+        return false;
+    }
+
+    static bool signalSessionTree(pid_t sessionId, int sig) {
+        if (sessionId <= 1) return false;
+        bool sent = (kill(-sessionId, sig) == 0);
+        for (const auto& p : listSessionTree(sessionId)) {
+            if (isLiveState(p.state) && kill(p.pid, sig) == 0) sent = true;
+        }
+        return sent;
+    }
+
+    static bool suspendSession(pid_t sessionId) {
+        if (sessionId <= 1 || !isSessionAlive(sessionId)) return false;
+        signalSessionTree(sessionId, SIGSTOP);
+        for (int attempt = 0; attempt < 25; ++attempt) {
+            const auto tree = listSessionTree(sessionId);
+            bool anyLive = false;
+            bool allStopped = true;
+            for (const auto& p : tree) {
+                if (!isLiveState(p.state)) continue;
+                anyLive = true;
+                if (!isStoppedState(p.state)) {
+                    allStopped = false;
+                    kill(p.pid, SIGSTOP);
+                }
+            }
+            if (!anyLive) return false;
+            if (allStopped) return true;
+            usleep(20000);
+        }
+        const auto finalTree = listSessionTree(sessionId);
+        bool anyLive = false;
+        for (const auto& p : finalTree) {
+            if (!isLiveState(p.state)) continue;
+            anyLive = true;
+            if (!isStoppedState(p.state)) return false;
+        }
+        return anyLive;
+    }
+
+    static bool resumeSession(pid_t sessionId) {
+        if (sessionId <= 1 || !isSessionAlive(sessionId)) return false;
+        signalSessionTree(sessionId, SIGCONT);
+        for (int attempt = 0; attempt < 25; ++attempt) {
+            const auto tree = listSessionTree(sessionId);
+            bool anyLive = false;
+            bool anyStopped = false;
+            for (const auto& p : tree) {
+                if (!isLiveState(p.state)) continue;
+                anyLive = true;
+                if (isStoppedState(p.state)) {
+                    anyStopped = true;
+                    kill(p.pid, SIGCONT);
+                }
+            }
+            if (!anyLive) return false;
+            if (!anyStopped) return true;
+            usleep(20000);
+        }
+        const auto finalTree = listSessionTree(sessionId);
+        bool anyLive = false;
+        for (const auto& p : finalTree) {
+            if (!isLiveState(p.state)) continue;
+            anyLive = true;
+            if (isStoppedState(p.state)) return false;
+        }
+        return anyLive;
+    }
+
+    static bool terminateSession(pid_t sessionId) {
+        if (sessionId <= 1) return false;
+        // Wake stopped processes first so SIGTERM can flush SRAM/saves cleanly.
+        signalSessionTree(sessionId, SIGCONT);
+        usleep(10000);
+        signalSessionTree(sessionId, SIGTERM);
+        for (int attempt = 0; attempt < 32; ++attempt) {
+            if (!isSessionAlive(sessionId)) break;
+            usleep(25000);
+        }
+        if (isSessionAlive(sessionId)) {
+            signalSessionTree(sessionId, SIGKILL);
+            for (int attempt = 0; attempt < 40; ++attempt) {
+                if (!isSessionAlive(sessionId)) break;
+                usleep(10000);
+            }
+        }
+        int status = 0;
+        while (waitpid(sessionId, &status, WNOHANG) < 0 && errno == EINTR) {}
+        return !isSessionAlive(sessionId);
+    }
+
+    static SDL_Texture* captureFramebuffer(SDL_Renderer* renderer, pid_t sessionId, std::string& outTempPath) {
+        outTempPath.clear();
+        if (!renderer) return nullptr;
+        int fb = open("/dev/fb0", O_RDONLY);
+        if (fb < 0) return nullptr;
+
+        struct fb_var_screeninfo vinfo{};
+        struct fb_fix_screeninfo finfo{};
+        if (ioctl(fb, FBIOGET_VSCREENINFO, &vinfo) < 0 || ioctl(fb, FBIOGET_FSCREENINFO, &finfo) < 0) {
+            close(fb);
+            return nullptr;
+        }
+        if (vinfo.xres == 0 || vinfo.yres == 0 || (vinfo.bits_per_pixel != 16 && vinfo.bits_per_pixel != 24 && vinfo.bits_per_pixel != 32) || finfo.line_length == 0) {
+            close(fb);
+            return nullptr;
+        }
+
+        const size_t stride = finfo.line_length;
+        const size_t totalBytes = stride * vinfo.yres;
+        const off_t offset = static_cast<off_t>(vinfo.yoffset) * static_cast<off_t>(stride);
+        std::vector<uint8_t> raw(totalBytes);
+        size_t readTotal = 0;
+        while (readTotal < totalBytes) {
+            ssize_t n = pread(fb, raw.data() + readTotal, totalBytes - readTotal, offset + static_cast<off_t>(readTotal));
+            if (n <= 0) break;
+            readTotal += static_cast<size_t>(n);
+        }
+        close(fb);
+        if (readTotal < totalBytes) return nullptr;
+
+        SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, static_cast<int>(vinfo.xres), static_cast<int>(vinfo.yres), 32, SDL_PIXELFORMAT_RGBA32);
+        if (!surf) return nullptr;
+
+        bool hasNonBlack = false;
+        const int bpp = static_cast<int>(vinfo.bits_per_pixel / 8);
+        for (uint32_t y = 0; y < vinfo.yres; ++y) {
+            const uint8_t* srcRow = raw.data() + y * stride;
+            uint8_t* dstRow = static_cast<uint8_t*>(surf->pixels) + y * surf->pitch;
+            for (uint32_t x = 0; x < vinfo.xres; ++x) {
+                uint8_t r = 0, g = 0, b = 0;
+                const uint8_t* px = srcRow + x * bpp;
+                if (vinfo.bits_per_pixel == 16) {
+                    uint16_t val = static_cast<uint16_t>(px[0] | (px[1] << 8));
+                    r = static_cast<uint8_t>(((val >> 11) & 0x1F) * 255 / 31);
+                    g = static_cast<uint8_t>(((val >> 5) & 0x3F) * 255 / 63);
+                    b = static_cast<uint8_t>((val & 0x1F) * 255 / 31);
+                } else if (vinfo.bits_per_pixel == 24) {
+                    b = px[0]; g = px[1]; r = px[2];
+                } else {
+                    uint32_t val = static_cast<uint32_t>(px[0] | (px[1] << 8) | (px[2] << 16) | (px[3] << 24));
+                    auto extract = [&](const fb_bitfield& bf, uint8_t fallbackShift) -> uint8_t {
+                        uint32_t shift = bf.length > 0 ? bf.offset : fallbackShift;
+                        uint32_t len = bf.length > 0 ? bf.length : 8;
+                        uint32_t mask = (1U << len) - 1U;
+                        return static_cast<uint8_t>(((val >> shift) & mask) * 255U / mask);
+                    };
+                    r = extract(vinfo.red, 16);
+                    g = extract(vinfo.green, 8);
+                    b = extract(vinfo.blue, 0);
+                }
+                if ((x & 15) == 0 && (y & 15) == 0 && (r > 4 || g > 4 || b > 4)) hasNonBlack = true;
+                dstRow[x * 4 + 0] = r;
+                dstRow[x * 4 + 1] = g;
+                dstRow[x * 4 + 2] = b;
+                dstRow[x * 4 + 3] = 255;
+            }
+        }
+
+        if (!hasNonBlack) {
+            SDL_FreeSurface(surf);
+            return nullptr;
+        }
+
+        outTempPath = "/tmp/madora_suspend_" + std::to_string(sessionId) + ".bmp";
+        if (SDL_SaveBMP(surf, outTempPath.c_str()) != 0) {
+            outTempPath.clear();
+        }
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
+        SDL_FreeSurface(surf);
+        return tex;
+    }
+#endif
+};
+
+} // namespace madora

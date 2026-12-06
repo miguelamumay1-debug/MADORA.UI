@@ -57,6 +57,44 @@ public:
     std::function<void()> onStartSelectPress;
     float uninstallHoldProgress = 0.0f; // 0..1 while holding FN+R2
 
+    void resetStartSelectChord() {
+        startHeld = false;
+        selectHeld = false;
+        startPressedThisPoll = false;
+        selectPressedThisPoll = false;
+        lastStartDownMs_ = 0;
+        lastSelectDownMs_ = 0;
+        chordFired_ = false;
+    }
+
+    // Detects START + SELECT as a combination with a brief window (220 ms)
+    // without triggering on a single START or SELECT press.
+    bool pollStartSelectChord(Uint32 windowMs = 220) {
+        const Uint32 now = SDL_GetTicks();
+        if (startPressedThisPoll) lastStartDownMs_ = now;
+        if (selectPressedThisPoll) lastSelectDownMs_ = now;
+
+        if (!startHeld && !selectHeld && !startPressedThisPoll && !selectPressedThisPoll) {
+            chordFired_ = false;
+            return false;
+        }
+        if (chordFired_) return false;
+
+        const bool simultaneous = startHeld && selectHeld;
+        const bool startMatchedRecentSelect = startPressedThisPoll &&
+            (selectHeld || (lastSelectDownMs_ != 0 && static_cast<Uint32>(now - lastSelectDownMs_) <= windowMs));
+        const bool selectMatchedRecentStart = selectPressedThisPoll &&
+            (startHeld || (lastStartDownMs_ != 0 && static_cast<Uint32>(now - lastStartDownMs_) <= windowMs));
+
+        if (simultaneous || startMatchedRecentSelect || selectMatchedRecentStart) {
+            chordFired_ = true;
+            lastStartDownMs_ = 0;
+            lastSelectDownMs_ = 0;
+            return true;
+        }
+        return false;
+    }
+
     void init() {
 #ifdef __linux__
         openAllEvdev();
@@ -175,6 +213,9 @@ public:
     }
 
 private:
+    Uint32 lastStartDownMs_ = 0;
+    Uint32 lastSelectDownMs_ = 0;
+    bool chordFired_ = false;
     bool dirHeld_[4] = {false, false, false, false}; // Up, Down, Left, Right
     float dirTimer_[4] = {0, 0, 0, 0};
     bool dirFirstRepeat_[4] = {true, true, true, true};

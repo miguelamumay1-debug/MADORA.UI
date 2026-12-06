@@ -25,6 +25,7 @@
 #include "core/PortManager.hpp"
 #include "core/EmulatorManager.hpp"
 #include "core/InputManager.hpp"
+#include "core/SessionManager.hpp"
 #include "ui/Animations.hpp"
 #include "ui/DrawUtils.hpp"
 #include "ui/TextureCache.hpp"
@@ -38,64 +39,6 @@
 
 using namespace madora;
 namespace fs = std::filesystem;
-
-#ifdef __linux__
-static std::vector<std::pair<pid_t, char>> listSessionProcesses(pid_t sessionId) {
-    std::vector<std::pair<pid_t, char>> members;
-    std::error_code ec;
-    for (fs::directory_iterator it("/proc", ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c); })) continue;
-        const pid_t pid = static_cast<pid_t>(std::strtol(name.c_str(), nullptr, 10));
-        std::ifstream stat(it->path() / "stat");
-        std::string line;
-        if (!std::getline(stat, line)) continue;
-        const auto close = line.rfind(')');
-        if (close == std::string::npos || close + 2 >= line.size()) continue;
-        std::istringstream fields(line.substr(close + 2));
-        char state = 0;
-        long parent = 0, group = 0, session = 0;
-        if (fields >> state >> parent >> group >> session && session == sessionId)
-            members.emplace_back(pid, state);
-    }
-    return members;
-}
-
-static bool signalGameSession(pid_t sessionId, int signal) {
-    bool sent = kill(-sessionId, signal) == 0;
-    for (const auto& member : listSessionProcesses(sessionId))
-        if (kill(member.first, signal) == 0) sent = true;
-    return sent;
-}
-
-static bool terminateGameSession(pid_t sessionId) {
-    if (sessionId <= 1) return false;
-    signalGameSession(sessionId, SIGTERM);
-    for (int attempt = 0; attempt < 32; ++attempt) {
-        const auto members = listSessionProcesses(sessionId);
-        const bool alive = std::any_of(members.begin(), members.end(), [](const auto& member) {
-            return member.second != 'Z' && member.second != 'X';
-        });
-        if (!alive) break;
-        usleep(25000);
-    }
-    signalGameSession(sessionId, SIGKILL);
-    for (int attempt = 0; attempt < 20; ++attempt) {
-        const auto members = listSessionProcesses(sessionId);
-        const bool alive = std::any_of(members.begin(), members.end(), [](const auto& member) {
-            return member.second != 'Z' && member.second != 'X';
-        });
-        if (!alive) break;
-        usleep(10000);
-    }
-    int status = 0;
-    while (waitpid(sessionId, &status, WNOHANG) < 0 && errno == EINTR) {}
-    const auto remaining = listSessionProcesses(sessionId);
-    return std::none_of(remaining.begin(), remaining.end(), [](const auto& member) {
-        return member.second != 'Z' && member.second != 'X';
-    });
-}
-#endif
 
 static std::string findAssetsRoot() {
     if (fs::exists("./assets")) return "./assets";
@@ -491,9 +434,25 @@ int main(int argc, char* argv[]) {
     std::string suspendedId;
     std::string suspendedTitle;
     std::string suspendedFramePath;
+    SDL_Texture* suspendedFrameTex = nullptr;
     AppItem queuedLaunchItem;
     bool queuedIsRom = false;
     ScreenState queuedReturnState = ScreenState::Home;
+
+    auto clearSuspendedState = [&]() {
+        if (suspendedFrameTex) {
+            SDL_DestroyTexture(suspendedFrameTex);
+            suspendedFrameTex = nullptr;
+        }
+        if (!suspendedFramePath.empty()) {
+            std::error_code ec;
+            fs::remove(suspendedFramePath, ec);
+            suspendedFramePath.clear();
+        }
+        suspendedPid = -1;
+        suspendedId.clear();
+        suspendedTitle.clear();
+    };
 
     auto rebuildItems = [&]() {
         allItems.clear();
@@ -654,6 +613,7 @@ int main(int argc, char* argv[]) {
 
     auto enterLockscreen = [&]() {
         rebuildLockRecommendations();
+        lockView.lockContinueSelected = (suspendedPid > 0);
         lockView.lockRecommendationIdx = 0;
         lockView.anim.open();
         state = ScreenState::Lockscreen;
@@ -804,7 +764,54 @@ int main(int argc, char* argv[]) {
         persistNow();
     };
 
+    auto resumeSuspendedGame = [&]() {
+#ifdef __linux__
+        if (suspendedPid <= 0 || !SessionManager::isSessionAlive(suspendedPid)) {
+            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Suspended session already ended title=\"" + suspendedTitle + "\" session=" + std::to_string(suspendedPid));
+            clearSuspendedState();
+            showToast("El juego ya se cerró");
+            state = ScreenState::Home;
+            return;
+        }
+        SessionManager::logEvent(cfg.romsRoot, "RESUME", "Resuming title=\"" + suspendedTitle + "\" session=" + std::to_string(suspendedPid));
+        if (!SessionManager::resumeSession(suspendedPid)) {
+            SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to resume session=" + std::to_string(suspendedPid));
+            audio.play("error");
+            showToast("No se pudo reanudar el juego; puedes cerrarlo");
+            queuedLaunchItem = AppItem{};
+            lockView.suspendBtnIdx = 0;
+            state = ScreenState::SuspendPrompt;
+            return;
+        }
+        audio.play("select");
+        tintFadeAlpha = 0.0f;
+        state = ScreenState::ResumingFadeOut;
+#else
+        audio.play("select");
+        state = ScreenState::Home;
+#endif
+    };
+
     auto requestGameLaunch = [&](const AppItem& item, bool isRom, ScreenState retState) {
+#ifdef __linux__
+        if (suspendedPid > 0) {
+            if (SessionManager::isSessionAlive(suspendedPid)) {
+                if (!item.id.empty() && item.id == suspendedId) {
+                    resumeSuspendedGame();
+                    return;
+                }
+                queuedLaunchItem = item;
+                queuedIsRom = isRom;
+                queuedReturnState = retState;
+                lockView.suspendBtnIdx = 0;
+                audio.play("open");
+                state = ScreenState::SuspendPrompt;
+                return;
+            }
+            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Cleared dead suspended session=" + std::to_string(suspendedPid));
+            clearSuspendedState();
+        }
+#endif
         prepareAppTransition(item);
         audio.play("open");
         recordRecent(item.id);
@@ -1061,7 +1068,145 @@ int main(int argc, char* argv[]) {
                 continue;
             }
 
-            if (state == ScreenState::BootIntro) {
+            auto watchRunningGameSession = [&](bool isResume) {
+            bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
+            int curTrk = audio.currentTrackIdx;
+            input.shutdown();
+            audio.shutdown();
+            SDL_HideWindow(window);
+            if (keepMusic) audio.startExternalBgMusic();
+
+#ifdef __linux__
+            if (suspendedPid > 0) {
+                const pid_t gameGroup = suspendedPid;
+                InputManager supInput;
+                supInput.init();
+                supInput.resetStartSelectChord();
+                bool suspendedNow = false;
+                bool suspendFailed = false;
+                bool selfExited = false;
+                bool leaderExited = false;
+                const Uint32 gameStartedAt = SDL_GetTicks();
+                bool gamePowerProfileApplied = isResume;
+                int sessionCheckCounter = 0;
+
+                while (true) {
+                    std::vector<NavAction> sa;
+                    bool sq = false;
+                    supInput.poll(0.002f, sa, sq);
+
+                    if (supInput.pollStartSelectChord(220)) {
+                        // Strict order: capture -> pause session -> show lockscreen
+                        std::string capPath;
+                        SDL_Texture* capTex = SessionManager::captureFramebuffer(renderer, gameGroup, capPath);
+                        if (capTex) {
+                            if (suspendedFrameTex) SDL_DestroyTexture(suspendedFrameTex);
+                            suspendedFrameTex = capTex;
+                            if (!suspendedFramePath.empty() && suspendedFramePath != capPath) {
+                                std::error_code ec;
+                                fs::remove(suspendedFramePath, ec);
+                            }
+                            suspendedFramePath = capPath;
+                        }
+                        if (SessionManager::suspendSession(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capTex ? "yes" : "no"));
+                            suspendedNow = true;
+                            break;
+                        }
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited during suspend attempt session=" + std::to_string(gameGroup));
+                            selfExited = true;
+                            break;
+                        }
+                        SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to suspend session=" + std::to_string(gameGroup));
+                        suspendFailed = true;
+                        break;
+                    }
+
+                    // dArkOS launch scripts set performance mode on start.
+                    // Reapply the user's battery choice after game startup.
+                    if (cfg.powerSaver && !gamePowerProfileApplied &&
+                        static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) >= 1800) {
+                        SystemBackend::setPowerSaver(true);
+                        gamePowerProfileApplied = true;
+                    }
+
+                    if (!leaderExited) {
+                        int st = 0;
+                        pid_t res = waitpid(gameGroup, &st, WNOHANG);
+                        if (res == gameGroup || (res < 0 && errno != EINTR && errno != ECHILD))
+                            leaderExited = true;
+                        else if (res < 0 && errno == ECHILD)
+                            leaderExited = true;
+                    }
+                    if (++sessionCheckCounter >= 50) {
+                        sessionCheckCounter = 0;
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
+                            selfExited = true;
+                            break;
+                        }
+                    }
+                    usleep(1000);
+                }
+                supInput.shutdown();
+                audio.stopExternalBgMusic();
+                SDL_ShowWindow(window);
+                SDL_RaiseWindow(window);
+
+                audio.currentTrackIdx = curTrk;
+                audio.bgmInGames = cfg.bgmInGames;
+                audio.init(assetsRoot, cfg.romsRoot);
+                audio.setMasterVolume(cfg.systemVolume);
+                audio.setBgmEnabled(cfg.bgmEnabled);
+                audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                audio.resumeBgm();
+                SystemBackend::setPowerSaver(cfg.powerSaver);
+                input.init();
+                input.swapAB = cfg.swapAB;
+                input.resetStartSelectChord();
+                SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+                lastTick = SDL_GetPerformanceCounter();
+
+                if (suspendedNow) {
+                    enterLockscreen();
+                } else if (suspendFailed) {
+                    showToast("No se pudo suspender el juego; puedes cerrarlo aquí");
+                    queuedLaunchItem = AppItem{};
+                    lockView.suspendBtnIdx = 0;
+                    state = ScreenState::SuspendPrompt;
+                } else {
+                    (void)selfExited;
+                    clearSuspendedState();
+                    rebuildItems();
+                    tintFadeAlpha = 1.0f;
+                    state = ScreenState::ReturningFadeIn;
+                }
+            }
+#else
+            (void)isResume;
+            audio.stopExternalBgMusic();
+            SDL_ShowWindow(window);
+            SDL_RaiseWindow(window);
+            audio.currentTrackIdx = curTrk;
+            audio.bgmInGames = cfg.bgmInGames;
+            audio.init(assetsRoot, cfg.romsRoot);
+            audio.setMasterVolume(cfg.systemVolume);
+            audio.setBgmEnabled(cfg.bgmEnabled);
+            audio.setSfxEnabled(cfg.uiSoundsEnabled);
+            audio.resumeBgm();
+            SystemBackend::setPowerSaver(cfg.powerSaver);
+            input.init();
+            input.swapAB = cfg.swapAB;
+            input.resetStartSelectChord();
+            SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+            lastTick = SDL_GetPerformanceCounter();
+            tintFadeAlpha = 1.0f;
+            state = ScreenState::ReturningFadeIn;
+#endif
+        };
+
+        if (state == ScreenState::BootIntro) {
                 if ((act == NavAction::A || act == NavAction::Start) && bootTimer > 0.5f) {
                     bootTimer = 2.6f;
                 }
@@ -1215,15 +1360,32 @@ int main(int argc, char* argv[]) {
                         lockFnTapWindow = 0.65f;
                         audio.play("move");
                     }
-                } else if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
-                    int count = static_cast<int>(lockRecommendations.size());
-                    if (count > 0) {
-                        int step = (act == NavAction::Down || act == NavAction::Right) ? 1 : -1;
-                        lockView.lockRecommendationIdx = (lockView.lockRecommendationIdx + step + count) % count;
+                } else if (act == NavAction::Left || act == NavAction::Right) {
+                    if (suspendedPid > 0 && !lockRecommendations.empty()) {
+                        lockView.lockContinueSelected = !lockView.lockContinueSelected;
+                        audio.play("move");
                     }
-                    audio.play("move");
+                } else if (act == NavAction::Up || act == NavAction::Down) {
+                    int count = static_cast<int>(lockRecommendations.size());
+                    if (suspendedPid > 0 && lockView.lockContinueSelected) {
+                        if (count > 0 && act == NavAction::Down) {
+                            lockView.lockContinueSelected = false;
+                            lockView.lockRecommendationIdx = 0;
+                            audio.play("move");
+                        }
+                    } else if (count > 0) {
+                        int step = (act == NavAction::Down) ? 1 : -1;
+                        if (suspendedPid > 0 && lockView.lockRecommendationIdx == 0 && step < 0) {
+                            lockView.lockContinueSelected = true;
+                        } else {
+                            lockView.lockRecommendationIdx = (lockView.lockRecommendationIdx + step + count) % count;
+                        }
+                        audio.play("move");
+                    }
                 } else if (act == NavAction::A) {
-                    if (!lockRecommendations.empty()) {
+                    if (suspendedPid > 0 && (lockView.lockContinueSelected || lockRecommendations.empty())) {
+                        resumeSuspendedGame();
+                    } else if (!lockRecommendations.empty()) {
                         int idx = std::max(0, std::min(lockView.lockRecommendationIdx, static_cast<int>(lockRecommendations.size()) - 1));
                         const auto chosen = lockRecommendations[idx];
                         requestGameLaunch(chosen, chosen.id.rfind("rom_", 0) == 0, ScreenState::Home);
@@ -1244,16 +1406,22 @@ int main(int argc, char* argv[]) {
 #ifdef __linux__
                         if (suspendedPid > 0) {
                             const pid_t oldGameGroup = suspendedPid;
-                            signalGameSession(oldGameGroup, SIGKILL);
-                            waitpid(oldGameGroup, nullptr, 0);
-                            for (int attempt = 0; attempt < 100 && !listSessionProcesses(oldGameGroup).empty(); ++attempt)
-                                usleep(5000);
+                            SessionManager::logEvent(cfg.romsRoot, "TERMINATE", "Closing suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(oldGameGroup));
+                            if (!SessionManager::terminateSession(oldGameGroup)) {
+                                SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to terminate session=" + std::to_string(oldGameGroup));
+                                audio.play("error");
+                                showToast("No se pudo cerrar el juego anterior");
+                                continue;
+                            }
                         }
 #endif
-                        suspendedPid = -1;
-                        suspendedId.clear();
-                        suspendedTitle.clear();
-                        requestGameLaunch(queuedLaunchItem, queuedIsRom, queuedReturnState);
+                        clearSuspendedState();
+                        if (!queuedLaunchItem.id.empty() || !queuedLaunchItem.launchCmd.empty()) {
+                            requestGameLaunch(queuedLaunchItem, queuedIsRom, queuedReturnState);
+                        } else {
+                            audio.play("select");
+                            state = ScreenState::Home;
+                        }
                     } else {
                         audio.play("back");
                         state = queuedReturnState;
@@ -1743,6 +1911,144 @@ int main(int argc, char* argv[]) {
         }
         hudFill.update(dt);
 
+        auto watchRunningGameSession = [&](bool isResume) {
+            bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
+            int curTrk = audio.currentTrackIdx;
+            input.shutdown();
+            audio.shutdown();
+            SDL_HideWindow(window);
+            if (keepMusic) audio.startExternalBgMusic();
+
+#ifdef __linux__
+            if (suspendedPid > 0) {
+                const pid_t gameGroup = suspendedPid;
+                InputManager supInput;
+                supInput.init();
+                supInput.resetStartSelectChord();
+                bool suspendedNow = false;
+                bool suspendFailed = false;
+                bool selfExited = false;
+                bool leaderExited = false;
+                const Uint32 gameStartedAt = SDL_GetTicks();
+                bool gamePowerProfileApplied = isResume;
+                int sessionCheckCounter = 0;
+
+                while (true) {
+                    std::vector<NavAction> sa;
+                    bool sq = false;
+                    supInput.poll(0.002f, sa, sq);
+
+                    if (supInput.pollStartSelectChord(220)) {
+                        // Strict order: capture -> pause session -> show lockscreen
+                        std::string capPath;
+                        SDL_Texture* capTex = SessionManager::captureFramebuffer(renderer, gameGroup, capPath);
+                        if (capTex) {
+                            if (suspendedFrameTex) SDL_DestroyTexture(suspendedFrameTex);
+                            suspendedFrameTex = capTex;
+                            if (!suspendedFramePath.empty() && suspendedFramePath != capPath) {
+                                std::error_code ec;
+                                fs::remove(suspendedFramePath, ec);
+                            }
+                            suspendedFramePath = capPath;
+                        }
+                        if (SessionManager::suspendSession(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capTex ? "yes" : "no"));
+                            suspendedNow = true;
+                            break;
+                        }
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited during suspend attempt session=" + std::to_string(gameGroup));
+                            selfExited = true;
+                            break;
+                        }
+                        SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to suspend session=" + std::to_string(gameGroup));
+                        suspendFailed = true;
+                        break;
+                    }
+
+                    // dArkOS launch scripts set performance mode on start.
+                    // Reapply the user's battery choice after game startup.
+                    if (cfg.powerSaver && !gamePowerProfileApplied &&
+                        static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) >= 1800) {
+                        SystemBackend::setPowerSaver(true);
+                        gamePowerProfileApplied = true;
+                    }
+
+                    if (!leaderExited) {
+                        int st = 0;
+                        pid_t res = waitpid(gameGroup, &st, WNOHANG);
+                        if (res == gameGroup || (res < 0 && errno != EINTR && errno != ECHILD))
+                            leaderExited = true;
+                        else if (res < 0 && errno == ECHILD)
+                            leaderExited = true;
+                    }
+                    if (++sessionCheckCounter >= 50) {
+                        sessionCheckCounter = 0;
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
+                            selfExited = true;
+                            break;
+                        }
+                    }
+                    usleep(1000);
+                }
+                supInput.shutdown();
+                audio.stopExternalBgMusic();
+                SDL_ShowWindow(window);
+                SDL_RaiseWindow(window);
+
+                audio.currentTrackIdx = curTrk;
+                audio.bgmInGames = cfg.bgmInGames;
+                audio.init(assetsRoot, cfg.romsRoot);
+                audio.setMasterVolume(cfg.systemVolume);
+                audio.setBgmEnabled(cfg.bgmEnabled);
+                audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                audio.resumeBgm();
+                SystemBackend::setPowerSaver(cfg.powerSaver);
+                input.init();
+                input.swapAB = cfg.swapAB;
+                input.resetStartSelectChord();
+                SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+                lastTick = SDL_GetPerformanceCounter();
+
+                if (suspendedNow) {
+                    enterLockscreen();
+                } else if (suspendFailed) {
+                    showToast("No se pudo suspender el juego; puedes cerrarlo aquí");
+                    queuedLaunchItem = AppItem{};
+                    lockView.suspendBtnIdx = 0;
+                    state = ScreenState::SuspendPrompt;
+                } else {
+                    (void)selfExited;
+                    clearSuspendedState();
+                    rebuildItems();
+                    tintFadeAlpha = 1.0f;
+                    state = ScreenState::ReturningFadeIn;
+                }
+            }
+#else
+            (void)isResume;
+            audio.stopExternalBgMusic();
+            SDL_ShowWindow(window);
+            SDL_RaiseWindow(window);
+            audio.currentTrackIdx = curTrk;
+            audio.bgmInGames = cfg.bgmInGames;
+            audio.init(assetsRoot, cfg.romsRoot);
+            audio.setMasterVolume(cfg.systemVolume);
+            audio.setBgmEnabled(cfg.bgmEnabled);
+            audio.setSfxEnabled(cfg.uiSoundsEnabled);
+            audio.resumeBgm();
+            SystemBackend::setPowerSaver(cfg.powerSaver);
+            input.init();
+            input.swapAB = cfg.swapAB;
+            input.resetStartSelectChord();
+            SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+            lastTick = SDL_GetPerformanceCounter();
+            tintFadeAlpha = 1.0f;
+            state = ScreenState::ReturningFadeIn;
+#endif
+        };
+
         if (state == ScreenState::BootIntro) {
             bootTimer += dt;
             if (bootTimer >= 2.5f) {
@@ -1762,37 +2068,16 @@ int main(int argc, char* argv[]) {
         } else if (state == ScreenState::LaunchingFadeOut) {
             tintFadeAlpha = clamp01(tintFadeAlpha + dt * 4.8f);
             if (tintFadeAlpha >= 1.0f) {
-                bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
-                int curTrk = audio.currentTrackIdx;
-                input.shutdown();
-                audio.shutdown();
-                GlassCache::clear();
-                TextTextureCache::clear();
-                texCache.clear();
-                if (transitionBlurTexture) {
-                    SDL_DestroyTexture(transitionBlurTexture);
-                    transitionBlurTexture = nullptr;
-                }
-                SDL_DestroyRenderer(renderer);
-                SDL_DestroyWindow(window);
-                SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
-
-                if (keepMusic) audio.startExternalBgMusic();
-
 #ifdef __linux__
                 {
                     pid_t pid = fork();
                     if (pid == 0) {
-                        // Isolate the game and all its launch-script children so exit
-                        // controls can close the whole session without restarting Madora.
+                        // Isolate the game and all its launch-script children so suspend/exit
+                        // controls manage the whole session without restarting Madora.
                         if (setsid() < 0) _exit(126);
                         if (pendingIsRom) {
                             execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
                         } else {
-                            // Invoke launcher scripts as files, not as a generated
-                            // shell command. This handles spaces in paths and gives
-                            // ports the working directory they expect; no network is
-                            // required to start an already installed port.
                             const fs::path script = fs::absolute(pendingLaunchCmd).lexically_normal();
                             if (!cfg.portsDirectory.empty()) setenv("PORTS_DIR", cfg.portsDirectory.c_str(), 1);
                             setenv("PORTMASTER_DIR", cfg.portsDirectory.c_str(), 1);
@@ -1805,103 +2090,31 @@ int main(int argc, char* argv[]) {
                         suspendedPid = pid;
                         suspendedId = pendingLaunchId;
                         suspendedTitle = pendingLaunchTitle;
+                        SessionManager::logEvent(cfg.romsRoot, "START", "Launched title=\"" + suspendedTitle + "\" id=\"" + suspendedId + "\" session=" + std::to_string(pid));
+                    } else {
+                        SessionManager::logEvent(cfg.romsRoot, "ERROR", "fork() failed for title=\"" + pendingLaunchTitle + "\"");
+                        showToast("No se pudo iniciar el juego");
+                        pendingLaunchCmd.clear();
+                        state = returnTargetState;
                     }
                 }
-
-                // Watch the isolated game session, including children that change process groups.
                 if (suspendedPid > 0) {
-                    const pid_t gameGroup = suspendedPid;
-                    InputManager supInput;
-                    supInput.init();
-                    bool didExitGame = false;
-                    bool exitFailed = false;
-                    bool leaderExited = false;
-                    const Uint32 gameStartedAt = SDL_GetTicks();
-                    bool gamePowerProfileApplied = false;
-                    while (true) {
-                        std::vector<NavAction> sa;
-                        bool sq = false;
-                        supInput.poll(0.002f, sa, sq);
-
-                        // Exit the complete launch session on the console hotkey.
-                        // Do not pause on the first key; that could freeze a game when
-                        // START or SELECT is pressed alone.
-                        const bool exitChord = std::find(sa.begin(), sa.end(), NavAction::QuitCombo) != sa.end() ||
-                            (supInput.startHeld && supInput.selectHeld) ||
-                            (supInput.fnHeld && supInput.startHeld);
-                        if (exitChord || exitFailed) {
-                            if (terminateGameSession(gameGroup)) {
-                                didExitGame = true;
-                                exitFailed = false;
-                                suspendedPid = -1;
-                                suspendedId.clear();
-                                suspendedTitle.clear();
-                                suspendedFramePath.clear();
-                                break;
-                            }
-                            exitFailed = true;
-                        }
-
-                        // dArkOS launch scripts set performance mode on start.
-                        // Reapply the user's battery choice after game startup.
-                        if (cfg.powerSaver && !gamePowerProfileApplied &&
-                            static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) >= 1800) {
-                            SystemBackend::setPowerSaver(true);
-                            gamePowerProfileApplied = true;
-                        }
-
-                        if (!leaderExited) {
-                            int st = 0;
-                            pid_t res = waitpid(gameGroup, &st, WNOHANG);
-                            if (res == gameGroup || (res < 0 && errno != EINTR && errno != ECHILD))
-                                leaderExited = true;
-                            else if (res < 0 && errno == ECHILD)
-                                leaderExited = true;
-                        }
-                        static int sessionCheckCounter = 0;
-                        if (++sessionCheckCounter >= 50) {
-                            sessionCheckCounter = 0;
-                            const auto members = listSessionProcesses(gameGroup);
-                            const bool hasLiveProcess = std::any_of(members.begin(), members.end(), [](const auto& member) {
-                                return member.second != 'Z' && member.second != 'X';
-                            });
-                            if (!hasLiveProcess) {
-                                suspendedPid = -1;
-                                suspendedId.clear();
-                                suspendedTitle.clear();
-                                suspendedFramePath.clear();
-                                break;
-                            }
-                        }
-                        usleep(1000);
-                    }
-                    supInput.shutdown();
-                    if (didExitGame) returnTargetState = ScreenState::Lockscreen;
-                    else if (exitFailed) showToast("No se pudo cerrar el juego; inténtalo otra vez");
+                    pendingLaunchCmd.clear();
+                    watchRunningGameSession(false);
                 }
 #else
                 if (pendingIsRom) EmulatorManager::launchRom(pendingLaunchCmd);
                 else PortManager::launchPort(pendingLaunchCmd);
-#endif
                 pendingLaunchCmd.clear();
-                audio.stopExternalBgMusic();
-
-                SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
-                createWindowAndRenderer();
-                audio.currentTrackIdx = curTrk;
-                audio.bgmInGames = cfg.bgmInGames;
-                audio.init(assetsRoot, cfg.romsRoot);
-                audio.setMasterVolume(cfg.systemVolume);
-                audio.setBgmEnabled(cfg.bgmEnabled);
-                audio.setSfxEnabled(cfg.uiSoundsEnabled);
-                audio.resumeBgm();
-                SystemBackend::setPowerSaver(cfg.powerSaver);
-                input.init();
-                input.swapAB = cfg.swapAB;
-
-                rebuildItems();
-                lastTick = SDL_GetPerformanceCounter();
+                tintFadeAlpha = 1.0f;
                 state = ScreenState::ReturningFadeIn;
+#endif
+            }
+        } else if (state == ScreenState::ResumingFadeOut) {
+            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 5.2f);
+            if (tintFadeAlpha >= 1.0f) {
+                tintFadeAlpha = 0.0f;
+                watchRunningGameSession(true);
             }
         } else if (state == ScreenState::ReturningFadeIn) {
             tintFadeAlpha = clamp01(tintFadeAlpha - dt * 4.8f);
@@ -1967,6 +2180,144 @@ int main(int argc, char* argv[]) {
         keyboard.anim.update(dt);
 
         // Render
+        auto watchRunningGameSession = [&](bool isResume) {
+            bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
+            int curTrk = audio.currentTrackIdx;
+            input.shutdown();
+            audio.shutdown();
+            SDL_HideWindow(window);
+            if (keepMusic) audio.startExternalBgMusic();
+
+#ifdef __linux__
+            if (suspendedPid > 0) {
+                const pid_t gameGroup = suspendedPid;
+                InputManager supInput;
+                supInput.init();
+                supInput.resetStartSelectChord();
+                bool suspendedNow = false;
+                bool suspendFailed = false;
+                bool selfExited = false;
+                bool leaderExited = false;
+                const Uint32 gameStartedAt = SDL_GetTicks();
+                bool gamePowerProfileApplied = isResume;
+                int sessionCheckCounter = 0;
+
+                while (true) {
+                    std::vector<NavAction> sa;
+                    bool sq = false;
+                    supInput.poll(0.002f, sa, sq);
+
+                    if (supInput.pollStartSelectChord(220)) {
+                        // Strict order: capture -> pause session -> show lockscreen
+                        std::string capPath;
+                        SDL_Texture* capTex = SessionManager::captureFramebuffer(renderer, gameGroup, capPath);
+                        if (capTex) {
+                            if (suspendedFrameTex) SDL_DestroyTexture(suspendedFrameTex);
+                            suspendedFrameTex = capTex;
+                            if (!suspendedFramePath.empty() && suspendedFramePath != capPath) {
+                                std::error_code ec;
+                                fs::remove(suspendedFramePath, ec);
+                            }
+                            suspendedFramePath = capPath;
+                        }
+                        if (SessionManager::suspendSession(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capTex ? "yes" : "no"));
+                            suspendedNow = true;
+                            break;
+                        }
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited during suspend attempt session=" + std::to_string(gameGroup));
+                            selfExited = true;
+                            break;
+                        }
+                        SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to suspend session=" + std::to_string(gameGroup));
+                        suspendFailed = true;
+                        break;
+                    }
+
+                    // dArkOS launch scripts set performance mode on start.
+                    // Reapply the user's battery choice after game startup.
+                    if (cfg.powerSaver && !gamePowerProfileApplied &&
+                        static_cast<Uint32>(SDL_GetTicks() - gameStartedAt) >= 1800) {
+                        SystemBackend::setPowerSaver(true);
+                        gamePowerProfileApplied = true;
+                    }
+
+                    if (!leaderExited) {
+                        int st = 0;
+                        pid_t res = waitpid(gameGroup, &st, WNOHANG);
+                        if (res == gameGroup || (res < 0 && errno != EINTR && errno != ECHILD))
+                            leaderExited = true;
+                        else if (res < 0 && errno == ECHILD)
+                            leaderExited = true;
+                    }
+                    if (++sessionCheckCounter >= 50) {
+                        sessionCheckCounter = 0;
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
+                            selfExited = true;
+                            break;
+                        }
+                    }
+                    usleep(1000);
+                }
+                supInput.shutdown();
+                audio.stopExternalBgMusic();
+                SDL_ShowWindow(window);
+                SDL_RaiseWindow(window);
+
+                audio.currentTrackIdx = curTrk;
+                audio.bgmInGames = cfg.bgmInGames;
+                audio.init(assetsRoot, cfg.romsRoot);
+                audio.setMasterVolume(cfg.systemVolume);
+                audio.setBgmEnabled(cfg.bgmEnabled);
+                audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                audio.resumeBgm();
+                SystemBackend::setPowerSaver(cfg.powerSaver);
+                input.init();
+                input.swapAB = cfg.swapAB;
+                input.resetStartSelectChord();
+                SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+                lastTick = SDL_GetPerformanceCounter();
+
+                if (suspendedNow) {
+                    enterLockscreen();
+                } else if (suspendFailed) {
+                    showToast("No se pudo suspender el juego; puedes cerrarlo aquí");
+                    queuedLaunchItem = AppItem{};
+                    lockView.suspendBtnIdx = 0;
+                    state = ScreenState::SuspendPrompt;
+                } else {
+                    (void)selfExited;
+                    clearSuspendedState();
+                    rebuildItems();
+                    tintFadeAlpha = 1.0f;
+                    state = ScreenState::ReturningFadeIn;
+                }
+            }
+#else
+            (void)isResume;
+            audio.stopExternalBgMusic();
+            SDL_ShowWindow(window);
+            SDL_RaiseWindow(window);
+            audio.currentTrackIdx = curTrk;
+            audio.bgmInGames = cfg.bgmInGames;
+            audio.init(assetsRoot, cfg.romsRoot);
+            audio.setMasterVolume(cfg.systemVolume);
+            audio.setBgmEnabled(cfg.bgmEnabled);
+            audio.setSfxEnabled(cfg.uiSoundsEnabled);
+            audio.resumeBgm();
+            SystemBackend::setPowerSaver(cfg.powerSaver);
+            input.init();
+            input.swapAB = cfg.swapAB;
+            input.resetStartSelectChord();
+            SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+            lastTick = SDL_GetPerformanceCounter();
+            tintFadeAlpha = 1.0f;
+            state = ScreenState::ReturningFadeIn;
+#endif
+        };
+
         if (state == ScreenState::BootIntro) {
             if (bootTimer < 1.15f) {
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -2016,18 +2367,22 @@ int main(int argc, char* argv[]) {
             if (lockView.profileAnim.active && lockView.profileAnim.progress < 1.0f)
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 18, 54, 255}, 1.0f - lockView.profileAnim.alpha());
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
-        } else if (state == ScreenState::Lockscreen) {
+        } else if (state == ScreenState::Lockscreen || state == ScreenState::ResumingFadeOut) {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             std::string nowPlaying;
             if (!audio.tracks.empty() && audio.currentTrackIdx >= 0 && audio.currentTrackIdx < static_cast<int>(audio.tracks.size()) && Mix_PlayingMusic())
                 nowPlaying = audio.tracks[audio.currentTrackIdx].title;
+            SDL_Texture* pausedTex = suspendedFrameTex
+                ? suspendedFrameTex
+                : (suspendedPid > 0 && !suspendedFramePath.empty() ? texCache.get(renderer, suspendedFramePath) : nullptr);
+            const float overlayAlpha = (state == ScreenState::ResumingFadeOut)
+                ? (1.0f - tintFadeAlpha)
+                : (lockView.anim.active ? lockView.anim.alpha() : 1.0f);
             lockView.renderLockscreen(renderer, texCache, fontLg, fontMd, fontSm, theme,
                                       lockRecommendations, suspendedPid > 0, cfg.activeUser, cfg.avatarPath,
                                       SystemBackend::getClockString(cfg.clock24h), assetsRoot, nowPlaying,
                                       SystemBackend::getAvailableMemoryMB(), wpTex,
-                                      suspendedPid > 0 && !suspendedFramePath.empty() ? texCache.get(renderer, suspendedFramePath) : nullptr);
-            if (lockView.anim.active && lockView.anim.progress < 1.0f)
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {0, 0, 0, 255}, 1.0f - lockView.anim.alpha());
+                                      pausedTex, suspendedTitle, overlayAlpha);
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             GlassCache::drawBackdrop(renderer, theme, wpTex);
@@ -2180,6 +2535,13 @@ int main(int argc, char* argv[]) {
     }
 
     persistNow();
+#ifdef __linux__
+    if (suspendedPid > 0) {
+        SessionManager::logEvent(cfg.romsRoot, "TERMINATE", "Madora exiting; cleaning suspended session=" + std::to_string(suspendedPid));
+        SessionManager::terminateSession(suspendedPid);
+    }
+#endif
+    clearSuspendedState();
     input.shutdown();
     GlassCache::clear();
     TextTextureCache::clear();
