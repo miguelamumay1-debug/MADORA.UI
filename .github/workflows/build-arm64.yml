@@ -56,4 +56,4 @@ jobs:
             cat dist/CHANGELOG.md
             printf '\n\n![Logo de Madora, actualización %s](https://github.com/%s/releases/download/latest/madora-update-logo-v%s.png)\n' "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_VERSION"
           } > dist/release-notes.md
-          gh release edit latest --title "Madora UI - Actualización ${RELEASE_VERSION}" --notes-file dist/release-notes.md
+          gh release edit latest --title "Madora UI - KOKONUT 2" --notes-file dist/release-notes.md

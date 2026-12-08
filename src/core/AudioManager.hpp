@@ -49,6 +49,7 @@ public:
         std::vector<std::string> dirs = {
             assetsRoot + "/music",
             romsRoot + "/madora/music",
+            romsRoot + "/madora/media",
             "/roms/madora/music",
             "/roms2/madora/music"
         };
@@ -58,7 +59,8 @@ public:
                 if (!e.is_regular_file()) continue;
                 std::string ext = e.path().extension().string();
                 std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-                if (ext == ".mp3" || ext == ".ogg" || ext == ".wav") {
+                if (ext == ".mp3" || ext == ".ogg" || ext == ".wav" || ext == ".flac" ||
+                    ext == ".m4a" || ext == ".aac" || ext == ".mid" || ext == ".mod") {
                     std::string p = e.path().string();
                     bool dup = false;
                     for (const auto& t : tracks) if (t.path == p) { dup = true; break; }

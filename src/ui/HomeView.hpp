@@ -234,7 +234,8 @@ public:
     void renderTopBar(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                       const ThemeColors& th, const std::string& assetsRoot,
                       const std::string& activeUser, const std::string& clockStr,
-                      int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f) {
+                      int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f,
+                      int notificationCount = 0) {
         (void)assetsRoot;
         GlassCache::drawGlass(r, 16, 10, 56, 26, 13, false, th, alphaMul);
         drawText(r, fontSm, "r1", 44, 23, th.textPrimary, true, true, alphaMul);
@@ -255,6 +256,9 @@ public:
 
         GlassCache::drawGlass(r, 16, 434, 112, 34, 17, false, th, alphaMul);
         drawText(r, fontMd, clockStr, 28, 451, th.textPrimary, false, true, alphaMul);
+        GlassCache::drawGlass(r, 136, 434, 50, 34, 17, notificationCount > 0, th, alphaMul);
+        drawText(r, fontSm, notificationCount > 9 ? "9+" : std::to_string(notificationCount), 161, 451, th.focusBorder, true, true, alphaMul);
+        drawText(r, fontSm, "R2", 161, 466, th.textMuted, true, true, alphaMul);
         SDL_Color wifiCol = wifiOn ? SDL_Color{56, 172, 118, 255} : th.textMuted;
         fillRoundedRect(r, 516, 450, 11, 11, 5, wifiCol, alphaMul);
         fillRoundedRect(r, 535, 446, 30, 17, 5, th.cardBorder, alphaMul);

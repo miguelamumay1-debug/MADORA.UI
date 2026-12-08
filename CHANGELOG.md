@@ -1,25 +1,38 @@
-# Cambios de esta actualización
+# Madora 2 KOKONUT
+
+**Nombre de publicación: KOKONUT 2**
 
 ## Novedades
 
-- Nuevo botón Home en juegos y ports: pulsa FN para capturar pantalla, suspender el juego sin cerrarlo y abrir la pantalla de bloqueo.
-- Nuevo cierre forzado con FN + START para cerrar completamente cualquier juego o port sin conflicto con el atajo SELECT + START de PortMaster.
-- OOBE rediseñado con tarjetas de cristal modernas y transiciones fluidas paso a paso.
-- Lector de notas de versión conectado a GitHub dentro de Ajustes -> Software y actualizaciones.
+- Editor de pantalla de bloqueo con fondo propio, estilos de distorsión y contorno, color del reloj y tamaño ajustable de «Continuar» con vista previa.
+- Página Cuenta en Ajustes con avatar redondo, cambio de nombre y edad del perfil.
+- Multimedia reemplaza el acceso musical a Aroa e integra biblioteca de canciones, imágenes y vídeos desde EASYROMS.
+- Centro de notificaciones accesible con R2, con avisos de actualizaciones y nuevas instalaciones.
+- Ajustes presenta la cuenta, apariencia y pantalla de bloqueo en páginas dedicadas, con filas y encabezados ordenados.
+- Guía de actualizaciones y CHANGELOG en pantalla completa, con lectura de GitHub en segundo plano para mantener la interfaz fluida.
 
 ## Mejoras y rendimiento
 
-- Transiciones fluidas al abrir y salir de todas las aplicaciones (Ajustes, Tienda, Archivos, Música y cajón de apps) sin saltos bruscos.
-- Iconos 2.5D de 512 px para sistemas emulados, aplicaciones y herramientas con opacidad nítida.
-- Ajustes y Tienda ordenados alfabéticamente y por categorías claras, incluyendo Apagar y Reiniciar.
+- Solid Glass ahora usa un relleno translúcido más tenue, contornos finos y sombra discreta; eliminé el halo y la franja refractiva que se veían demasiado fuertes en la pantalla de la R36S.
+- Al volver de un juego o port, Madora cierra y vuelve a crear su ventana y renderer SDL para recuperar la pantalla KMS/DRM.
+- La salida completa con FN + START termina en la pantalla principal y aparece con el fundido de regreso.
+- La actualización pendiente muestra «INSTALANDO ACTUALIZACIONES DE MADORA» antes de abrir la interfaz; al completarse, reinicia la consola para arrancar con el paquete nuevo.
+- El arranque muestra el logotipo Madora y «powered by madorA»; la animación de inicio presenta primero R36S y después Madora.
+- OOBE conserva la configuración de usuario, avatares redondos, preferencias de pantalla y transiciones entre pasos.
+- La pantalla de bloqueo entra con un dibujo central de consola de tres paneles y una aparición gradual.
+- Multimedia reproduce audio compatible con SDL_mixer, previsualiza imágenes y abre vídeos con mpv o ffplay si están instalados.
+- La interfaz identifica el lanzamiento como Madora 2 KOKONUT.
 
 ## Corrección de errores
 
-- Eliminado el conflicto entre START + SELECT de PortMaster y la suspensión de Madora.
-- Corregida la capa superpuesta vacía al desbloquear desde un emulador hacia Inicio.
-- Entrega segura de DRM Master y captura en CPU antes de pausar para mayor compatibilidad con ports antiguos y emuladores.
+- Evita volver a dibujar sobre un renderer KMS/DRM que un port pudo dejar inutilizable al salir.
+- Las actualizaciones incompletas revierten los archivos temporales y abren la versión instalada que ya funcionaba.
+- La lectura de las notas de GitHub ya no bloquea el hilo de dibujo de Ajustes ni deja la pantalla vacía mientras espera la red.
+- FN inicia la pausa mientras sigue presionado (con una ventana corta para reconocer FN + START), para no esperar a que un port reaccione al soltar el botón; FN + START cierra la sesión del juego de forma explícita.
+- La salida de Multimedia conserva las transiciones existentes de Madora.
 
 ## Avisos importantes
 
-- La consola necesita conexión a internet estable para descargar actualizaciones y leer estas notas desde GitHub.
-- Haz una copia de tus perfiles en EASYROMS/madora/users antes de actualizar.
+- El logotipo publicado en Releases conserva la numeración gráfica actual (v1); el nombre de esta versión de Madora es KOKONUT 2.
+- Los vídeos necesitan que la consola tenga instalado `mpv` o `ffplay`; los archivos multimedia se buscan en `EASYROMS/madora/media`, `EASYROMS/madora/images` y `EASYROMS/madora/videos`.
+- La lectura del CHANGELOG remoto necesita conexión; sin ella, Ajustes usa una copia local disponible.

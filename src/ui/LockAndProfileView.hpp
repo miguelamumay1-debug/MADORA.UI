@@ -228,7 +228,8 @@ public:
                           const std::string& clockStr, const std::string& assetsRoot,
                           const std::string& nowPlaying, int availableMemoryMb, SDL_Texture* wallpaperTex = nullptr,
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
-                          float overlayAlpha = 1.0f) {
+                          float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
+                          int outlineStyle = 0, int continueScale = 100) {
         (void)activeUser; (void)avatarPath; (void)availableMemoryMb;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
         SDL_Texture* art = nullptr;
@@ -262,17 +263,60 @@ public:
         SDL_SetRenderDrawColor(r, 95, 125, 150, static_cast<Uint8>(54.0f * alpha));
         for (int x = 0; x <= 640; x += 20) SDL_RenderDrawLine(r, x, 0, x, 480);
         for (int y = 0; y <= 480; y += 20) SDL_RenderDrawLine(r, 0, y, 640, y);
-        SDL_SetRenderDrawColor(r, 30, 48, 65, 255);
-        drawText(r, fontLg, clockStr, 42, 56, th.textPrimary, false, true);
+        static const SDL_Color clockColors[] = {{25, 36, 48, 255}, {45, 118, 188, 255}, {132, 105, 190, 255}, {64, 150, 125, 255}, {246, 249, 252, 255}};
+        const SDL_Color clockTint = clockColors[std::max(0, std::min(4, clockColor))];
+        const std::string clockText = distortionStyle == 3 ? "" : clockStr;
+        if (distortionStyle == 3) {
+            SDL_Rect frame{34, 42, 272, 88};
+            SDL_SetRenderDrawColor(r, clockTint.r, clockTint.g, clockTint.b, static_cast<Uint8>(150 * alpha));
+            SDL_RenderDrawRect(r, &frame);
+            drawText(r, fontLg, clockStr, 46, 61, clockTint, false, true);
+        } else {
+            if (outlineStyle > 0) {
+                const int radius = outlineStyle == 1 ? 1 : 2;
+                const SDL_Color outline = outlineStyle == 1 ? SDL_Color{255,255,255,255} : SDL_Color{24,35,48,255};
+                const int offsets[][2] = {{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{1,-1},{-1,1},{1,1}};
+                const int count = outlineStyle == 1 ? 4 : 8;
+                for (int i = 0; i < count; ++i)
+                    drawText(r, fontLg, clockText, 42 + offsets[i][0] * radius, 56 + offsets[i][1] * radius, outline, false, true, 0.58f * alpha);
+            }
+            if (distortionStyle == 1) {
+                drawText(r, fontLg, clockText, 39, 56, {140, 180, 204, 255}, false, true, 0.36f * alpha);
+                drawText(r, fontLg, clockText, 45, 56, {255, 255, 255, 255}, false, true, 0.34f * alpha);
+            } else if (distortionStyle == 2) {
+                drawText(r, fontLg, clockText, 47, 50, clockTint, false, true, 0.38f * alpha);
+            }
+            drawText(r, fontLg, clockText, 42, 56, clockTint, false, true, alpha);
+        }
+
+        // Three-panel handheld outline, softly revealed with the lockscreen.
+        const float intro = easeOutCubic(anim.progress);
+        const int rise = static_cast<int>((1.0f - intro) * 24.0f);
+        const Uint8 lineAlpha = static_cast<Uint8>(alpha * intro * (outlineStyle == 2 ? 210 : 135));
+        SDL_SetRenderDrawColor(r, clockTint.r, clockTint.g, clockTint.b, lineAlpha);
+        const int skew = distortionStyle == 2 ? 12 : (distortionStyle == 1 ? 4 : 0);
+        SDL_Point leftWing[] = {{184-skew,165+rise},{222-skew,132+rise},{248,143+rise},{248,341+rise},{211-skew,322+rise},{184-skew,298+rise},{184-skew,165+rise}};
+        SDL_Point rightWing[] = {{392,143+rise},{418+skew,132+rise},{456+skew,165+rise},{456+skew,298+rise},{429+skew,322+rise},{392,341+rise},{392,143+rise}};
+        SDL_RenderDrawLines(r, leftWing, 7);
+        SDL_RenderDrawLines(r, rightWing, 7);
+        SDL_Rect centerScreen{258, 134 + rise, 124, 216};
+        SDL_RenderDrawRect(r, &centerScreen);
+        SDL_Rect innerScreen{269, 149 + rise, 102, 185};
+        SDL_RenderDrawRect(r, &innerScreen);
+        SDL_RenderDrawLine(r, 190 - skew, 222 + rise, 238, 200 + rise);
+        SDL_RenderDrawLine(r, 400, 200 + rise, 450 + skew, 222 + rise);
 
         if (isSuspended) {
             const bool contSel = lockContinueSelected || recommendations.empty();
-            GlassCache::drawGlass(r, 42, 164, 364, 90, 22, contSel, th);
+            const float size = std::max(0.75f, std::min(1.30f, continueScale / 100.0f));
+            const int cardW = static_cast<int>(364 * size), cardH = static_cast<int>(64 * size);
+            const int cardX = 42, cardY = 338 + (64 - cardH) / 2;
+            GlassCache::drawGlass(r, cardX, cardY, cardW, cardH, 22, contSel, th);
             std::string title = suspendedTitle.empty() ? "Juego suspendido" : suspendedTitle;
             if (title.size() > 24) title = title.substr(0, 22) + "…";
-            drawText(r, fontMd, "Continuar", 64, 184, th.textPrimary, false, true);
-            drawText(r, fontSm, title, 64, 214, th.textMuted, false, true);
-            drawText(r, fontSm, "(A) Reanudar", 342, 209, th.focusBorder, true, true);
+            drawText(r, fontMd, "Continuar", cardX + 22, cardY + cardH / 2 - 8, th.textPrimary, false, true);
+            drawText(r, fontSm, title, cardX + 22, cardY + cardH / 2 + 13, th.textMuted, false, true);
+            drawText(r, fontSm, "(A) Reanudar", cardX + cardW - 64, cardY + cardH / 2, th.focusBorder, true, true);
         }
 
         // Recommendations stay in a vertical rail on the right.

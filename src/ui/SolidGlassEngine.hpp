@@ -10,9 +10,8 @@
 
 namespace madora {
 
-// Solid Glass Graphic Motion:
-// Hardware-cached optical glass renderer with signed-distance-field (SDF)
-// edge refraction, inner bevel sheen, and diffused shadow — zero per-frame pixel loops.
+// Soft, restrained glass surfaces. The SDF is baked once and cached; keep the
+// treatment subtle so it remains readable and inexpensive on RK3326 devices.
 class SolidGlassEngine {
 public:
     static constexpr size_t MAX_CACHED = 72;
@@ -86,10 +85,10 @@ private:
         const float bx = halfW - rad;
         const float by = halfH - rad;
 
-        const float strFactor = clampf(glassStrength / 100.0f, 0.25f, 1.0f);
-        const float refFactor = clampf(glassRefraction / 100.0f, 0.15f, 1.0f);
+        const float strFactor = clampf(glassStrength / 100.0f, 0.0f, 1.0f);
+        const float refFactor = clampf(glassRefraction / 100.0f, 0.0f, 1.0f);
         const bool isLight = (baseTint.r + baseTint.g + baseTint.b) > 380;
-        const float bodyBaseAlpha = clampf((baseTint.a / 255.0f) * (0.58f + 0.34f * strFactor), 0.12f, 0.94f);
+        const float bodyBaseAlpha = clampf((baseTint.a / 255.0f) * (0.18f + 0.20f * strFactor), 0.06f, 0.52f);
 
         auto sdRoundedBox = [&](float px, float py) -> float {
             float dx = std::fabs(px) - bx;
@@ -111,60 +110,31 @@ private:
                 float outR = 0.0f, outG = 0.0f, outB = 0.0f, outA = 0.0f;
 
                 if (d > 0.7f) {
-                    // Diffused bottom-weighted outer shadow + subtle focus aura
-                    const float sd = sdRoundedBox(px + 0.5f - cx, py + 0.5f - (cy + 2.2f));
-                    if (sd > 0.0f && sd < static_cast<float>(SHADOW_PAD)) {
-                        float falloff = 1.0f - (sd / static_cast<float>(SHADOW_PAD));
+                    // Small neutral shadow; never add a bright focus halo.
+                    if (d < static_cast<float>(SHADOW_PAD)) {
+                        float falloff = 1.0f - (d / static_cast<float>(SHADOW_PAD));
                         falloff = falloff * falloff;
-                        if (focused) {
-                            outR = borderTint.r;
-                            outG = borderTint.g;
-                            outB = borderTint.b;
-                            outA = falloff * 0.32f;
-                        } else {
-                            outR = 14.0f; outG = 24.0f; outB = 44.0f;
-                            outA = falloff * (isLight ? 0.14f : 0.28f);
-                        }
+                        outR = 24.0f; outG = 34.0f; outB = 48.0f;
+                        outA = falloff * (isLight ? 0.09f : 0.16f);
                     }
                 } else {
                     const float aa = clampf(0.75f - d, 0.0f, 1.0f);
                     const float depth = -d; // positive inside the glass
 
-                    // Subtle diagonal frosted glass gradient
-                    const float sheen = clampf(1.0f - (nx * 0.55f + ny * 0.65f), 0.0f, 1.0f);
-                    float rCol = baseTint.r + (isLight ? 10.0f : 18.0f) * sheen;
-                    float gCol = baseTint.g + (isLight ? 12.0f : 22.0f) * sheen;
-                    float bCol = baseTint.b + (isLight ? 14.0f : 28.0f) * sheen;
+                    // Barely visible top sheen, with no refractive banding.
+                    const float sheen = clampf(1.0f - (nx * 0.25f + ny * 0.42f), 0.0f, 1.0f) * (0.06f + 0.08f * refFactor);
+                    float rCol = baseTint.r + 255.0f * sheen;
+                    float gCol = baseTint.g + 255.0f * sheen;
+                    float bCol = baseTint.b + 255.0f * sheen;
                     float alpha = bodyBaseAlpha;
 
-                    // Optical inner edge refraction (4.5px inward feather matching reference)
-                    const float rimWidth = focused ? 5.2f : 4.2f;
-                    if (depth < rimWidth) {
-                        const float rimT = 1.0f - (depth / rimWidth);
-                        const float rimGlow = rimT * rimT * refFactor;
-                        const float topLight = clampf(1.15f - ny * 0.75f, 0.25f, 1.0f);
-                        if (focused) {
-                            rCol = rCol * (1.0f - rimGlow * 0.55f) + borderTint.r * (rimGlow * 0.55f);
-                            gCol = gCol * (1.0f - rimGlow * 0.55f) + borderTint.g * (rimGlow * 0.55f);
-                            bCol = bCol * (1.0f - rimGlow * 0.55f) + borderTint.b * (rimGlow * 0.55f);
-                            alpha = std::max(alpha, bodyBaseAlpha + rimGlow * 0.26f);
-                        } else {
-                            const float edgeMix = rimGlow * (0.42f + 0.36f * topLight);
-                            rCol = rCol * (1.0f - edgeMix) + borderTint.r * (edgeMix * 0.45f) + 255.0f * (edgeMix * 0.55f);
-                            gCol = gCol * (1.0f - edgeMix) + borderTint.g * (edgeMix * 0.45f) + 255.0f * (edgeMix * 0.55f);
-                            bCol = bCol * (1.0f - edgeMix) + borderTint.b * (edgeMix * 0.45f) + 255.0f * (edgeMix * 0.55f);
-                            alpha = std::max(alpha, bodyBaseAlpha + rimGlow * 0.18f);
-                        }
-                    }
-
-                    // Crisp 1.4px outer refractive rim
-                    if (depth < 1.5f) {
-                        const float strokeT = 1.0f - (depth / 1.5f);
-                        const float strokeMix = focused ? (0.65f + 0.35f * strokeT) : (0.38f + 0.32f * strokeT);
+                    // A fine quiet outline for separation. Focus changes color, not glow.
+                    if (depth < 1.0f) {
+                        const float strokeMix = focused ? 0.34f : 0.16f;
                         rCol = rCol * (1.0f - strokeMix) + borderTint.r * strokeMix;
                         gCol = gCol * (1.0f - strokeMix) + borderTint.g * strokeMix;
                         bCol = bCol * (1.0f - strokeMix) + borderTint.b * strokeMix;
-                        alpha = std::max(alpha, focused ? 0.94f : 0.78f);
+                        alpha = std::max(alpha, focused ? 0.38f : 0.20f);
                     }
 
                     outR = clampf(rCol, 0.0f, 255.0f);

@@ -127,6 +127,11 @@ struct MadoraConfig {
     int accentIdx = 0;
     int bgStyleIdx = 0;
     std::string wallpaperPath;
+    std::string lockscreenWallpaperPath;
+    int lockscreenDistortion = 0;
+    int lockscreenClockColor = 0;
+    int lockscreenOutlineStyle = 0;
+    int lockscreenContinueScale = 100;
     std::string avatarPath;
     std::string profileAge = "";
     std::vector<std::string> favoriteIds;

@@ -18,6 +18,9 @@
 #include <ctime>
 #include <fstream>
 #include <unordered_map>
+#include <thread>
+#include <mutex>
+#include <atomic>
 
 namespace madora {
 
@@ -37,11 +40,25 @@ public:
     bool softwareGuideOpen = false;
     int softwareGuidePage = 0; // 0 = actualización, 1 = notas de versión
     int softwareGuideScroll = 0;
+    std::string profileName;
+    std::string profileAvatarPath;
+    int lockContinuePreviewScale = 100;
+    std::thread changelogWorker;
+    std::mutex changelogMutex;
+    std::vector<std::string> remoteChangelogLines;
+    bool changelogFetchStarted = false;
+    std::atomic<bool> changelogFetchComplete{false};
+
+    ~SettingsView() {
+        if (changelogWorker.joinable()) changelogWorker.join();
+    }
 
     std::function<void()> onOpenSearch;
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
     std::function<void()> onOpenEditHome;
     std::function<void()> onOpenSetAvatar;
+    std::function<void()> onOpenRenameProfile;
+    std::function<void()> onOpenLockScreenWallpaper;
     std::function<void()> onOpenSetIcon;
     std::function<void()> onRefreshPorts;
     std::function<void()> onLaunchPortMaster;
@@ -67,6 +84,9 @@ public:
         selectedOpt = 0;
         inOptionsPane = false;
         editingOption = false;
+        profileName = cfg.activeUser;
+        profileAvatarPath = cfg.avatarPath;
+        lockContinuePreviewScale = cfg.lockscreenContinueScale;
 
         SettingCategory ui{"ui", "Interfaz de usuario", "Tema, apariencia, pantalla y energía", {}};
         ui.options.push_back({"theme_mode", "Tema", "Cristal claro u oscuro", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
@@ -104,6 +124,25 @@ public:
         ui.options.push_back({"clock24", "Reloj de 24 horas", "Formato del reloj", SettingType::Toggle, cfg.clock24h, 0, 0, 0, {}, "",
             [&cfg, this]() { cfg.clock24h = optionBoolValue("clock24"); }});
         categories.push_back(ui);
+
+        SettingCategory account{"account", "Cuenta", "Perfil local de Madora", {}};
+        account.options.push_back({"account_avatar", "Cambiar imagen", "Elegir una foto de perfil redonda", SettingType::Action, false, 0, 0, 0, {}, "", [this]() { if (onOpenSetAvatar) onOpenSetAvatar(); }});
+        account.options.push_back({"account_name", "Cambiar nombre", "Nombre visible para este perfil", SettingType::Action, false, 0, 0, 0, {}, cfg.activeUser, [this]() { if (onOpenRenameProfile) onOpenRenameProfile(); }});
+        account.options.push_back({"account_age", "Edad", "Dato de perfil opcional", SettingType::Info, false, 0, 0, 0, {}, cfg.profileAge.empty() ? "Sin indicar" : cfg.profileAge, nullptr});
+        account.options.push_back({"account_profiles", "Administrar usuarios", "Cambiar al perfil local de otra persona", SettingType::Action, false, 0, 0, 0, {}, "", [this]() { if (onSwitchProfile) onSwitchProfile(); }});
+        categories.push_back(std::move(account));
+
+        SettingCategory lockscreen{"lockscreen", "Pantalla de bloqueo", "Ajusta y previsualiza la apariencia", {}};
+        lockscreen.options.push_back({"lock_distortion", "Efecto de distorsión", "Forma visual del reloj y la pantalla", SettingType::Cycle, false, cfg.lockscreenDistortion, 0, 0,
+            {"Ninguno", "Ondulado", "Perspectiva", "Prisma"}, "", [&cfg, this]() { cfg.lockscreenDistortion = optionIntValue("lock_distortion"); if (onSettingsChanged) onSettingsChanged(); }});
+        lockscreen.options.push_back({"lock_wallpaper", "Fondo de pantalla", "Elegir imagen para la pantalla de bloqueo", SettingType::Action, false, 0, 0, 0, {}, "", [this]() { if (onOpenLockScreenWallpaper) onOpenLockScreenWallpaper(); }});
+        lockscreen.options.push_back({"lock_clock_color", "Color del reloj", "Color principal de la hora", SettingType::Cycle, false, cfg.lockscreenClockColor, 0, 0,
+            {"Grafito", "Azul", "Lavanda", "Menta", "Blanco"}, "", [&cfg, this]() { cfg.lockscreenClockColor = optionIntValue("lock_clock_color"); if (onSettingsChanged) onSettingsChanged(); }});
+        lockscreen.options.push_back({"lock_outline", "Estilo de contorno", "Contorno claro, fino o marcado", SettingType::Cycle, false, cfg.lockscreenOutlineStyle, 0, 0,
+            {"Suave", "Fino", "Marcado"}, "", [&cfg, this]() { cfg.lockscreenOutlineStyle = optionIntValue("lock_outline"); if (onSettingsChanged) onSettingsChanged(); }});
+        lockscreen.options.push_back({"lock_continue_size", "Tamaño de Continuar", "Ajusta el acceso al juego suspendido", SettingType::Slider, false, cfg.lockscreenContinueScale, 75, 130, {}, "",
+            [&cfg, this]() { cfg.lockscreenContinueScale = optionIntValue("lock_continue_size"); lockContinuePreviewScale = cfg.lockscreenContinueScale; if (onSettingsChanged) onSettingsChanged(); }});
+        categories.push_back(std::move(lockscreen));
 
         SettingCategory disp{"display", "Pantalla y energía", "Brillo, bloqueo y batería", {}};
         disp.options.push_back({"bright", "Brillo", "Nivel de iluminación de pantalla", SettingType::Slider, false, cfg.brightness, 10, 100, {}, "",
@@ -210,7 +249,7 @@ public:
             }});
         sys.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
         sys.options.push_back({"temp", "Temperatura de CPU", "Temperatura del procesador", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
-        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
+        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 2 KOKONUT", nullptr});
         categories.push_back(sys);
 
         SettingCategory quit{"quit", "Apagado y ajustes", "Apagar, reiniciar, bloqueo y usuarios", {}};
@@ -399,7 +438,7 @@ public:
             softwareGuidePage = 0; softwareGuideScroll = 0; softwareGuideOpen = true;
         }});
         advanced.options.push_back({"release_notes_template", "Notas de la versión", "Plantilla para publicar cada actualización", SettingType::Action, false, 0, 0, 0, {}, "Ver plantilla", [this]() {
-            softwareGuidePage = 1; softwareGuideScroll = 0; softwareGuideOpen = true;
+            softwareGuidePage = 1; softwareGuideScroll = 0; softwareGuideOpen = true; startChangelogFetch();
         }});
         advanced.options.push_back({"updates", "Buscar y actualizar Madora", "Descarga y valida la versión; prepara la instalación y reinicia", SettingType::Action, false, 0, 0, 0, {}, "Requiere internet", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
         advanced.options.push_back({"lang", "Idioma", "Idioma de la interfaz", SettingType::Cycle, false, cfg.language == "English" ? 1 : 0, 0, 0,
@@ -429,7 +468,7 @@ public:
 #endif
         }});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "EASYROMS/madora/users", nullptr});
-        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0", nullptr});
+        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 2 KOKONUT", nullptr});
         categories.push_back(advanced);
 
         auto findCategory = [&](const std::string& id) -> SettingCategory* {
@@ -449,7 +488,7 @@ public:
         mergeCategory("portmaster", "advanced");
 
         const std::vector<std::string> desiredOrder = {
-            "games", "emulators", "collections", "ui", "sound", "controllers", "scraper", "network", "advanced", "quit"
+            "account", "ui", "lockscreen", "games", "emulators", "collections", "sound", "controllers", "scraper", "network", "advanced", "quit"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());
@@ -470,7 +509,9 @@ public:
                 softwareGuideOpen = false; audio.play("back"); return true;
             }
             if (act == NavAction::Left || act == NavAction::Right) {
-                softwareGuidePage = 1 - softwareGuidePage; softwareGuideScroll = 0; audio.play("move"); return true;
+                softwareGuidePage = 1 - softwareGuidePage; softwareGuideScroll = 0;
+                if (softwareGuidePage == 1) startChangelogFetch();
+                audio.play("move"); return true;
             }
             if (act == NavAction::Up || act == NavAction::Down) {
                 const auto lines = softwareGuideLines(softwareGuidePage);
@@ -610,10 +651,14 @@ public:
 
         drawText(r, fontLg, "Ajustes", 32, 62 + offsetY, th.textPrimary, false, false, a);
 
+        const bool showLockPreview = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "lockscreen";
+        const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "account";
         int sx = 392, sy = 62 + offsetY, sw = 216, sh = 38;
-        GlassCache::drawGlass(r, sx, sy, sw, sh, 19, false, th, a);
-        std::string searchTxt = searchQuery.empty() ? "Buscar con FN + X" : searchQuery;
-        drawText(r, fontSm, searchTxt, sx + sw / 2, sy + sh / 2, th.textMuted, true, true, a);
+        if (!showLockPreview && !showAccount) {
+            GlassCache::drawGlass(r, sx, sy, sw, sh, 19, false, th, a);
+            std::string searchTxt = searchQuery.empty() ? "Buscar con FN + X" : searchQuery;
+            drawText(r, fontSm, searchTxt, sx + sw / 2, sy + sh / 2, th.textMuted, true, true, a);
+        }
 
         int lx = 32, ly = 118 + offsetY, lw = 204, lh = 336;
         GlassCache::drawGlass(r, lx, ly, lw, lh, 22, !inOptionsPane, th, a);
@@ -645,9 +690,24 @@ public:
         const auto& opts = category.options;
         drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
         drawTextWrapped(r, fontSm, category.subtitle, 254, 126 + offsetY, 350, 1, th.textMuted, a);
+        if (showAccount) {
+            GlassCache::drawGlass(r, 286, 151 + offsetY, 96, 96, 48, true, th, a);
+            SDL_Texture* avatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
+            if (avatar) { SDL_Rect dst{294, 159 + offsetY, 80, 80}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
+            else drawText(r, fontLg, profileName.empty() ? "m" : profileName.substr(0, 1), 334, 200 + offsetY, th.textPrimary, true, true, a);
+            drawTextWrapped(r, fontMd, "[" + profileName + "]", 398, 176 + offsetY, 200, 1, th.textPrimary, a);
+            drawText(r, fontSm, "cuenta local", 398, 202 + offsetY, th.textMuted, false, false, a);
+        }
+        if (showLockPreview) {
+            GlassCache::drawGlass(r, 464, 53 + offsetY, 144, 72, 18, false, th, a);
+            drawText(r, fontMd, "12:30", 475, 70 + offsetY, th.textPrimary, false, false, a);
+            drawText(r, fontSm, "Continuar", 536, 103 + offsetY, th.focusBorder, true, true, a);
+            const int previewWidth = 30 + (lockContinuePreviewScale - 75) * 66 / 55;
+            fillRoundedRect(r, 475, 111 + offsetY, previewWidth, 3, 2, th.focusBorder, a);
+        }
 
         // Rows keep labels and headings aligned and readable on the handheld screen.
-        const int rowX = 252, rowY = 154 + offsetY, rowW = 356, rowH = 48, rowGap = 7, visibleRows = 5;
+        const int rowX = 252, rowY = (showAccount || showLockPreview) ? 264 + offsetY : 154 + offsetY, rowW = 356, rowH = 37, rowGap = 5, visibleRows = (showAccount || showLockPreview) ? 4 : 5;
         const int firstOpt = std::max(0, std::min(selectedOpt - visibleRows + 1, static_cast<int>(opts.size()) - visibleRows));
         for (int slot = 0; slot < visibleRows && firstOpt + slot < static_cast<int>(opts.size()); ++slot) {
             const int i = firstOpt + slot;
@@ -656,23 +716,23 @@ public:
             const bool sel = inOptionsPane && i == selectedOpt;
             GlassCache::drawGlass(r, x, y, rowW, rowH, 14, sel, th, a,
                                   sel ? selTint : SDL_Color{th.cardBg.r, th.cardBg.g, th.cardBg.b, 190});
-            drawTextWrapped(r, fontSm, opts[i].label, x + 12, y + 6, 202, 1, th.textPrimary, a);
+            drawTextWrapped(r, fontSm, opts[i].label, x + 12, y + 4, 202, 1, th.textPrimary, a);
             std::string value;
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
             else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty()) value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
             else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
             else if (opts[i].type == SettingType::Action) value = "Abrir  ›";
             if (opts[i].type == SettingType::Slider) {
-                const int barX = x + 218, barY = y + 32, barW = 106;
+                const int barX = x + 218, barY = y + 24, barW = 106;
                 fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
                 const int span = std::max(1, opts[i].maxVal - opts[i].minVal);
                 const int fillW = std::max(8, barW * (opts[i].intVal - opts[i].minVal) / span);
                 fillRoundedRect(r, barX, barY, fillW, 8, 4, th.focusBorder, a);
                 drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 10, y + 8, th.textPrimary, a);
             } else {
-                drawTextWrapped(r, fontSm, value, x + 218, y + 6, 126, 2, sel ? th.focusBorder : th.textPrimary, a);
+                drawTextWrapped(r, fontSm, value, x + 218, y + 4, 126, 1, sel ? th.focusBorder : th.textPrimary, a);
             }
-            drawTextWrapped(r, fontSm, opts[i].description, x + 12, y + 27, 198, 1, th.textMuted, a);
+            drawTextWrapped(r, fontSm, opts[i].description, x + 12, y + 22, 198, 1, th.textMuted, a);
         }
         if (opts.size() > visibleRows) {
             drawTextRight(r, fontSm, std::to_string(firstOpt + 1) + "–" + std::to_string(std::min(firstOpt + visibleRows, static_cast<int>(opts.size()))) + " / " + std::to_string(opts.size()), 608, 442 + offsetY, th.textMuted, a);
@@ -705,11 +765,19 @@ public:
 
         if (softwareGuideOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.82f * a);
-            const int mx = 42, my = 32, mw = 556, mh = 416;
+            const int mx = 12, my = 8, mw = 616, mh = 464;
             GlassCache::drawGlass(r, mx, my, mw, mh, 24, true, th, a);
             const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
-            drawText(r, fontMd, title, mx + 24, my + 18, th.textPrimary, false, false, a);
-            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Release Notes / Changelog", mx + 24, my + 46, th.textMuted, false, false, a);
+            drawText(r, fontMd, title, mx + 24, my + 16, th.textPrimary, false, false, a);
+            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora 2 · KOKONUT · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
+            const char* releaseSections[] = {"Novedades", "Mejoras", "Errores", "Avisos"};
+            const SDL_Color releaseColors[] = {{96,155,222,255},{92,184,148,255},{230,127,114,255},{217,174,79,255}};
+            for (int i = 0; i < 4; ++i) {
+                const int bx = mx + 24 + i * 126;
+                GlassCache::drawGlass(r, bx, my + 66, 116, 34, 14, false, th, a);
+                fillRoundedRect(r, bx + 9, my + 77, 12, 12, 6, releaseColors[i], a);
+                drawText(r, fontSm, releaseSections[i], bx + 29, my + 76, th.textPrimary, false, false, a);
+            }
             if (softwareGuidePage == 1) {
                 std::ifstream versionFile(assetsRoot + "/release-logos/current-version.txt");
                 std::string version = "1";
@@ -718,19 +786,23 @@ public:
                 if (logo) { SDL_Rect logoDst{mx + mw - 94, my + 42, 70, 70}; SDL_RenderCopy(r, logo, nullptr, &logoDst); }
                 drawText(r, fontSm, "Actualización " + version, mx + mw - 130, my + 116, th.textMuted, true, true, a);
             }
-            drawTextRight(r, fontSm, "← / → cambiar sección", mx + mw - 20, my + 26, th.textMuted, a);
+            drawTextRight(r, fontSm, "← / → ver guía y changelog", mx + mw - 24, my + 20, th.textMuted, a);
             const auto lines = softwareGuideLines(softwareGuidePage);
-            const int first = std::max(0, std::min(softwareGuideScroll, std::max(0, static_cast<int>(lines.size()) - 6)));
-            for (int row = 0; row < 6 && first + row < static_cast<int>(lines.size()); ++row) {
-                const int y = my + 82 + row * 43;
+            const int visibleLineCount = 8;
+            const int first = std::max(0, std::min(softwareGuideScroll, std::max(0, static_cast<int>(lines.size()) - visibleLineCount)));
+            for (int row = 0; row < visibleLineCount && first + row < static_cast<int>(lines.size()); ++row) {
+                const int y = my + 112 + row * 34;
                 if ((first + row) == softwareGuideScroll)
-                    GlassCache::drawGlass(r, mx + 14, y - 3, mw - 28, 40, 12, true, th, a,
+                    GlassCache::drawGlass(r, mx + 14, y - 3, mw - 28, 31, 12, true, th, a,
                                           {th.cardBg.r, th.cardBg.g, th.cardBg.b, 150});
-                drawTextWrapped(r, fontSm, lines[first + row], mx + 26, y + 3, mw - 52, 2,
+                drawTextWrapped(r, fontSm, lines[first + row], mx + 26, y + 2, mw - 52, 2,
                                 (lines[first + row].size() < 38 ? th.focusBorder : th.textPrimary), a);
             }
-            if (lines.size() > 6) {
-                drawTextRight(r, fontSm, std::to_string(first + 1) + "–" + std::to_string(std::min(first + 6, static_cast<int>(lines.size()))) + " / " + std::to_string(lines.size()), mx + mw - 20, my + mh - 48, th.textMuted, a);
+            if (softwareGuidePage == 1 && !changelogFetchComplete.load()) {
+                drawTextRight(r, fontSm, "Cargando CHANGELOG de GitHub…", mx + mw - 24, my + 108, th.textMuted, a);
+            }
+            if (lines.size() > visibleLineCount) {
+                drawTextRight(r, fontSm, std::to_string(first + 1) + "–" + std::to_string(std::min(first + visibleLineCount, static_cast<int>(lines.size()))) + " / " + std::to_string(lines.size()), mx + mw - 20, my + mh - 48, th.textMuted, a);
             }
             const std::string footer = softwareGuidePage == 0
                 ? "↑ / ↓ leer   ·   Y descargar e instalar   ·   B cerrar"
@@ -740,7 +812,42 @@ public:
     }
 
 private:
-    static std::vector<std::string> softwareGuideLines(int page) {
+    void startChangelogFetch() {
+        if (changelogFetchStarted) return;
+        changelogFetchStarted = true;
+        changelogWorker = std::thread([this]() {
+            std::string raw;
+#ifdef __linux__
+            raw = SystemBackend::runCmd("curl -fsSL --max-time 5 'https://raw.githubusercontent.com/miguelamumay1-debug/MADORA.UI/main/CHANGELOG.md'");
+#endif
+            if (raw.empty()) {
+                for (const char* path : {"./CHANGELOG.md", "/opt/madora/CHANGELOG.md", "/roms/madora/CHANGELOG.md", "/roms2/madora/CHANGELOG.md"}) {
+                    std::ifstream file(path);
+                    if (file) { raw.assign(std::istreambuf_iterator<char>(file), {}); break; }
+                }
+            }
+            std::vector<std::string> loaded;
+            std::istringstream input(raw);
+            std::string line;
+            while (std::getline(input, line)) {
+                while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+                if (line.empty()) continue;
+                if (line.rfind("### ", 0) == 0) line = line.substr(4);
+                else if (line.rfind("## ", 0) == 0) line = line.substr(3);
+                else if (line.rfind("# ", 0) == 0) line = line.substr(2);
+                else if (line.rfind("- ", 0) == 0) line = "• " + line.substr(2);
+                loaded.push_back(line);
+            }
+            if (loaded.empty()) loaded = {"No se pudo cargar CHANGELOG.md.", "Conecta la consola o revisa el archivo local."};
+            {
+                std::lock_guard<std::mutex> lock(changelogMutex);
+                remoteChangelogLines = std::move(loaded);
+            }
+            changelogFetchComplete.store(true);
+        });
+    }
+
+    std::vector<std::string> softwareGuideLines(int page) {
         if (page == 0) return {
             "PREPARACIÓN PREVIA",
             "1. Respalda perfiles en EASYROMS/madora/users y copia tus partidas guardadas. Comprueba que puedes ver el respaldo.",
@@ -758,41 +865,9 @@ private:
             "Si Madora no vuelve a abrirse, reinicia la consola una vez. Si el problema continúa, vuelve a ejecutar el actualizador o pide ayuda con el modelo de consola y el mensaje mostrado."
         };
         if (page == 1) {
-            static bool fetched = false;
-            static std::vector<std::string> cachedLines;
-            if (!fetched) {
-                fetched = true;
-                std::string raw;
-#ifdef __linux__
-                raw = SystemBackend::runCmd("curl -fsSL --max-time 6 'https://raw.githubusercontent.com/miguelamumay1-debug/MADORA.UI/main/CHANGELOG.md' || curl -fsSL --max-time 6 'https://github.com/miguelamumay1-debug/MADORA.UI/releases/download/latest/CHANGELOG.md'");
-#endif
-                if (raw.empty()) {
-                    for (const char* p : {"./CHANGELOG.md", "/opt/madora/CHANGELOG.md", "/roms/madora/CHANGELOG.md", "/roms2/madora/CHANGELOG.md"}) {
-                        std::ifstream f(p);
-                        if (f) { raw.assign(std::istreambuf_iterator<char>(f), {}); break; }
-                    }
-                }
-                if (!raw.empty()) {
-                    std::istringstream iss(raw);
-                    std::string ln;
-                    while (std::getline(iss, ln)) {
-                        while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
-                        if (ln.empty()) continue;
-                        if (ln.rfind("### ", 0) == 0) ln = ln.substr(4);
-                        else if (ln.rfind("## ", 0) == 0) ln = ln.substr(3);
-                        else if (ln.rfind("# ", 0) == 0) ln = ln.substr(2);
-                        else if (ln.rfind("- ", 0) == 0) ln = "• " + ln.substr(2);
-                        cachedLines.push_back(ln);
-                    }
-                }
-                if (cachedLines.empty()) {
-                    cachedLines = {
-                        "No se pudo descargar CHANGELOG.md de GitHub.",
-                        "Conecta la consola a Wi-Fi y vuelve a abrir esta sección."
-                    };
-                }
-            }
-            return cachedLines;
+            std::lock_guard<std::mutex> lock(changelogMutex);
+            if (!remoteChangelogLines.empty()) return remoteChangelogLines;
+            return {"Conectando con el changelog…", "Las notas aparecerán aquí al terminar la descarga."};
         }
         return {};
     }

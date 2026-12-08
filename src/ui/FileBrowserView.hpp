@@ -24,7 +24,7 @@ struct FileEntry {
 
 class FileBrowserView {
 public:
-    enum class SelectMode { Wallpaper, Avatar, AppIcon, AppBackground };
+    enum class SelectMode { Wallpaper, Avatar, AppIcon, AppBackground, LockScreenWallpaper };
     PopupTransition anim;
     std::string rootDir = "/roms";
     std::string currentDir = "/roms";
@@ -38,6 +38,7 @@ public:
     std::function<void(const std::string& imgPath)> onSetAvatar;
     std::function<void(const std::string& imgPath)> onSetIcon;
     std::function<void(const std::string& imgPath)> onSetAppBackground;
+    std::function<void(const std::string& imgPath)> onSetLockScreenWallpaper;
 
     void open(const std::string& startDir) {
         selectMode = SelectMode::Wallpaper;
@@ -64,6 +65,12 @@ public:
         open(startDir);
         selectMode = SelectMode::AppBackground;
         statusHint = "A: Abrir   ·   Y: Usar como carátula/fondo   ·   B: Volver";
+    }
+
+    void openLockScreenWallpaper(const std::string& startDir) {
+        open(startDir);
+        selectMode = SelectMode::LockScreenWallpaper;
+        statusHint = "A: Abrir   ·   Y: Usar como fondo de bloqueo   ·   B: Volver";
     }
 
     void loadDir() {
@@ -128,6 +135,8 @@ public:
                             if (onSetIcon) onSetIcon(entries[selected].fullPath);
                         } else if (selectMode == SelectMode::AppBackground) {
                             if (onSetAppBackground) onSetAppBackground(entries[selected].fullPath);
+                        } else if (selectMode == SelectMode::LockScreenWallpaper) {
+                            if (onSetLockScreenWallpaper) onSetLockScreenWallpaper(entries[selected].fullPath);
                         } else if (onSetWallpaper) onSetWallpaper(entries[selected].fullPath);
                     } else {
                         audio.play("error");

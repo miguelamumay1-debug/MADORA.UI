@@ -40,6 +40,7 @@ enum class NavAction {
     SearchCombo,       // FN+X or F
     CreateFolderCombo, // FN+Y
     UninstallTrigger,  // Hold FN+R2
+    NotificationTap,   // R2 opens the notification center
     QuitCombo          // START+SELECT
 };
 
@@ -412,6 +413,7 @@ private:
                             break;
                         case 313: // 0x139 HGPIO BTN_TR2 (R2)
                             r2Held = down;
+                            if (down && !fnHeld) out.push_back(NavAction::NotificationTap);
                             break;
 
                         case 704: // 0x2C0 HBTN_SELECT

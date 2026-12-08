@@ -154,6 +154,11 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "accentIdx") cfg.accentIdx = std::max(0, std::min(4, std::stoi(v)));
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;
+            else if (k == "lockscreenWallpaper") cfg.lockscreenWallpaperPath = v;
+            else if (k == "lockscreenDistortion") cfg.lockscreenDistortion = std::max(0, std::min(3, std::stoi(v)));
+            else if (k == "lockscreenClockColor") cfg.lockscreenClockColor = std::max(0, std::min(4, std::stoi(v)));
+            else if (k == "lockscreenOutlineStyle") cfg.lockscreenOutlineStyle = std::max(0, std::min(2, std::stoi(v)));
+            else if (k == "lockscreenContinueScale") cfg.lockscreenContinueScale = std::max(75, std::min(130, std::stoi(v)));
             else if (k == "avatar") cfg.avatarPath = v;
             else if (k == "timezone") cfg.timezone = v;
             else if (k == "profileAge") cfg.profileAge = v;
@@ -203,6 +208,11 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "accentIdx=" << cfg.accentIdx << "\n";
     f << "bgStyleIdx=" << cfg.bgStyleIdx << "\n";
     f << "wallpaper=" << cfg.wallpaperPath << "\n";
+    f << "lockscreenWallpaper=" << cfg.lockscreenWallpaperPath << "\n";
+    f << "lockscreenDistortion=" << cfg.lockscreenDistortion << "\n";
+    f << "lockscreenClockColor=" << cfg.lockscreenClockColor << "\n";
+    f << "lockscreenOutlineStyle=" << cfg.lockscreenOutlineStyle << "\n";
+    f << "lockscreenContinueScale=" << cfg.lockscreenContinueScale << "\n";
     f << "avatar=" << cfg.avatarPath << "\n";
     f << "timezone=" << cfg.timezone << "\n";
     f << "profileAge=" << cfg.profileAge << "\n";
@@ -345,14 +355,23 @@ int main(int argc, char* argv[]) {
     SDL_Renderer* renderer = nullptr;
     auto createWindowAndRenderer = [&]() {
         window = SDL_CreateWindow(
-            "Madora UI",
+            "Madora 2 KOKONUT",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
             640, 480,
             SDL_WINDOW_SHOWN
         );
+        if (!window) {
+            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Window creation failed: %s", SDL_GetError());
+            return;
+        }
         renderer = SDL_CreateRenderer(
             window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC
         );
+        if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+        if (!renderer) {
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Renderer creation failed: %s", SDL_GetError());
+            return;
+        }
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         SDL_RenderSetLogicalSize(renderer, 640, 480);
     };
@@ -417,6 +436,7 @@ int main(int argc, char* argv[]) {
 
     ThemeColors theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
     TextureCache texCache;
+
     HomeView home;
     home.initAnims();
     home.iconSizeMode = cfg.iconSize;
@@ -446,6 +466,34 @@ int main(int argc, char* argv[]) {
     std::string suspendedTitle;
     std::string suspendedFramePath;
     SDL_Texture* suspendedFrameTex = nullptr;
+    SDL_Texture* transitionBlurTexture = nullptr;
+    auto restoreDisplayAfterExternalApp = [&]() {
+        // Some KMSDRM ports leave SDL's display/renderer state unusable after
+        // exiting. Recreate the video device after the child session is gone.
+        GlassCache::clear();
+        TextTextureCache::clear();
+        texCache.clear();
+        if (suspendedFrameTex) {
+            SDL_DestroyTexture(suspendedFrameTex);
+            suspendedFrameTex = nullptr;
+        }
+        if (transitionBlurTexture) {
+            SDL_DestroyTexture(transitionBlurTexture);
+            transitionBlurTexture = nullptr;
+        }
+        if (renderer) { SDL_DestroyRenderer(renderer); renderer = nullptr; }
+        if (window) { SDL_DestroyWindow(window); window = nullptr; }
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        if (SDL_InitSubSystem(SDL_INIT_VIDEO) < 0) {
+            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Video reinitialization failed: %s", SDL_GetError());
+            return false;
+        }
+        createWindowAndRenderer();
+        if (!window || !renderer) return false;
+        SDL_ShowWindow(window);
+        SDL_RaiseWindow(window);
+        return true;
+    };
     AppItem suspendedItem;
     bool suspendedIsRom = false;
     AppItem queuedLaunchItem;
@@ -493,8 +541,7 @@ int main(int argc, char* argv[]) {
         portMaster.launchCmd = findPortMasterScript();
         portMaster.kind = ItemKind::PortsHub;
         drawerItems.push_back(portMaster);
-        addUtility("drawer_music", "Música", "glyph_music.png", ItemKind::SystemApp);
-        drawerItems.back().launchCmd = PortManager::findAroaScript(cfg.portsDirectory);
+        addUtility("drawer_music", "Multimedia", "glyph_media.png", ItemKind::SystemApp);
         addUtility("drawer_gallery", "Galería", "glyph_media.png", ItemKind::SystemApp);
         addUtility("drawer_files", "Archivos", "glyph_files.png", ItemKind::SystemApp);
         addUtility("drawer_settings", "Ajustes", "glyph_settings.png", ItemKind::SystemApp);
@@ -588,13 +635,15 @@ int main(int argc, char* argv[]) {
     float toastTimer = 0.0f;
     float inactivitySeconds = 0.0f;
     std::string toastMsg;
+    bool notificationsOpen = false;
+    int selectedNotification = 0;
+    std::vector<std::string> notifications = {"Madora 2 KOKONUT está lista"};
     std::string pendingLaunchCmd;
     std::string pendingLaunchId;
     std::string pendingLaunchTitle;
     bool pendingIsRom = false;
     ScreenState returnTargetState = ScreenState::Home;
     AppItem transitionItem;
-    SDL_Texture* transitionBlurTexture = nullptr;
     float transitionFromX = 320.0f, transitionFromY = 218.0f;
     std::string targetIconId;
     bool customizePickerOpen = false;
@@ -842,13 +891,19 @@ int main(int argc, char* argv[]) {
     };
 
     auto openMusicPlayer = [&]() {
-        auto aroa = std::find_if(drawerItems.begin(), drawerItems.end(), [](const AppItem& item) { return item.id == "drawer_music"; });
-        if (aroa != drawerItems.end() && !aroa->launchCmd.empty()) {
-            requestGameLaunch(*aroa, false, ScreenState::Home);
-        } else {
-            musicView.open(audio);
-            state = ScreenState::MusicPlayer;
-        }
+        musicView.open(audio, cfg.romsRoot);
+        state = ScreenState::MusicPlayer;
+    };
+    musicView.onLaunchVideo = [&](const std::string& path) {
+        const int hasPlayer = std::system("command -v mpv >/dev/null 2>&1 || command -v ffplay >/dev/null 2>&1");
+        if (hasPlayer != 0) { showToast("Instala mpv o ffplay para reproducir vídeos"); return; }
+        AppItem video;
+        video.id = "media_video";
+        video.title = fs::path(path).stem().string();
+        video.launchCmd = "if command -v mpv >/dev/null 2>&1; then exec mpv --fullscreen --really-quiet " + EmulatorManager::shellQuote(path) +
+                          "; else exec ffplay -fs -autoexit -loglevel error " + EmulatorManager::shellQuote(path) + "; fi";
+        requestGameLaunch(video, true, ScreenState::Home);
+        musicView.anim.close();
     };
 
     auto persistOrder = [&]() {
@@ -905,8 +960,34 @@ int main(int argc, char* argv[]) {
     };
     settings.onOpenSetAvatar = [&]() {
         settings.anim.close();
-        avatarReturnState = ScreenState::Home;
+        avatarReturnState = ScreenState::Settings;
         filesView.openAvatar(cfg.romsRoot);
+        state = ScreenState::Files;
+    };
+    settings.onOpenRenameProfile = [&]() {
+        const std::string oldName = cfg.activeUser;
+        keyboard.open("Cambiar nombre de usuario", oldName, false,
+            [&](const std::string& raw) {
+                const std::string nextName = normalizeUserName(raw);
+                if (nextName.empty() || nextName == oldName) return;
+                const std::string nextPath = usersDir + "/" + nextName + ".cfg";
+                if (fs::exists(nextPath)) { showToast("Ese usuario ya existe"); return; }
+                persistNow();
+                std::error_code ec;
+                fs::rename(cfgPath, nextPath, ec);
+                if (ec) { showToast("No se pudo cambiar el nombre"); return; }
+                cfg.activeUser = nextName;
+                cfgPath = nextPath;
+                for (auto& user : usersList) if (user == oldName) user = nextName;
+                std::sort(usersList.begin(), usersList.end());
+                settings.buildCategories(cfg, audio, cfg.romsRoot);
+                persistNow();
+                showToast("Nombre de usuario actualizado");
+            }, nullptr);
+    };
+    settings.onOpenLockScreenWallpaper = [&]() {
+        settings.anim.close();
+        filesView.openLockScreenWallpaper(cfg.romsRoot);
         state = ScreenState::Files;
     };
     settings.onOpenSetIcon = [&]() {
@@ -949,6 +1030,8 @@ int main(int argc, char* argv[]) {
             audio.play("error");
             return;
         }
+        notifications.insert(notifications.begin(), "Se inició la búsqueda de actualizaciones");
+        if (notifications.size() > 12) notifications.resize(12);
         settings.anim.close();
         AppItem updaterItem;
         updaterItem.id = "madora_update";
@@ -1016,6 +1099,10 @@ int main(int argc, char* argv[]) {
         userAvatarPaths[cfg.activeUser] = img;
         filesView.anim.close();
         state = avatarReturnState;
+        if (state == ScreenState::Settings) {
+            settings.buildCategories(cfg, audio, cfg.romsRoot);
+            settings.anim.open();
+        }
         showToast("Foto de perfil actualizada");
     };
     filesView.onSetIcon = [&](const std::string& img) {
@@ -1045,8 +1132,21 @@ int main(int argc, char* argv[]) {
         filesView.anim.close();
         state = ScreenState::Home;
     };
+    filesView.onSetLockScreenWallpaper = [&](const std::string& img) {
+        cfg.lockscreenWallpaperPath = img;
+        persistNow();
+        filesView.anim.close();
+        settings.buildCategories(cfg, audio, cfg.romsRoot);
+        settings.anim.open();
+        state = ScreenState::Settings;
+        showToast("Fondo de bloqueo actualizado");
+    };
 
-    store.onPortInstalled = rebuildItems;
+    store.onPortInstalled = [&]() {
+        rebuildItems();
+        notifications.insert(notifications.begin(), "Se instaló una nueva app o port");
+        if (notifications.size() > 12) notifications.resize(12);
+    };
     settings.buildCategories(cfg, audio, cfg.romsRoot);
 
     Uint64 lastTick = SDL_GetPerformanceCounter();
@@ -1614,6 +1714,18 @@ int main(int argc, char* argv[]) {
             if (state == ScreenState::Home) {
                 auto visible = home.filteredItems(allItems, cfg.pinnedIds);
                 int count = static_cast<int>(visible.size());
+                if (notificationsOpen) {
+                    if (act == NavAction::Up && selectedNotification > 0) { --selectedNotification; audio.play("move"); }
+                    else if (act == NavAction::Down && selectedNotification + 1 < static_cast<int>(notifications.size())) { ++selectedNotification; audio.play("move"); }
+                    else if (act == NavAction::A || act == NavAction::B || act == NavAction::NotificationTap) { notificationsOpen = false; audio.play("back"); }
+                    continue;
+                }
+                if (act == NavAction::NotificationTap) {
+                    notificationsOpen = true;
+                    selectedNotification = 0;
+                    audio.play("select");
+                    continue;
+                }
                 if (customizePickerOpen) {
                     if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
                         customizePickerChoice = 1 - customizePickerChoice;
@@ -1918,8 +2030,7 @@ int main(int argc, char* argv[]) {
                     SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to resume session=" + std::to_string(suspendedPid));
                     audio.stopExternalBgMusic();
                     SessionManager::setDrmMaster(true);
-                    SDL_ShowWindow(window);
-                    SDL_RaiseWindow(window);
+                    if (!restoreDisplayAfterExternalApp()) restoreDisplayAfterExternalApp();
                     SystemBackend::setBrightness(std::max(10, cfg.brightness));
                     audio.currentTrackIdx = curTrk;
                     audio.bgmInGames = cfg.bgmInGames;
@@ -1955,13 +2066,21 @@ int main(int argc, char* argv[]) {
                 const Uint32 gameStartedAt = SDL_GetTicks();
                 bool gamePowerProfileApplied = isResume;
                 int sessionCheckCounter = 0;
+                Uint32 fnSuspendPressedAt = 0;
 
                 while (true) {
                     std::vector<NavAction> sa;
                     bool sq = false;
                     supInput.poll(0.008f, sa, sq);
 
+                    // Give FN+START a short chord window, then pause on the
+                    // FN hold itself instead of waiting for key-up. This stops
+                    // ports that treat FN release as their own exit shortcut.
+                    if (supInput.fnPressedThisPoll && !supInput.startHeld)
+                        fnSuspendPressedAt = SDL_GetTicks();
+
                     if (supInput.pollForceCloseTrigger()) {
+                        fnSuspendPressedAt = 0;
                         SessionManager::logEvent(cfg.romsRoot, "FORCE_CLOSE", "FN+START pressed; terminating title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
                         if (SessionManager::terminateSession(gameGroup)) {
                             selfExited = true;
@@ -1970,7 +2089,10 @@ int main(int argc, char* argv[]) {
                         SessionManager::logEvent(cfg.romsRoot, "ERROR", "FN+START failed to terminate session=" + std::to_string(gameGroup));
                         suspendFailed = true;
                         break;
-                    } else if (supInput.pollSuspendTrigger()) {
+                    } else if (supInput.pollSuspendTrigger() ||
+                               (fnSuspendPressedAt != 0 && supInput.fnHeld && !supInput.startHeld &&
+                                static_cast<Uint32>(SDL_GetTicks() - fnSuspendPressedAt) >= 180)) {
+                        fnSuspendPressedAt = 0;
                         // FN acts as Madora's Home button: CPU capture -> pause session -> show lockscreen
                         capSurf = SessionManager::captureFramebufferSurface(gameGroup, capPath);
                         if (SessionManager::suspendSession(gameGroup)) {
@@ -2021,8 +2143,11 @@ int main(int argc, char* argv[]) {
                 if (!SessionManager::setDrmMaster(true)) {
                     SessionManager::logEvent(cfg.romsRoot, "WARN", "DRM master still held by child session=" + std::to_string(gameGroup));
                 }
-                SDL_ShowWindow(window);
-                SDL_RaiseWindow(window);
+                if (!restoreDisplayAfterExternalApp()) {
+                    SessionManager::logEvent(cfg.romsRoot, "ERROR", "Display recreation failed after child session=" + std::to_string(gameGroup));
+                    SDL_Delay(120);
+                    restoreDisplayAfterExternalApp();
+                }
                 if (capSurf) {
                     if (suspendedFrameTex) SDL_DestroyTexture(suspendedFrameTex);
                     suspendedFrameTex = SDL_CreateTextureFromSurface(renderer, capSurf);
@@ -2067,6 +2192,7 @@ int main(int argc, char* argv[]) {
                     (void)selfExited;
                     clearSuspendedState();
                     rebuildItems();
+                    returnTargetState = ScreenState::Home;
                     tintFadeAlpha = 1.0f;
                     state = ScreenState::ReturningFadeIn;
                     if (isResume) showToast("El juego se cerró al reanudarlo");
@@ -2097,7 +2223,7 @@ int main(int argc, char* argv[]) {
 
         if (state == ScreenState::BootIntro) {
             bootTimer += dt;
-            if (bootTimer >= 2.5f) {
+            if (bootTimer >= 3.0f) {
                 audio.startBgm();
                 if (isFirstBoot) {
                     lockView.setOobeStep(0);
@@ -2154,8 +2280,7 @@ int main(int argc, char* argv[]) {
                         SessionManager::logEvent(cfg.romsRoot, "ERROR", "fork() failed for title=\"" + pendingLaunchTitle + "\"");
                         audio.stopExternalBgMusic();
                         SessionManager::setDrmMaster(true);
-                        SDL_ShowWindow(window);
-                        SDL_RaiseWindow(window);
+                        if (!restoreDisplayAfterExternalApp()) restoreDisplayAfterExternalApp();
                         audio.currentTrackIdx = curTrk;
                         audio.bgmInGames = cfg.bgmInGames;
                         audio.init(assetsRoot, cfg.romsRoot);
@@ -2253,41 +2378,42 @@ int main(int argc, char* argv[]) {
 
         // Render
         if (state == ScreenState::BootIntro) {
-            if (bootTimer < 1.15f) {
-                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-                SDL_RenderClear(renderer);
-                float fadeIn = clamp01(bootTimer / 0.4f);
-                float sc = 0.92f + 0.08f * easeOutCubic(std::min(1.0f, bootTimer / 0.8f));
+            SDL_SetRenderDrawColor(renderer, 8, 12, 22, 255);
+            SDL_RenderClear(renderer);
+            if (bootTimer < 1.12f) {
+                const float phase = clamp01(bootTimer / 1.12f);
+                const float fadeIn = clamp01(bootTimer / 0.28f);
+                const float fadeOut = 1.0f - clamp01((bootTimer - 0.78f) / 0.34f);
+                const float fade = fadeIn * fadeOut;
+                const float scale = 0.78f + 0.22f * easeOutCubic(phase);
                 SDL_Texture* r36s = texCache.get(renderer, assetsRoot + "/icons/r36s_logo.png");
                 if (r36s) {
-                    int w = static_cast<int>(640 * sc);
-                    int h = static_cast<int>(480 * sc);
-                    SDL_SetTextureAlphaMod(r36s, static_cast<Uint8>(255 * fadeIn));
+                    // The source includes generous negative space, so keep its
+                    // original ratio and animate it as a centered logo card.
+                    int w = static_cast<int>(360 * scale);
+                    int h = static_cast<int>(270 * scale);
+                    SDL_SetTextureAlphaMod(r36s, static_cast<Uint8>(255 * fade));
                     SDL_Rect dst{320 - w / 2, 240 - h / 2, w, h};
                     SDL_RenderCopy(renderer, r36s, nullptr, &dst);
                 } else {
-                    drawText(renderer, fontLg, "R36s", 320, 240, {255, 255, 255, 255}, true, true, fadeIn);
-                }
-                if (bootTimer > 0.9f) {
-                    float fOut = clamp01((bootTimer - 0.9f) / 0.25f);
-                    fillRoundedRect(renderer, 0, 0, 640, 480, 0, {255, 255, 255, 255}, fOut);
+                    drawText(renderer, fontLg, "R36S", 320, 240, {245, 248, 255, 255}, true, true, fade);
                 }
             } else {
-                GlassCache::drawBackdrop(renderer, theme);
-                float t = bootTimer - 1.15f;
-                float fadeIn = clamp01(t / 0.45f);
-                float scale  = 0.86f + 0.14f * easeOutBack(std::min(1.0f, t / 0.75f));
-                int pw = static_cast<int>(310 * scale);
-                int ph = static_cast<int>(92 * scale);
-                GlassCache::drawGlass(renderer, 320 - pw / 2, 240 - ph / 2, pw, ph, ph / 2, true, theme, fadeIn);
-                SDL_Texture* wm = texCache.get(renderer, assetsRoot + "/icons/madora_wordmark.png");
+                const float t = bootTimer - 1.12f;
+                const float fadeIn = clamp01(t / 0.52f);
+                const float fadeOut = 1.0f - clamp01((bootTimer - 2.62f) / 0.35f);
+                const float scale = 0.92f + 0.08f * easeOutCubic(clamp01(t / 0.6f));
+                SDL_Texture* wm = texCache.get(renderer, assetsRoot + "/icons/madora_wordmark_light.png");
+                if (!wm) wm = texCache.get(renderer, assetsRoot + "/icons/madora_wordmark.png");
                 if (wm) {
-                    int w = static_cast<int>(210 * scale);
-                    int h = static_cast<int>(32 * scale);
-                    SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * easeOutCubic(fadeIn)));
-                    SDL_Rect dst{320 - w / 2, 240 - h / 2, w, h};
+                    int w = static_cast<int>(248 * scale);
+                    int h = static_cast<int>(38 * scale);
+                    SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * fadeIn * fadeOut));
+                    SDL_Rect dst{320 - w / 2, 219 - h / 2, w, h};
                     SDL_RenderCopy(renderer, wm, nullptr, &dst);
                 }
+                drawText(renderer, fontSm, "powered by madorA", 320, 257,
+                         {220, 228, 241, 255}, true, true, fadeIn * fadeOut);
             }
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -2311,7 +2437,9 @@ int main(int argc, char* argv[]) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 18, 54, 255}, 1.0f - lockView.profileAnim.alpha());
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::Lockscreen || state == ScreenState::ResumingFadeOut) {
-            SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
+            const std::string lockWallpaper = !cfg.lockscreenWallpaperPath.empty() && fs::exists(cfg.lockscreenWallpaperPath)
+                ? cfg.lockscreenWallpaperPath : cfg.wallpaperPath;
+            SDL_Texture* wpTex = lockWallpaper.empty() ? nullptr : texCache.get(renderer, lockWallpaper);
             std::string nowPlaying;
             if (!audio.tracks.empty() && audio.currentTrackIdx >= 0 && audio.currentTrackIdx < static_cast<int>(audio.tracks.size()) && Mix_PlayingMusic())
                 nowPlaying = audio.tracks[audio.currentTrackIdx].title;
@@ -2325,7 +2453,8 @@ int main(int argc, char* argv[]) {
                                       lockRecommendations, suspendedPid > 0, cfg.activeUser, cfg.avatarPath,
                                       SystemBackend::getClockString(cfg.clock24h), assetsRoot, nowPlaying,
                                       SystemBackend::getAvailableMemoryMB(), wpTex,
-                                      pausedTex, suspendedTitle, overlayAlpha);
+                                      pausedTex, suspendedTitle, overlayAlpha, cfg.lockscreenDistortion,
+                                      cfg.lockscreenClockColor, cfg.lockscreenOutlineStyle, cfg.lockscreenContinueScale);
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             GlassCache::drawBackdrop(renderer, theme, wpTex);
@@ -2371,7 +2500,19 @@ int main(int argc, char* argv[]) {
             }
 
             home.renderTopBar(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot,
-                              cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath);
+                              cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath, 1.0f, static_cast<int>(notifications.size()));
+
+            if (notificationsOpen) {
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.54f);
+                GlassCache::drawGlass(renderer, 72, 72, 496, 336, 26, true, theme);
+                drawText(renderer, fontLg, "Notificaciones", 100, 94, theme.textPrimary, false, false);
+                for (int i = 0; i < static_cast<int>(notifications.size()) && i < 6; ++i) {
+                    const int y = 146 + i * 40;
+                    if (i == selectedNotification) GlassCache::drawGlass(renderer, 88, y - 4, 464, 36, 12, true, theme);
+                    drawTextWrapped(renderer, fontSm, notifications[i], 104, y + 4, 430, 1, theme.textPrimary);
+                }
+                drawText(renderer, fontSm, "R2 abrir   ·   ↑ / ↓ recorrer   ·   A / B cerrar", 320, 380, theme.textMuted, true, true);
+            }
 
             if (settings.anim.active) {
                 settings.render(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot);

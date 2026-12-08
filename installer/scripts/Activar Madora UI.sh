@@ -59,28 +59,48 @@ if [ -f "\$MADORA_SRC/restore_es.flag" ] && [ -f "${ES_SH}.bak" ]; then
 fi
 
 if [ -f "\$MADORA_SRC/update.flag" ] && [ ! -f "\$MADORA_SRC/update-staging/madora-ui" ] && [ -f "\$MADORA_SRC/madora-ui" ]; then
+    clear
+    echo "============================================="
+    echo " INSTALANDO ACTUALIZACIONES DE MADORA"
+    echo "============================================="
     sudo mkdir -p /opt/madora
     sudo cp -r "\$MADORA_SRC/"* /opt/madora/
     sudo chmod +x /opt/madora/madora-ui
     rm -f "\$MADORA_SRC/update.flag"
+    echo "Actualización instalada. Reiniciando la consola..."
+    sleep 2
+    sudo systemctl reboot
+    exit 0
 fi
 
 if [ -f "\$MADORA_SRC/update.flag" ] && [ -f "\$MADORA_SRC/update-staging/madora-ui" ] && [ -d "\$MADORA_SRC/update-staging/assets" ]; then
+    clear
+    echo "============================================="
+    echo " INSTALANDO ACTUALIZACIONES DE MADORA"
+    echo "============================================="
+    echo "Aplicando Madora 2 KOKONUT; espera, por favor..."
     sudo mkdir -p /opt/madora
-    if sudo cp "\$MADORA_SRC/update-staging/madora-ui" /opt/madora/madora-ui.new && sudo chmod +x /opt/madora/madora-ui.new; then
-        sudo mv /opt/madora/madora-ui.new /opt/madora/madora-ui
-        sudo rm -rf /opt/madora/assets.new /opt/madora/assets.previous
-        if sudo cp -a "\$MADORA_SRC/update-staging/assets" /opt/madora/assets.new; then
-            [ ! -d /opt/madora/assets ] || sudo mv /opt/madora/assets /opt/madora/assets.previous
-            if sudo mv /opt/madora/assets.new /opt/madora/assets; then
-                sudo cp "\$MADORA_SRC/update-staging/version.txt" /opt/madora/version.txt 2>/dev/null || true
-                sudo rm -f "\$MADORA_SRC/update.flag"
-                sudo rm -rf "\$MADORA_SRC/update-staging" /opt/madora/assets.previous
-            else
-                [ ! -d /opt/madora/assets.previous ] || sudo mv /opt/madora/assets.previous /opt/madora/assets
-            fi
+    sudo rm -rf /opt/madora/assets.new /opt/madora/assets.previous /opt/madora/madora-ui.previous
+    if sudo cp "\$MADORA_SRC/update-staging/madora-ui" /opt/madora/madora-ui.new && \
+       sudo chmod +x /opt/madora/madora-ui.new && \
+       sudo cp -a "\$MADORA_SRC/update-staging/assets" /opt/madora/assets.new; then
+        [ ! -f /opt/madora/madora-ui ] || sudo mv /opt/madora/madora-ui /opt/madora/madora-ui.previous
+        [ ! -d /opt/madora/assets ] || sudo mv /opt/madora/assets /opt/madora/assets.previous
+        if sudo mv /opt/madora/madora-ui.new /opt/madora/madora-ui && sudo mv /opt/madora/assets.new /opt/madora/assets; then
+            sudo cp "\$MADORA_SRC/update-staging/version.txt" /opt/madora/version.txt 2>/dev/null || true
+            sudo rm -f "\$MADORA_SRC/update.flag"
+            sudo rm -rf "\$MADORA_SRC/update-staging" /opt/madora/assets.previous /opt/madora/madora-ui.previous
+            echo "Actualización instalada correctamente. Reiniciando..."
+            sleep 2
+            sudo systemctl reboot
+            exit 0
         fi
+        [ ! -d /opt/madora/assets.previous ] || sudo mv /opt/madora/assets.previous /opt/madora/assets
+        [ ! -f /opt/madora/madora-ui.previous ] || sudo mv /opt/madora/madora-ui.previous /opt/madora/madora-ui
     fi
+    sudo rm -rf /opt/madora/assets.new /opt/madora/madora-ui.new
+    echo "No se pudo instalar la actualización; se iniciará la versión anterior."
+    sleep 3
 fi
 
 cd /opt/madora
