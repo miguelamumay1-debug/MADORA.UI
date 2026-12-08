@@ -8,6 +8,7 @@
 - Página Cuenta en Ajustes con avatar redondo, cambio de nombre y edad del perfil.
 - Multimedia reemplaza el acceso musical a Aroa e integra biblioteca de canciones, imágenes y vídeos desde EASYROMS.
 - Centro de notificaciones accesible con R2, con avisos de actualizaciones y nuevas instalaciones.
+- Centro de notificaciones con búsqueda remota, estado de versión, aviso de actualización disponible y acción para descargar e instalar desde la consola.
 - Ajustes presenta la cuenta, apariencia y pantalla de bloqueo en páginas dedicadas, con filas y encabezados ordenados.
 - Guía de actualizaciones y CHANGELOG en pantalla completa, con lectura de GitHub en segundo plano para mantener la interfaz fluida.
 

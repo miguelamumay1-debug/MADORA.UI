@@ -637,6 +637,10 @@ int main(int argc, char* argv[]) {
     std::string toastMsg;
     bool notificationsOpen = false;
     int selectedNotification = 0;
+    int updateCheckStatus = 0; // 0 idle, 1 checking, 2 current, 3 available, 4 offline, 5 error
+    int updateCheckPid = -1;
+    std::string updateCheckVersion;
+    std::string updateCheckStatePath = cfg.romsRoot + "/madora/update-check.txt";
     std::vector<std::string> notifications = {"Madora 2 KOKONUT está lista"};
     std::string pendingLaunchCmd;
     std::string pendingLaunchId;
@@ -658,6 +662,63 @@ int main(int argc, char* argv[]) {
 
     auto persistNow = [&]() {
         saveConfig(cfg, audio.currentTrackIdx, cfgPath);
+    };
+
+    auto startUpdateCheck = [&]() {
+        if (updateCheckStatus == 1) return;
+        const std::string checker = assetsRoot + "/check_updates.sh";
+        if (!fs::is_regular_file(checker)) {
+            updateCheckStatus = 5;
+            showToast("Falta el verificador de actualizaciones");
+            return;
+        }
+        std::error_code ec;
+        fs::remove(updateCheckStatePath, ec);
+        updateCheckVersion.clear();
+        updateCheckStatus = 1;
+        notifications.insert(notifications.begin(), "Buscando actualizaciones de Madora");
+        if (notifications.size() > 12) notifications.resize(12);
+#ifdef __linux__
+        updateCheckPid = fork();
+        if (updateCheckPid == 0) {
+            execl("/bin/bash", "bash", checker.c_str(), static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        if (updateCheckPid < 0) {
+            updateCheckStatus = 5;
+            showToast("No se pudo iniciar la búsqueda");
+        }
+#else
+        updateCheckStatus = 4;
+#endif
+    };
+
+    auto refreshUpdateCheck = [&]() {
+#ifdef __linux__
+        if (updateCheckPid <= 0) return;
+        int childStatus = 0;
+        const pid_t done = waitpid(updateCheckPid, &childStatus, WNOHANG);
+        if (done == 0) return;
+        updateCheckPid = -1;
+        std::ifstream result(updateCheckStatePath);
+        std::string resultName;
+        std::getline(result, resultName);
+        std::getline(result, updateCheckVersion);
+        if (resultName == "available") {
+            updateCheckStatus = 3;
+            notifications.insert(notifications.begin(), "Hay una actualización de Madora disponible");
+        } else if (resultName == "current") {
+            updateCheckStatus = 2;
+            notifications.insert(notifications.begin(), "Madora está actualizada");
+        } else if (resultName == "offline") {
+            updateCheckStatus = 4;
+            notifications.insert(notifications.begin(), "Sin conexión para buscar actualizaciones");
+        } else {
+            updateCheckStatus = 5;
+            notifications.insert(notifications.begin(), "No se pudo comprobar la actualización");
+        }
+        if (notifications.size() > 12) notifications.resize(12);
+#endif
     };
 
     std::vector<AppItem> lockRecommendations;
@@ -1023,14 +1084,14 @@ int main(int argc, char* argv[]) {
         tItem.id = "tool"; tItem.title = fs::path(toolPath).stem().string(); tItem.launchCmd = toolPath;
         requestGameLaunch(tItem, false, ScreenState::Home);
     };
-    settings.onUpdateMadora = [&]() {
+    auto launchMadoraUpdater = [&]() {
         const std::string updater = assetsRoot + "/update_madora.sh";
         if (!fs::is_regular_file(updater)) {
             showToast("Actualizador no incluido en esta instalación");
             audio.play("error");
             return;
         }
-        notifications.insert(notifications.begin(), "Se inició la búsqueda de actualizaciones");
+        notifications.insert(notifications.begin(), "Se inició la actualización de Madora");
         if (notifications.size() > 12) notifications.resize(12);
         settings.anim.close();
         AppItem updaterItem;
@@ -1039,6 +1100,7 @@ int main(int argc, char* argv[]) {
         updaterItem.launchCmd = updater;
         requestGameLaunch(updaterItem, false, ScreenState::Home);
     };
+    settings.onUpdateMadora = [&]() { launchMadoraUpdater(); };
     settings.onOpenLockscreen = [&]() {
         settings.anim.close();
         enterLockscreen();
@@ -1158,6 +1220,7 @@ int main(int argc, char* argv[]) {
     std::vector<NavAction> actions;
 
     while (running) {
+        refreshUpdateCheck();
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>(now - lastTick) / static_cast<float>(freq);
         if (dt > 0.05f) dt = 0.05f;
@@ -1715,9 +1778,20 @@ int main(int argc, char* argv[]) {
                 auto visible = home.filteredItems(allItems, cfg.pinnedIds);
                 int count = static_cast<int>(visible.size());
                 if (notificationsOpen) {
+                    const int maxFocus = 1 + std::min(4, static_cast<int>(notifications.size()));
                     if (act == NavAction::Up && selectedNotification > 0) { --selectedNotification; audio.play("move"); }
-                    else if (act == NavAction::Down && selectedNotification + 1 < static_cast<int>(notifications.size())) { ++selectedNotification; audio.play("move"); }
-                    else if (act == NavAction::A || act == NavAction::B || act == NavAction::NotificationTap) { notificationsOpen = false; audio.play("back"); }
+                    else if (act == NavAction::Down && selectedNotification < maxFocus) { ++selectedNotification; audio.play("move"); }
+                    else if (act == NavAction::A && selectedNotification == 0) {
+                        audio.play("select");
+                        startUpdateCheck();
+                    } else if (act == NavAction::A && selectedNotification == 1 && updateCheckStatus == 3) {
+                        audio.play("select");
+                        notificationsOpen = false;
+                        launchMadoraUpdater();
+                    } else if (act == NavAction::B || act == NavAction::NotificationTap) {
+                        notificationsOpen = false;
+                        audio.play("back");
+                    }
                     continue;
                 }
                 if (act == NavAction::NotificationTap) {
@@ -2503,15 +2577,46 @@ int main(int argc, char* argv[]) {
                               cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath, 1.0f, static_cast<int>(notifications.size()));
 
             if (notificationsOpen) {
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.54f);
-                GlassCache::drawGlass(renderer, 72, 72, 496, 336, 26, true, theme);
-                drawText(renderer, fontLg, "Notificaciones", 100, 94, theme.textPrimary, false, false);
-                for (int i = 0; i < static_cast<int>(notifications.size()) && i < 6; ++i) {
-                    const int y = 146 + i * 40;
-                    if (i == selectedNotification) GlassCache::drawGlass(renderer, 88, y - 4, 464, 36, 12, true, theme);
-                    drawTextWrapped(renderer, fontSm, notifications[i], 104, y + 4, 430, 1, theme.textPrimary);
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.48f);
+                GlassCache::drawGlass(renderer, 64, 44, 512, 392, 26, true, theme);
+                drawText(renderer, fontLg, "Centro de notificaciones", 88, 58, theme.textPrimary);
+                drawText(renderer, fontSm, "ACTUALIZACIONES", 90, 96, theme.textMuted);
+
+                if (selectedNotification == 0) GlassCache::drawGlass(renderer, 84, 112, 224, 40, 14, true, theme);
+                else GlassCache::drawGlass(renderer, 84, 112, 224, 40, 14, false, theme);
+                drawText(renderer, fontSm, updateCheckStatus == 1 ? "Buscando…" : "Buscar actualizaciones",
+                         196, 132, theme.textPrimary, true, true);
+
+                if (selectedNotification == 1) GlassCache::drawGlass(renderer, 320, 112, 236, 40, 14, updateCheckStatus == 3, theme);
+                else GlassCache::drawGlass(renderer, 320, 112, 236, 40, 14, false, theme);
+                SDL_Color installText = updateCheckStatus == 3 ? theme.focusBorder : theme.textMuted;
+                drawText(renderer, fontSm, "Descargar e instalar", 438, 132, installText, true, true);
+
+                const char* updateMessage = "Pulsa A para consultar la versión disponible en GitHub.";
+                SDL_Color statusColor = theme.textMuted;
+                if (updateCheckStatus == 1) updateMessage = "Conectando con GitHub para comprobar la versión…";
+                else if (updateCheckStatus == 2) { updateMessage = "Madora está actualizada. No hay nada que instalar."; statusColor = theme.focusBorder; }
+                else if (updateCheckStatus == 3) { updateMessage = "Hay una nueva versión. Elige Descargar e instalar."; statusColor = theme.focusBorder; }
+                else if (updateCheckStatus == 4) updateMessage = "Sin conexión. Comprueba el Wi-Fi e inténtalo de nuevo.";
+                else if (updateCheckStatus == 5) updateMessage = "No se pudo comprobar. Pulsa Buscar para volver a intentar.";
+                GlassCache::drawGlass(renderer, 84, 162, 472, 52, 16, false, theme);
+                drawTextWrapped(renderer, fontSm, updateMessage, 100, 178, 440, 2, statusColor);
+
+                drawText(renderer, fontSm, "ACTIVIDAD RECIENTE", 90, 228, theme.textMuted);
+                const int activityCount = std::min(4, static_cast<int>(notifications.size()));
+                const int selectedActivity = selectedNotification - 2;
+                const int firstActivity = std::max(0, std::min(selectedActivity - 3, activityCount - 4));
+                for (int row = 0; row < 4 && firstActivity + row < activityCount; ++row) {
+                    const int idx = firstActivity + row;
+                    const int y = 248 + row * 32;
+                    if (selectedNotification == idx + 2)
+                        GlassCache::drawGlass(renderer, 84, y - 3, 472, 29, 11, true, theme);
+                    drawTextWrapped(renderer, fontSm, notifications[idx], 100, y + 3, 432, 1, theme.textPrimary);
                 }
-                drawText(renderer, fontSm, "R2 abrir   ·   ↑ / ↓ recorrer   ·   A / B cerrar", 320, 380, theme.textMuted, true, true);
+                if (updateCheckStatus == 3 && !updateCheckVersion.empty())
+                    drawText(renderer, fontSm, "A: instalar actualización   ·   B: volver", 320, 384, statusColor, true, true);
+                else
+                    drawText(renderer, fontSm, "↑ / ↓ recorrer   ·   A elegir   ·   B volver", 320, 384, theme.textMuted, true, true);
             }
 
             if (settings.anim.active) {

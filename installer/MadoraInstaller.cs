@@ -616,6 +616,25 @@ namespace MadoraInstaller
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Warning);
                     }
+                    try
+                    {
+                        string versionPath = Path.Combine(dstMadora, "version.txt");
+                        using (var wc = new WebClient())
+                        {
+                            wc.Headers.Add("User-Agent", "MadoraInstaller/2.0");
+                            wc.DownloadFile("https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/version.txt", versionPath + ".tmp");
+                        }
+                        if (File.Exists(versionPath + ".tmp") && new FileInfo(versionPath + ".tmp").Length > 0)
+                        {
+                            File.Copy(versionPath + ".tmp", versionPath, true);
+                            File.Delete(versionPath + ".tmp");
+                        }
+                    }
+                    catch (Exception versionEx)
+                    {
+                        if (File.Exists(Path.Combine(dstMadora, "version.txt.tmp"))) File.Delete(Path.Combine(dstMadora, "version.txt.tmp"));
+                        Log("  [AVISO] No se pudo registrar la versión instalada (" + versionEx.Message + ").");
+                    }
                     File.WriteAllText(Path.Combine(dstMadora, "update.flag"), "1");
                     progBar.Value = 85;
 
