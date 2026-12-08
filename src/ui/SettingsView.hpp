@@ -381,7 +381,7 @@ public:
         addSavedCycle(controllers, "controller_players", "Orden de jugadores", "Orden de conexión", {"Automático", "Jugador 1 primero", "Jugador 2 primero"});
         addSavedToggle(controllers, "controller_activity", "Indicador de mando", "Mostrar actividad y batería si el mando lo informa");
         controllers.options.push_back({"controller_pointer", "Puntero / lightgun", "Solo para mandos y sistemas compatibles", SettingType::Info, false, 0, 0, 0, {}, "Según sistema", nullptr});
-        controllers.options.push_back({"controller_hotkeys", "Atajo para salir", "START + SELECT cierra el juego y vuelve al bloqueo", SettingType::Info, false, 0, 0, 0, {}, "Activo", nullptr});
+        controllers.options.push_back({"controller_hotkeys", "Atajos de juego", "FN suspende al bloqueo; FN + START cierra completamente", SettingType::Info, false, 0, 0, 0, {}, "FN / FN+START", nullptr});
         controllers.options.push_back({"controller_reconfigure", "Reconfigurar botones", "Remapeo avanzado desde RetroArch", SettingType::Info, false, 0, 0, 0, {}, "RetroArch", nullptr});
         categories.push_back(controllers);
 
@@ -757,18 +757,44 @@ private:
             "Si sigue descargando, espera unos minutos. No fuerces el apagado mientras la consola reinicia o aplica archivos.",
             "Si Madora no vuelve a abrirse, reinicia la consola una vez. Si el problema continúa, vuelve a ejecutar el actualizador o pide ayuda con el modelo de consola y el mensaje mostrado."
         };
-        return {
-            "Madora UI — versión: [X.Y.Z] — fecha: [AAAA-MM-DD]",
-            "NOVEDADES",
-            "• [Funciones nuevas que se agregan en esta versión.]",
-            "MEJORAS Y RENDIMIENTO",
-            "• [Cambios de velocidad, memoria, batería o facilidad de uso.]",
-            "CORRECCIÓN DE ERRORES",
-            "• [Problema corregido y en qué pantalla o situación ocurría.]",
-            "AVISOS IMPORTANTES",
-            "• [Requisitos, acciones necesarias, compatibilidad o problemas conocidos.]",
-            "Publica este texto en CHANGELOG.md y en las notas del lanzamiento de GitHub. Usa frases breves y menciona si se requiere reiniciar."
-        };
+        if (page == 1) {
+            static bool fetched = false;
+            static std::vector<std::string> cachedLines;
+            if (!fetched) {
+                fetched = true;
+                std::string raw;
+#ifdef __linux__
+                raw = SystemBackend::runCmd("curl -fsSL --max-time 6 'https://raw.githubusercontent.com/miguelamumay1-debug/MADORA.UI/main/CHANGELOG.md' || curl -fsSL --max-time 6 'https://github.com/miguelamumay1-debug/MADORA.UI/releases/download/latest/CHANGELOG.md'");
+#endif
+                if (raw.empty()) {
+                    for (const char* p : {"./CHANGELOG.md", "/opt/madora/CHANGELOG.md", "/roms/madora/CHANGELOG.md", "/roms2/madora/CHANGELOG.md"}) {
+                        std::ifstream f(p);
+                        if (f) { raw.assign(std::istreambuf_iterator<char>(f), {}); break; }
+                    }
+                }
+                if (!raw.empty()) {
+                    std::istringstream iss(raw);
+                    std::string ln;
+                    while (std::getline(iss, ln)) {
+                        while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
+                        if (ln.empty()) continue;
+                        if (ln.rfind("### ", 0) == 0) ln = ln.substr(4);
+                        else if (ln.rfind("## ", 0) == 0) ln = ln.substr(3);
+                        else if (ln.rfind("# ", 0) == 0) ln = ln.substr(2);
+                        else if (ln.rfind("- ", 0) == 0) ln = "• " + ln.substr(2);
+                        cachedLines.push_back(ln);
+                    }
+                }
+                if (cachedLines.empty()) {
+                    cachedLines = {
+                        "No se pudo descargar CHANGELOG.md de GitHub.",
+                        "Conecta la consola a Wi-Fi y vuelve a abrir esta sección."
+                    };
+                }
+            }
+            return cachedLines;
+        }
+        return {};
     }
 
     bool currentPreferenceValue(const std::string& id) const {

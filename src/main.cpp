@@ -438,6 +438,7 @@ int main(int argc, char* argv[]) {
     int pickerCursor = 0;
     int appsDrawerIdx = 0;
     PopupTransition subPopup;
+    bool subPopupIsDrawer = false;
 
     // Nintendo Switch-style Suspend/Resume state
     int suspendedPid = -1;
@@ -1807,6 +1808,7 @@ int main(int argc, char* argv[]) {
                             if (chosen.id == "apps_drawer") {
                                 audio.play("select");
                                 appsDrawerIdx = 0;
+                                subPopupIsDrawer = true;
                                 home.drawerScrollY.snap(0.0f);
                                 home.ensureDrawerVisible(appsDrawerIdx, static_cast<int>(drawerItems.size()), 4);
                                 subPopup.open();
@@ -1959,8 +1961,17 @@ int main(int argc, char* argv[]) {
                     bool sq = false;
                     supInput.poll(0.008f, sa, sq);
 
-                    if (supInput.pollStartSelectChord(220)) {
-                        // Strict order: CPU capture -> pause session -> restore DRM/window -> GPU texture -> show lockscreen
+                    if (supInput.pollForceCloseTrigger()) {
+                        SessionManager::logEvent(cfg.romsRoot, "FORCE_CLOSE", "FN+START pressed; terminating title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
+                        if (SessionManager::terminateSession(gameGroup)) {
+                            selfExited = true;
+                            break;
+                        }
+                        SessionManager::logEvent(cfg.romsRoot, "ERROR", "FN+START failed to terminate session=" + std::to_string(gameGroup));
+                        suspendFailed = true;
+                        break;
+                    } else if (supInput.pollSuspendTrigger()) {
+                        // FN acts as Madora's Home button: CPU capture -> pause session -> show lockscreen
                         capSurf = SessionManager::captureFramebufferSurface(gameGroup, capPath);
                         if (SessionManager::suspendSession(gameGroup)) {
                             SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capSurf ? "yes" : "no"));
@@ -2318,14 +2329,15 @@ int main(int argc, char* argv[]) {
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             GlassCache::drawBackdrop(renderer, theme, wpTex);
-            if (state == ScreenState::AppsDrawer) {
-                float a = subPopup.active ? subPopup.alpha() : 1.0f;
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.96f * a);
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgBottom, 0.16f);
-                home.renderLibraryGrid(renderer, texCache, fontLg, fontSm, theme, drawerItems, appsDrawerIdx, assetsRoot, a);
-            } else {
+            if (state != ScreenState::AppsDrawer) {
                 home.renderDynamicBackground(renderer, texCache, theme);
                 home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle);
+            }
+            if (state == ScreenState::AppsDrawer || (state == ScreenState::Home && subPopup.active && subPopupIsDrawer)) {
+                float a = subPopup.active ? subPopup.alpha() : 1.0f;
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.96f * a);
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgBottom, 0.16f * a);
+                home.renderLibraryGrid(renderer, texCache, fontLg, fontSm, theme, drawerItems, appsDrawerIdx, assetsRoot, a);
             }
 
             if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) {

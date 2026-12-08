@@ -53,6 +53,8 @@ public:
     // released before the poll finished draining the input queue.
     bool startPressedThisPoll = false;
     bool selectPressedThisPoll = false;
+    bool fnPressedThisPoll = false;
+    bool fnReleasedThisPoll = false;
     bool swapAB = false;
     std::function<void()> onStartSelectPress;
     float uninstallHoldProgress = 0.0f; // 0..1 while holding FN+R2
@@ -60,11 +62,37 @@ public:
     void resetStartSelectChord() {
         startHeld = false;
         selectHeld = false;
+        fnHeld = false;
         startPressedThisPoll = false;
         selectPressedThisPoll = false;
+        fnPressedThisPoll = false;
+        fnReleasedThisPoll = false;
+        fnConsumedByCombo_ = false;
         lastStartDownMs_ = 0;
         lastSelectDownMs_ = 0;
         chordFired_ = false;
+    }
+
+    // FN + START terminates the running game session completely.
+    bool pollForceCloseTrigger() {
+        if (fnHeld && (startHeld || startPressedThisPoll)) {
+            fnConsumedByCombo_ = true;
+            return true;
+        }
+        return false;
+    }
+
+    // Single FN tap/release (without START) acts as Madora's Home/Suspend button.
+    bool pollSuspendTrigger() {
+        if (fnPressedThisPoll && !startHeld) {
+            fnConsumedByCombo_ = false;
+        }
+        if (fnReleasedThisPoll) {
+            bool shouldSuspend = !fnConsumedByCombo_ && !startHeld;
+            fnConsumedByCombo_ = false;
+            return shouldSuspend;
+        }
+        return false;
     }
 
     // Detects START + SELECT as a combination with a brief window (220 ms)
@@ -130,6 +158,8 @@ public:
         outQuit = false;
         startPressedThisPoll = false;
         selectPressedThisPoll = false;
+        fnPressedThisPoll = false;
+        fnReleasedThisPoll = false;
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -216,6 +246,7 @@ private:
     Uint32 lastStartDownMs_ = 0;
     Uint32 lastSelectDownMs_ = 0;
     bool chordFired_ = false;
+    bool fnConsumedByCombo_ = false;
     bool dirHeld_[4] = {false, false, false, false}; // Up, Down, Left, Right
     float dirTimer_[4] = {0, 0, 0, 0};
     bool dirFirstRepeat_[4] = {true, true, true, true};
@@ -406,7 +437,13 @@ private:
                             break;
                         case 708: // 0x2C4 HGPIO BTN_F (FN)
                             fnHeld = down;
-                            if (down) out.push_back(NavAction::FunctionTap);
+                            if (down) {
+                                fnPressedThisPoll = true;
+                                if (!startHeld) fnConsumedByCombo_ = false;
+                                out.push_back(NavAction::FunctionTap);
+                            } else if (up) {
+                                fnReleasedThisPoll = true;
+                            }
                             break;
                         case 115: // KEY_VOLUMEUP (rg351-keys)
                             if (down) out.push_back(fnHeld ? NavAction::BrightUp : NavAction::VolUp);
