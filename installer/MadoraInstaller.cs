@@ -405,6 +405,7 @@ namespace MadoraInstaller
             progBar.Value = 10;
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
             string bootSrc = Path.Combine(appDir, "boot");
+            string bootUpdateTemp = "";
             string boot = txtBoot.Text.Trim();
             string roms = txtRoms.Text.Trim();
 
@@ -446,6 +447,40 @@ namespace MadoraInstaller
                 }
 
                 // Install / Update Madora
+                if (chkBootFiles.Checked && Directory.Exists(boot) && Directory.Exists(roms))
+                {
+                    string bootZip = Path.Combine(Path.GetTempPath(), "madora-boot-" + Guid.NewGuid().ToString("N") + ".zip");
+                    string extractDir = Path.Combine(Path.GetTempPath(), "madora-boot-" + Guid.NewGuid().ToString("N"));
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                        using (var wc = new WebClient())
+                        {
+                            wc.Headers.Add("User-Agent", "MadoraInstaller/2.0");
+                            wc.DownloadFile("https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/madora-boot.zip", bootZip);
+                        }
+                        if (!File.Exists(bootZip) || new FileInfo(bootZip).Length < 1000)
+                            throw new InvalidDataException("el paquete BOOT llegó vacío");
+                        Directory.CreateDirectory(extractDir);
+                        ZipFile.ExtractToDirectory(bootZip, extractDir);
+                        string downloadedBoot = Path.Combine(extractDir, "boot");
+                        if (!File.Exists(Path.Combine(downloadedBoot, "boot.ini")) || !File.Exists(Path.Combine(downloadedBoot, "logo.bmp")))
+                            throw new InvalidDataException("el paquete no contiene boot.ini y logo.bmp");
+                        bootSrc = downloadedBoot;
+                        bootUpdateTemp = extractDir;
+                        Log("  OK: Paquete BOOT KOKONUT 2 descargado desde GitHub.");
+                    }
+                    catch (Exception bootEx)
+                    {
+                        if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
+                        Log("  [AVISO] Se usarán los archivos BOOT locales (" + bootEx.Message + ").");
+                    }
+                    finally
+                    {
+                        if (File.Exists(bootZip)) File.Delete(bootZip);
+                    }
+                }
+
                 if (chkBootFiles.Checked && Directory.Exists(boot))
                 {
                     Log("[1/4] Actualizando BOOT (boot.ini LF + logo.bmp + Image + DTBs)...");
@@ -467,6 +502,11 @@ namespace MadoraInstaller
                         string dstDtb = Path.Combine(boot, Path.GetFileName(f));
                         if (File.Exists(dstDtb) && !File.Exists(dstDtb + ".bak")) File.Copy(dstDtb, dstDtb + ".bak", false);
                         File.Copy(f, dstDtb, true);
+                    }
+                    if (!string.IsNullOrEmpty(bootUpdateTemp) && Directory.Exists(bootUpdateTemp))
+                    {
+                        Directory.Delete(bootUpdateTemp, true);
+                        bootUpdateTemp = "";
                     }
                     Log("  OK: BOOT actualizado.");
                 }

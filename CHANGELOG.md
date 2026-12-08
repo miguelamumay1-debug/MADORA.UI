@@ -17,6 +17,7 @@
 - Al volver de un juego o port, Madora cierra y vuelve a crear su ventana y renderer SDL para recuperar la pantalla KMS/DRM.
 - La salida completa con FN + START termina en la pantalla principal y aparece con el fundido de regreso.
 - La actualización pendiente muestra «INSTALANDO ACTUALIZACIONES DE MADORA» antes de abrir la interfaz; al completarse, reinicia la consola para arrancar con el paquete nuevo.
+- El instalador de Windows descarga el paquete BOOT de la misma publicación para incorporar `boot.ini` y el logo, incluso cuando no están junto al `.exe`.
 - El arranque muestra el logotipo Madora y «powered by madorA»; la animación de inicio presenta primero R36S y después Madora.
 - OOBE conserva la configuración de usuario, avatares redondos, preferencias de pantalla y transiciones entre pasos.
 - La pantalla de bloqueo entra con un dibujo central de consola de tres paneles y una aparición gradual.
