@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
+#include "SolidGlassEngine.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -116,109 +117,9 @@ public:
                           const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {0, 0, 0, 0}) {
         if (w <= 0 || h <= 0) return;
         if (tintFill.a == 0) tintFill = th.cardBg;
-        const int pad = 10;
-        std::string key = std::to_string(w) + "x" + std::to_string(h) + "_r" + std::to_string(rad) +
-                          "_f" + (focused ? "1" : "0") + "_" +
-                          std::to_string(tintFill.r) + "_" + std::to_string(tintFill.g) + "_" + std::to_string(tintFill.b) +
-                          "_a" + std::to_string(tintFill.a) +
-                          "_g" + std::to_string(th.glassStrength) + "_r" + std::to_string(th.glassRefraction) +
-                          "_" + std::to_string(th.focusBorder.r) + "_" + std::to_string(th.focusBorder.g);
-
-        SDL_Texture* tex = nullptr;
-        auto it = cache_.find(key);
-        if (it != cache_.end()) {
-            tex = it->second;
-        } else {
-            int tw = w + pad * 2;
-            int thH = h + pad * 2;
-            SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, tw, thH, 32, SDL_PIXELFORMAT_RGBA32);
-            if (surf) {
-                Uint32* pixels = static_cast<Uint32*>(surf->pixels);
-                float bx = w * 0.5f;
-                float by = h * 0.5f;
-                float rClamped = static_cast<float>(std::min(rad, std::min(w, h) / 2));
-                SDL_Color borderCol = focused ? th.focusBorder : th.cardBorder;
-                SDL_Color borderCol2 = focused ? SDL_Color{178, 108, 248, 255} : th.cardBorder;
-                float borderW = focused ? 2.5f : 1.35f;
-
-                for (int py = 0; py < thH; ++py) {
-                    float fy = (py + 0.5f) - (pad + by);
-                    float gradT = std::max(0.0f, std::min(1.0f, static_cast<float>(py - pad) / std::max(1, h)));
-                    for (int px = 0; px < tw; ++px) {
-                        float fx = (px + 0.5f) - (pad + bx);
-                        float d = sdRoundedBox(fx, fy, bx, by, rClamped);
-
-                        float dShadow = sdRoundedBox(fx, fy - 2.2f, bx, by, rClamped);
-                        float outR = 0, outG = 0, outB = 0, outA = 0;
-
-                        if (dShadow > -1.0f && dShadow < 9.0f) {
-                            float sFall = std::max(0.0f, 1.0f - dShadow / 9.0f);
-                            sFall = sFall * sFall;
-                            if (focused) {
-                                outR = th.focusGlow.r; outG = th.focusGlow.g; outB = th.focusGlow.b;
-                                outA = sFall * 0.44f;
-                            } else {
-                                outR = th.shadow.r; outG = th.shadow.g; outB = th.shadow.b;
-                                outA = sFall * 0.18f;
-                            }
-                        }
-
-                        float bodyCov = std::max(0.0f, std::min(1.0f, 0.5f - d));
-                        if (bodyCov > 0.0f) {
-                            float topShine = std::max(0.0f, 1.0f - gradT * 1.4f) * (0.15f + 0.85f * th.glassRefraction / 100.0f);
-                            float bodyR = tintFill.r * (1.0f - 0.03f * gradT);
-                            float bodyG = tintFill.g * (1.0f - 0.02f * gradT);
-                            float bodyB = tintFill.b;
-                            float bodyA = (tintFill.a / 255.0f) * (0.12f + 0.88f * th.glassStrength / 100.0f) * (0.90f - 0.08f * gradT);
-
-                            if (d > -2.5f && fy < 0.0f) {
-                                float hi = (1.0f - std::fabs(d + 1.0f) / 1.5f) * topShine * 0.45f;
-                                bodyR = std::min(255.0f, bodyR + 255.0f * hi);
-                                bodyG = std::min(255.0f, bodyG + 255.0f * hi);
-                                bodyB = std::min(255.0f, bodyB + 255.0f * hi);
-                            }
-
-                            float bDist = std::fabs(d + borderW * 0.5f) - borderW * 0.5f;
-                            float bCov = std::max(0.0f, std::min(1.0f, 0.5f - bDist));
-                            if (bCov > 0.0f) {
-                                float diagT = std::max(0.0f, std::min(1.0f, (static_cast<float>(px) / tw + static_cast<float>(py) / thH) * 0.5f));
-                                float br = borderCol.r * (1.0f - diagT) + borderCol2.r * diagT;
-                                float bg = borderCol.g * (1.0f - diagT) + borderCol2.g * diagT;
-                                float bb = borderCol.b * (1.0f - diagT) + borderCol2.b * diagT;
-                                float ba = bCov * (borderCol.a / 255.0f);
-                                bodyR = bodyR * (1.0f - ba) + br * ba;
-                                bodyG = bodyG * (1.0f - ba) + bg * ba;
-                                bodyB = bodyB * (1.0f - ba) + bb * ba;
-                                bodyA = std::max(bodyA, ba);
-                            }
-
-                            outR = bodyR * bodyCov + outR * (1.0f - bodyCov);
-                            outG = bodyG * bodyCov + outG * (1.0f - bodyCov);
-                            outB = bodyB * bodyCov + outB * (1.0f - bodyCov);
-                            outA = bodyA * bodyCov + outA * (1.0f - bodyCov);
-                        }
-
-                        Uint8 ur = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outR)));
-                        Uint8 ug = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outG)));
-                        Uint8 ub = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outB)));
-                        Uint8 ua = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, outA * 255.0f)));
-                        pixels[py * (surf->pitch / 4) + px] = SDL_MapRGBA(surf->format, ur, ug, ub, ua);
-                    }
-                }
-                tex = SDL_CreateTextureFromSurface(r, surf);
-                if (tex) {
-                    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-                    cache_[key] = tex;
-                }
-                SDL_FreeSurface(surf);
-            }
-        }
-
-        if (tex) {
-            SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
-            SDL_Rect dst{x - pad, y - pad, w + pad * 2, h + pad * 2};
-            SDL_RenderCopy(r, tex, nullptr, &dst);
-        }
+        SDL_Color border = focused ? th.focusBorder : th.cardBorder;
+        SolidGlassEngine::draw(r, x, y, w, h, rad, focused, tintFill, border,
+                               th.glassStrength, th.glassRefraction, alphaMul);
     }
 
     static void drawBackdrop(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {
@@ -279,6 +180,7 @@ public:
     }
 
     static void clear() {
+        SolidGlassEngine::clear();
         for (auto& kv : cache_) if (kv.second) SDL_DestroyTexture(kv.second);
         cache_.clear();
         if (bgTex_) { SDL_DestroyTexture(bgTex_); bgTex_ = nullptr; }

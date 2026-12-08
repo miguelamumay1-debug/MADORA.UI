@@ -32,23 +32,25 @@ public:
     int detailPreviousIndex = -1;
     float detailSlideDirection = 1.0f;
     float detailSlideProgress = 1.0f;
+    float bgSlideDirection = 1.0f;
+    float bgSlideProgress = 1.0f;
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
 
     void initAnims() {
         scrollX.snap(0.0f);
-        scrollX.speed = 25.0f;
+        scrollX.speed = 38.0f;
         drawerScrollY.snap(0.0f);
-        drawerScrollY.speed = 28.0f;
+        drawerScrollY.speed = 38.0f;
         bgFade.snap(0.0f);
-        bgFade.speed = 12.0f;
+        bgFade.speed = 18.0f;
         oldBgFade.snap(0.0f);
-        oldBgFade.speed = 12.0f;
+        oldBgFade.speed = 18.0f;
         for (int i = 0; i < 128; ++i) {
             cardScales[i].snap(1.0f);
-            cardScales[i].speed = 26.0f;
+            cardScales[i].speed = 36.0f;
             cardLifts[i].snap(0.0f);
-            cardLifts[i].speed = 25.0f;
+            cardLifts[i].speed = 34.0f;
         }
     }
 
@@ -107,7 +109,8 @@ public:
                 detailPreviousIndex = selectedIdx;
             }
         }
-        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 5.0f);
+        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 8.5f);
+        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 7.2f);
 
         for (int i = 0; i < 128 && i < itemCount; ++i) {
             bool foc = (dockIdx == -1 && !profileFocus && i == selectedIdx);
@@ -130,6 +133,8 @@ public:
             activeBgPath = nextBg;
             bgFade.snap(0.0f);
             bgFade.target = nextBg.empty() ? 0.0f : 1.0f;
+            bgSlideDirection = detailSlideDirection;
+            bgSlideProgress = 0.0f;
         }
     }
 
@@ -149,17 +154,22 @@ public:
     }
 
     void renderDynamicBackground(SDL_Renderer* r, TextureCache& texCache, const ThemeColors& th) {
-        auto drawLayer = [&](const std::string& path, float opacity) {
+        const float p = easeOutCubic(bgSlideProgress);
+        auto drawLayer = [&](const std::string& path, float opacity, int offsetX) {
             if (path.empty() || opacity <= 0.01f) return;
             SDL_Texture* bg = texCache.get(r, path);
             if (!bg) return;
-            SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(std::max(0.0f, std::min(185.0f, opacity * 185.0f))));
-            SDL_RenderCopy(r, bg, nullptr, nullptr);
+            SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(std::max(0.0f, std::min(195.0f, opacity * 195.0f))));
+            SDL_Rect dst{offsetX - 24, 0, 688, 480};
+            SDL_RenderCopy(r, bg, nullptr, &dst);
+            SDL_SetTextureAlphaMod(bg, 255);
         };
-        drawLayer(previousBgPath, oldBgFade.current);
-        drawLayer(activeBgPath, bgFade.current);
+        const int outOff = static_cast<int>(-bgSlideDirection * 42.0f * p);
+        const int inOff = static_cast<int>(bgSlideDirection * 42.0f * (1.0f - p));
+        drawLayer(previousBgPath, oldBgFade.current, outOff);
+        drawLayer(activeBgPath, bgFade.current, inOff);
         float veil = std::max(bgFade.current, oldBgFade.current);
-        if (veil > 0.01f) fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.18f * veil);
+        if (veil > 0.01f) fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.16f * veil);
     }
 
     void renderLibraryGrid(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontUi,
