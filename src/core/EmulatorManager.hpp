@@ -228,12 +228,32 @@ public:
             std::string selectedCore;
             const std::string corePrefix = "emulator_" + systemId + "=";
             for (const auto& pref : preferences) if (pref.rfind(corePrefix, 0) == 0) { selectedCore = pref.substr(corePrefix.size()); break; }
-            if (!matched.launchTemplate.empty()) {
+            const std::string selectedKind = selectedCore.rfind("core:", 0) == 0 ? "core" :
+                                             selectedCore == "drastic" ? "drastic" : "default";
+            if (selectedKind == "drastic" && systemId == "nds") {
+                const std::string launcher = findDrasticLauncher();
+                if (!launcher.empty()) {
+                    rom.launchCmd = "sudo perfmax On; nice -n -19 " + shellQuote(launcher) + " " +
+                                    shellQuote(entry.path().string()) + "; sudo perfnorm";
+                }
+            }
+            if (rom.launchCmd.empty() && selectedKind == "core") {
+                const std::string coreFile = selectedCore.substr(5);
+                std::string corePath;
+                for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + coreFile,
+                                              std::string("/opt/retroarch/cores/") + coreFile}) {
+                    if (fs::exists(candidate)) { corePath = candidate; break; }
+                }
+                if (!corePath.empty())
+                    rom.launchCmd = "retroarch -L " + shellQuote(corePath) + " " + shellQuote(entry.path().string());
+            }
+            if (rom.launchCmd.empty() && !matched.launchTemplate.empty()) {
                 rom.launchCmd = matched.launchTemplate;
-                if (!selectedCore.empty() && selectedCore != "default" && rom.launchCmd.find("retroarch") != std::string::npos) {
+                if (!selectedCore.empty() && selectedKind == "core" && rom.launchCmd.find("retroarch") != std::string::npos) {
+                    const std::string coreFile = selectedCore.substr(5);
                     std::string corePath;
-                    for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + selectedCore,
-                                                  std::string("/opt/retroarch/cores/") + selectedCore}) {
+                    for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + coreFile,
+                                                  std::string("/opt/retroarch/cores/") + coreFile}) {
                         if (fs::exists(candidate)) { corePath = candidate; break; }
                     }
                     if (!corePath.empty()) {
@@ -266,10 +286,11 @@ public:
             } else {
                 std::string core = matched.retroarchCore;
                 std::string corePath;
-                if (!selectedCore.empty() && selectedCore != "default") {
-                    for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + selectedCore,
-                                                  std::string("/opt/retroarch/cores/") + selectedCore}) {
-                        if (fs::exists(candidate)) { core = selectedCore; corePath = candidate; break; }
+                if (selectedKind == "core") {
+                    const std::string coreFile = selectedCore.substr(5);
+                    for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + coreFile,
+                                                  std::string("/opt/retroarch/cores/") + coreFile}) {
+                        if (fs::exists(candidate)) { core = coreFile; corePath = candidate; break; }
                     }
                 }
                 if (corePath.empty()) {

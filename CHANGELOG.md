@@ -2,13 +2,23 @@
 
 **Nombre de publicación: KOKONUT 2**
 
+## Correcciones de estabilidad y fluidez
+
+- El centro R2 ahora muestra actividad general (instalaciones, cambios y avisos); la búsqueda e instalación de actualizaciones se inicia desde Ajustes.
+- La tecla física de encendido dedicada queda bajo control de Madora durante su ejecución: fundido a negro, suspensión del sistema y regreso a la pantalla de bloqueo al reanudar.
+- El avatar y la barra superior solo se muestran en Inicio y dejan libre el encabezado de las listas de emuladores y juegos.
+- La salida normal de un juego ya no vuelve a escanear toda la biblioteca; solo se refresca al cerrar PortMaster.
+- Los fondos de cristal se dibujan mediante capas ligeras en el renderer, con reflejo y sombra discretos, evitando crear texturas grandes por cada tarjeta.
+- Las preferencias por sistema fuerzan el core seleccionado de RetroArch o Drastic al lanzar una ROM; las preferencias antiguas de cores se migran automáticamente.
+- Ajustes agrupa primero Juegos, Emuladores y Colecciones, y mantiene juntos los controles de interfaz, sonido, mandos, scraper, red y sistema.
+
 ## Novedades
 
 - Editor de pantalla de bloqueo con fondo propio, estilos de distorsión y contorno, color del reloj y tamaño ajustable de «Continuar» con vista previa.
 - Página Cuenta en Ajustes con avatar redondo, cambio de nombre y edad del perfil.
 - Multimedia reemplaza el acceso musical a Aroa e integra biblioteca de canciones, imágenes y vídeos desde EASYROMS.
-- Centro de notificaciones accesible con R2, con avisos de actualizaciones y nuevas instalaciones.
-- Centro de notificaciones con búsqueda remota, estado de versión, aviso de actualización disponible y acción para descargar e instalar desde la consola.
+- Centro de notificaciones accesible con R2 para avisos generales de actividad y nuevas instalaciones.
+- Búsqueda e instalación de actualizaciones desde Ajustes, con descarga en la consola y reinicio al terminar.
 - Ajustes presenta la cuenta, apariencia y pantalla de bloqueo en páginas dedicadas, con filas y encabezados ordenados.
 - Guía de actualizaciones y CHANGELOG en pantalla completa, con lectura de GitHub en segundo plano para mantener la interfaz fluida.
 

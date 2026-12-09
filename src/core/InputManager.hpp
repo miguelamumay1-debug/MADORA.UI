@@ -144,7 +144,10 @@ public:
     void shutdown() {
 #ifdef __linux__
         for (auto& d : evdevs_) {
-            if (d.fd >= 0) close(d.fd);
+            if (d.fd >= 0) {
+                if (d.powerOnly) ioctl(d.fd, EVIOCGRAB, 0);
+                close(d.fd);
+            }
         }
         evdevs_.clear();
 #endif
@@ -296,6 +299,7 @@ private:
 #ifdef __linux__
     struct EvdevDevice {
         int fd = -1;
+        bool powerOnly = false;
         int minX = -32768, maxX = 32767;
         int minY = -32768, maxY = 32767;
         bool hasAbsX = false;
@@ -342,13 +346,21 @@ private:
                     break;
                 }
             }
-            if (!isPad) {
+            const bool hasPowerKey = KEY_POWER <= KEY_MAX &&
+                (keyBits[KEY_POWER / wordBits] & (1UL << (KEY_POWER % wordBits)));
+            if (!isPad && !hasPowerKey) {
                 close(fd);
                 continue;
             }
 
             EvdevDevice dev;
             dev.fd = fd;
+            if (!isPad && hasPowerKey) {
+                // Grab the dedicated RK3326 power-key node so logind does not
+                // suspend immediately before Madora can run its fade animation.
+                if (ioctl(fd, EVIOCGRAB, 1) < 0) { close(fd); continue; }
+                dev.powerOnly = true;
+            }
             struct input_absinfo absX{}, absY{};
             if (ioctl(fd, EVIOCGABS(ABS_X), &absX) == 0 && absX.maximum > absX.minimum) {
                 dev.hasAbsX = true;
@@ -372,6 +384,11 @@ private:
                     bool down = (ev.value == 1);
                     bool up   = (ev.value == 0);
                     if (!down && !up) continue;
+
+                    if (d.powerOnly) {
+                        if (ev.code == KEY_POWER && down) out.push_back(NavAction::PowerTap);
+                        continue;
+                    }
 
                     // Exact codes from rk3326-rg351mp-linux.dtb (odroidgo3-joypad / GO-Super Gamepad)
                     switch (ev.code) {

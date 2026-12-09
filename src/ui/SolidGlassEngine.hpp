@@ -2,174 +2,91 @@
 #include <SDL2/SDL.h>
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
-#include <list>
-#include <sstream>
-#include <string>
-#include <unordered_map>
 
 namespace madora {
 
-// Soft, restrained glass surfaces. The SDF is baked once and cached; keep the
-// treatment subtle so it remains readable and inexpensive on RK3326 devices.
+// Fast, restrained glass: draw rounded layers directly instead of baking
+// full-size per-pixel textures for every card. This avoids first-open stutter
+// and keeps the same light glass treatment on low-power RK3326 devices.
 class SolidGlassEngine {
 public:
-    static constexpr size_t MAX_CACHED = 72;
-    static constexpr int SHADOW_PAD = 6;
-
     static void draw(SDL_Renderer* renderer, int x, int y, int w, int h, int radius,
                      bool focused, SDL_Color baseTint, SDL_Color borderTint,
                      int glassStrength, int glassRefraction, float alphaMul = 1.0f) {
         if (!renderer || w <= 2 || h <= 2 || alphaMul <= 0.01f) return;
-        const int r = std::max(2, std::min(radius, std::min(w, h) / 2));
+        Uint8 oldR = 255, oldG = 255, oldB = 255, oldA = 255;
+        SDL_BlendMode oldBlend = SDL_BLENDMODE_NONE;
+        SDL_GetRenderDrawColor(renderer, &oldR, &oldG, &oldB, &oldA);
+        SDL_GetRenderDrawBlendMode(renderer, &oldBlend);
+        const int r = std::max(1, std::min(radius, std::min(w, h) / 2));
+        const Uint8 strength = static_cast<Uint8>(std::max(0, std::min(100, glassStrength)));
+        const Uint8 refraction = static_cast<Uint8>(std::max(0, std::min(100, glassRefraction)));
+        const Uint8 alpha = static_cast<Uint8>(255.0f * std::max(0.0f, std::min(1.0f, alphaMul)));
 
-        std::ostringstream keyStream;
-        keyStream << w << 'x' << h << 'r' << r << (focused ? 'F' : 'N')
-                  << static_cast<int>(baseTint.r) << ',' << static_cast<int>(baseTint.g) << ','
-                  << static_cast<int>(baseTint.b) << ',' << static_cast<int>(baseTint.a) << ':'
-                  << static_cast<int>(borderTint.r) << ',' << static_cast<int>(borderTint.g) << ','
-                  << static_cast<int>(borderTint.b) << ':'
-                  << glassStrength << ':' << glassRefraction;
-        const std::string key = keyStream.str();
+        // Short offset shadow and a soft outer edge create depth without a neon halo.
+        rounded(renderer, x, y + 2, w, h, r, {20, 30, 48, static_cast<Uint8>((focused ? 22 : 15) * alpha / 255)});
+        SDL_Color body = baseTint;
+        body.a = static_cast<Uint8>(std::min(190, (48 + strength * 3 / 5) * alpha / 255));
+        rounded(renderer, x, y, w, h, r, body);
 
-        SDL_Texture* tex = getOrBake(renderer, key, w, h, r, focused, baseTint, borderTint, glassStrength, glassRefraction);
-        if (!tex) return;
+        SDL_Color edge = focused ? borderTint : SDL_Color{255, 255, 255, 82};
+        edge.a = static_cast<Uint8>((focused ? 145 : 76) * alpha / 255);
+        outline(renderer, x, y, w, h, r, edge);
 
-        SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(255.0f * std::max(0.0f, std::min(1.0f, alphaMul))));
-        SDL_Rect dst{x - SHADOW_PAD, y - SHADOW_PAD, w + SHADOW_PAD * 2, h + SHADOW_PAD * 2};
-        SDL_RenderCopy(renderer, tex, nullptr, &dst);
-        SDL_SetTextureAlphaMod(tex, 255);
+        // Quiet top reflection; intensity follows the existing glass control.
+        SDL_Color sheen{255, 255, 255, static_cast<Uint8>((10 + refraction * 2 / 5) * alpha / 255)};
+        horizontalRoundBand(renderer, x + 2, y + 1, w - 4, std::max(1, std::min(3, h / 12)), r, sheen);
+        SDL_SetRenderDrawColor(renderer, oldR, oldG, oldB, oldA);
+        SDL_SetRenderDrawBlendMode(renderer, oldBlend);
     }
 
-    static void clear() {
-        for (auto& kv : cache_) {
-            if (kv.second.tex) SDL_DestroyTexture(kv.second.tex);
-        }
-        cache_.clear();
-        lru_.clear();
-    }
+    static void clear() {}
 
 private:
-    struct Entry {
-        SDL_Texture* tex = nullptr;
-        std::list<std::string>::iterator lruIt;
-    };
-
-    static inline std::unordered_map<std::string, Entry> cache_;
-    static inline std::list<std::string> lru_;
-
-    static inline float clampf(float v, float lo, float hi) {
-        return v < lo ? lo : (v > hi ? hi : v);
+    static void rounded(SDL_Renderer* r, int x, int y, int w, int h, int rad, SDL_Color c) {
+        if (w <= 0 || h <= 0 || c.a == 0) return;
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+        SDL_Rect middle{x + rad, y, w - 2 * rad, h};
+        SDL_Rect sides{x, y + rad, w, h - 2 * rad};
+        if (middle.w > 0) SDL_RenderFillRect(r, &middle);
+        if (sides.h > 0) SDL_RenderFillRect(r, &sides);
+        for (int dy = 0; dy < rad; ++dy) {
+            const int dx = static_cast<int>(std::sqrt(static_cast<double>(rad * rad - (rad - dy) * (rad - dy))));
+            SDL_RenderDrawLine(r, x + rad - dx, y + dy, x + w - rad + dx - 1, y + dy);
+            SDL_RenderDrawLine(r, x + rad - dx, y + h - 1 - dy, x + w - rad + dx - 1, y + h - 1 - dy);
+        }
     }
 
-    static SDL_Texture* getOrBake(SDL_Renderer* renderer, const std::string& key,
-                                  int w, int h, int radius, bool focused,
-                                  SDL_Color baseTint, SDL_Color borderTint,
-                                  int glassStrength, int glassRefraction) {
-        auto it = cache_.find(key);
-        if (it != cache_.end()) {
-            lru_.splice(lru_.begin(), lru_, it->second.lruIt);
-            return it->second.tex;
+    static void outline(SDL_Renderer* r, int x, int y, int w, int h, int rad, SDL_Color c) {
+        // 1 px rounded outline, rendered as sparse corner arcs plus straight edges.
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+        SDL_RenderDrawLine(r, x + rad, y, x + w - rad - 1, y);
+        SDL_RenderDrawLine(r, x + rad, y + h - 1, x + w - rad - 1, y + h - 1);
+        SDL_RenderDrawLine(r, x, y + rad, x, y + h - rad - 1);
+        SDL_RenderDrawLine(r, x + w - 1, y + rad, x + w - 1, y + h - rad - 1);
+        for (int i = 0; i <= rad; ++i) {
+            const int d = rad - static_cast<int>(std::sqrt(static_cast<double>(rad * rad - i * i)));
+            SDL_RenderDrawPoint(r, x + rad - i, y + d);
+            SDL_RenderDrawPoint(r, x + w - rad - 1 + i, y + d);
+            SDL_RenderDrawPoint(r, x + rad - i, y + h - 1 - d);
+            SDL_RenderDrawPoint(r, x + w - rad - 1 + i, y + h - 1 - d);
         }
+    }
 
-        const int tw = w + SHADOW_PAD * 2;
-        const int th = h + SHADOW_PAD * 2;
-        SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, tw, th, 32, SDL_PIXELFORMAT_RGBA32);
-        if (!surf) return nullptr;
-
-        const float halfW = w * 0.5f;
-        const float halfH = h * 0.5f;
-        const float rad = static_cast<float>(radius);
-        const float cx = SHADOW_PAD + halfW;
-        const float cy = SHADOW_PAD + halfH;
-        const float bx = halfW - rad;
-        const float by = halfH - rad;
-
-        const float strFactor = clampf(glassStrength / 100.0f, 0.0f, 1.0f);
-        const float refFactor = clampf(glassRefraction / 100.0f, 0.0f, 1.0f);
-        const bool isLight = (baseTint.r + baseTint.g + baseTint.b) > 380;
-        const float bodyBaseAlpha = clampf((baseTint.a / 255.0f) * (0.18f + 0.20f * strFactor), 0.06f, 0.52f);
-
-        auto sdRoundedBox = [&](float px, float py) -> float {
-            float dx = std::fabs(px) - bx;
-            float dy = std::fabs(py) - by;
-            float ox = std::max(dx, 0.0f);
-            float oy = std::max(dy, 0.0f);
-            return std::sqrt(ox * ox + oy * oy) + std::min(std::max(dx, dy), 0.0f) - rad;
-        };
-
-        Uint32* pixels = static_cast<Uint32*>(surf->pixels);
-        const int pitchPx = surf->pitch / 4;
-
-        for (int py = 0; py < th; ++py) {
-            const float ny = static_cast<float>(py) / static_cast<float>(th);
-            for (int px = 0; px < tw; ++px) {
-                const float nx = static_cast<float>(px) / static_cast<float>(tw);
-                const float d = sdRoundedBox(px + 0.5f - cx, py + 0.5f - cy);
-
-                float outR = 0.0f, outG = 0.0f, outB = 0.0f, outA = 0.0f;
-
-                if (d > 0.7f) {
-                    // Small neutral shadow; never add a bright focus halo.
-                    if (d < static_cast<float>(SHADOW_PAD)) {
-                        float falloff = 1.0f - (d / static_cast<float>(SHADOW_PAD));
-                        falloff = falloff * falloff;
-                        outR = 24.0f; outG = 34.0f; outB = 48.0f;
-                        outA = falloff * (isLight ? 0.09f : 0.16f);
-                    }
-                } else {
-                    const float aa = clampf(0.75f - d, 0.0f, 1.0f);
-                    const float depth = -d; // positive inside the glass
-
-                    // Barely visible top sheen, with no refractive banding.
-                    const float sheen = clampf(1.0f - (nx * 0.25f + ny * 0.42f), 0.0f, 1.0f) * (0.06f + 0.08f * refFactor);
-                    float rCol = baseTint.r + 255.0f * sheen;
-                    float gCol = baseTint.g + 255.0f * sheen;
-                    float bCol = baseTint.b + 255.0f * sheen;
-                    float alpha = bodyBaseAlpha;
-
-                    // A fine quiet outline for separation. Focus changes color, not glow.
-                    if (depth < 1.0f) {
-                        const float strokeMix = focused ? 0.34f : 0.16f;
-                        rCol = rCol * (1.0f - strokeMix) + borderTint.r * strokeMix;
-                        gCol = gCol * (1.0f - strokeMix) + borderTint.g * strokeMix;
-                        bCol = bCol * (1.0f - strokeMix) + borderTint.b * strokeMix;
-                        alpha = std::max(alpha, focused ? 0.38f : 0.20f);
-                    }
-
-                    outR = clampf(rCol, 0.0f, 255.0f);
-                    outG = clampf(gCol, 0.0f, 255.0f);
-                    outB = clampf(bCol, 0.0f, 255.0f);
-                    outA = clampf(alpha * aa, 0.0f, 1.0f);
-                }
-
-                pixels[py * pitchPx + px] = SDL_MapRGBA(
-                    surf->format,
-                    static_cast<Uint8>(outR),
-                    static_cast<Uint8>(outG),
-                    static_cast<Uint8>(outB),
-                    static_cast<Uint8>(outA * 255.0f)
-                );
-            }
+    static void horizontalRoundBand(SDL_Renderer* r, int x, int y, int w, int h, int rad, SDL_Color c) {
+        if (w <= 0 || h <= 0) return;
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+        SDL_Rect band{x + std::min(rad, w / 2), y, std::max(0, w - 2 * rad), h};
+        if (band.w) SDL_RenderFillRect(r, &band);
+        const int cap = std::min(rad, w / 2);
+        for (int i = 0; i < cap; ++i) {
+            const int dx = cap - static_cast<int>(std::sqrt(static_cast<double>(cap * cap - i * i)));
+            SDL_RenderDrawLine(r, x + i, y + dx, x + i, y + h - 1);
+            SDL_RenderDrawLine(r, x + w - 1 - i, y + dx, x + w - 1 - i, y + h - 1);
         }
-
-        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
-        SDL_FreeSurface(surf);
-        if (!tex) return nullptr;
-        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-
-        while (cache_.size() >= MAX_CACHED && !lru_.empty()) {
-            const std::string& oldestKey = lru_.back();
-            auto oldIt = cache_.find(oldestKey);
-            if (oldIt != cache_.end()) {
-                if (oldIt->second.tex) SDL_DestroyTexture(oldIt->second.tex);
-                cache_.erase(oldIt);
-            }
-            lru_.pop_back();
-        }
-        lru_.push_front(key);
-        cache_[key] = Entry{tex, lru_.begin()};
-        return tex;
     }
 };
 

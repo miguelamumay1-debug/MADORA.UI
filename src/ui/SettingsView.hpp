@@ -379,14 +379,20 @@ public:
             for (const auto& core : coreFiles) {
                 if (coreMatchesSystem(system.folder, core) && core != system.retroarchCore) {
                     choices.push_back(core.substr(0, core.find("_libretro")));
-                    coreValues.push_back(core);
+                    coreValues.push_back("core:" + core);
                 }
             }
             if (!system.retroarchCore.empty() && std::find(coreValues.begin(), coreValues.end(), system.retroarchCore) == coreValues.end()) {
                 choices.push_back(system.retroarchCore.substr(0, system.retroarchCore.find("_libretro")));
-                coreValues.push_back(system.retroarchCore);
+                coreValues.push_back("core:" + system.retroarchCore);
             }
-            const std::string current = savedEmulator(system.folder);
+            if (system.folder == "nds" && !EmulatorManager::findDrasticLauncher().empty()) {
+                choices.push_back("Drastic");
+                coreValues.push_back("drastic");
+            }
+            std::string current = savedEmulator(system.folder);
+            if (current != "default" && current != "drastic" && current.rfind("core:", 0) != 0)
+                current = "core:" + current; // upgrade preferences saved by older Madora builds
             auto found = std::find(coreValues.begin(), coreValues.end(), current);
             int initial = found == coreValues.end() ? 0 : static_cast<int>(found - coreValues.begin());
             const std::string id = "emulator_" + system.folder;
@@ -471,6 +477,7 @@ public:
         advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 2 KOKONUT", nullptr});
         categories.push_back(advanced);
 
+        // Keep the most used controls first and group related pages predictably.
         auto findCategory = [&](const std::string& id) -> SettingCategory* {
             for (auto& category : categories) if (category.id == id) return &category;
             return nullptr;
@@ -488,7 +495,8 @@ public:
         mergeCategory("portmaster", "advanced");
 
         const std::vector<std::string> desiredOrder = {
-            "account", "ui", "lockscreen", "games", "emulators", "collections", "sound", "controllers", "scraper", "network", "advanced", "quit"
+            "games", "emulators", "collections", "ui", "account", "lockscreen",
+            "sound", "controllers", "scraper", "network", "system", "advanced", "quit"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());
