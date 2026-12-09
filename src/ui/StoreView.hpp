@@ -137,8 +137,7 @@ public:
                 const ThemeColors& th, const std::string& activeUser) {
         if (!anim.active) return;
         float a = anim.alpha();
-        float s = anim.scale();
-        int offsetY = static_cast<int>((1.0f - s) * 80.0f);
+        int offsetY = static_cast<int>(anim.lift());
         GlassCache::drawBackdrop(r, th);
         GlassCache::drawGlass(r, 24, 24 + offsetY, 48, 48, 24, false, th, a);
         std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);

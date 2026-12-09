@@ -2,6 +2,11 @@
 
 **Nombre de publicación: KOKONUT 2**
 
+## Ajuste visual de transición y cristal
+
+- El cristal usa planos translúcidos de baja opacidad, contorno fino y sin reflejo brillante, para que el contenido siga siendo protagonista.
+- Las ventanas entran y salen con un movimiento corto y desaceleración suave; al abrir o cerrar una app, su icono acompaña el fundido con una expansión leve y ecos casi invisibles.
+
 ## Correcciones de estabilidad y fluidez
 
 - El centro R2 ahora muestra actividad general (instalaciones, cambios y avisos); la búsqueda e instalación de actualizaciones se inicia desde Ajustes.

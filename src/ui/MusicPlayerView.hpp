@@ -125,8 +125,7 @@ public:
                 const ThemeColors& th, const AudioManager& audio, const MadoraConfig& cfg, const std::string& assetsRoot) {
         if (!anim.active) return;
         float a = anim.alpha();
-        float s = anim.scale();
-        int offsetY = static_cast<int>((1.0f - s) * 80.0f);
+        int offsetY = static_cast<int>(anim.lift());
 
         GlassCache::drawBackdrop(r, th);
         drawText(r, fontLg, "Multimedia", 32, 58 + offsetY, th.textPrimary, false, false, a);

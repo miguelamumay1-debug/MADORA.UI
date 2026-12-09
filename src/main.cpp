@@ -2676,6 +2676,30 @@ int main(int argc, char* argv[]) {
             const float p = easeOutCubic(clamp01(raw));
             const float veil = entering ? p : (1.0f - p);
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {10, 14, 24, 255}, veil);
+
+            // A quiet icon handoff gives the fade a visual anchor. The image
+            // grows only slightly; two low-alpha echoes act like invisible
+            // motion layers instead of a heavy blur or a hard zoom.
+            const std::string& iconPath = !transitionItem.coverPath.empty()
+                ? transitionItem.coverPath : transitionItem.iconPath;
+            SDL_Texture* motionIcon = iconPath.empty() ? nullptr : texCache.getRounded(renderer, iconPath, 0.20f);
+            if (motionIcon) {
+                const float travel = entering ? p : (1.0f - p);
+                const float fx = transitionFromX + (320.0f - transitionFromX) * travel;
+                const float fy = transitionFromY + (220.0f - transitionFromY) * travel;
+                const float size = 48.0f + 12.0f * travel;
+                const int side = static_cast<int>(size);
+                const Uint8 iconAlpha = static_cast<Uint8>(std::max(0.0f, std::min(255.0f,
+                    (entering ? (1.0f - p) : p) * 142.0f)));
+                SDL_Rect echo{static_cast<int>(fx - size / 2) + 2,
+                              static_cast<int>(fy - size / 2) + 2, side, side};
+                SDL_SetTextureAlphaMod(motionIcon, static_cast<Uint8>(iconAlpha * 0.10f));
+                SDL_RenderCopy(renderer, motionIcon, nullptr, &echo);
+                SDL_Rect image{static_cast<int>(fx - size / 2), static_cast<int>(fy - size / 2), side, side};
+                SDL_SetTextureAlphaMod(motionIcon, iconAlpha);
+                SDL_RenderCopy(renderer, motionIcon, nullptr, &image);
+                SDL_SetTextureAlphaMod(motionIcon, 255);
+            }
         }
         if (wakeFadeAlpha > 0.0f)
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, wakeFadeAlpha);

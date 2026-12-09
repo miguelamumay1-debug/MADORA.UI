@@ -655,7 +655,7 @@ public:
         if (!anim.active) return;
         float a = anim.alpha();
         GlassCache::drawBackdrop(r, th);
-        int offsetY = static_cast<int>((1.0f - easeOutCubic(anim.progress)) * 22.0f);
+        int offsetY = static_cast<int>(anim.lift());
 
         drawText(r, fontLg, "Ajustes", 32, 62 + offsetY, th.textPrimary, false, false, a);
 

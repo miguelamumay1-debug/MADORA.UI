@@ -163,8 +163,7 @@ public:
     void render(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, const ThemeColors& th) {
         if (!anim.active) return;
         float a = anim.alpha();
-        float s = anim.scale();
-        int offsetY = static_cast<int>((1.0f - s) * 80.0f);
+        int offsetY = static_cast<int>(anim.lift());
 
         GlassCache::drawBackdrop(r, th);
         drawText(r, fontLg, "Files", 32, 58 + offsetY, th.textPrimary, false, false, a);
