@@ -758,17 +758,23 @@ int main(int argc, char* argv[]) {
         state = ScreenState::Lockscreen;
     };
 
-    auto restoreUiAfterSystemResume = [&]() {
+    auto restoreUiAfterSystemResume = [&](bool suppressWakePower) {
+        // KMS/DRM can return from system sleep with a stale SDL backbuffer.
+        // Recreate the window and renderer before drawing the lockscreen.
+        bool displayReady = restoreDisplayAfterExternalApp();
+        if (!displayReady) {
+            SDL_Delay(120);
+            displayReady = restoreDisplayAfterExternalApp();
+        }
         SystemBackend::setBrightness(cfg.brightness);
         SystemBackend::setPowerSaver(cfg.powerSaver);
-        GlassCache::clear();
-        TextTextureCache::clear();
-        texCache.clear();
         input.shutdown();
         input.init();
         input.swapAB = cfg.swapAB;
+        if (suppressWakePower) input.suppressPowerKeyFor(1200);
         SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
         audio.resumeBgm();
+        return displayReady;
     };
 
     auto prepareAppTransition = [&](const AppItem& item) {
@@ -2403,34 +2409,25 @@ int main(int argc, char* argv[]) {
         } else if (state == ScreenState::SystemSuspendFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.5f);
             if (powerFadeAlpha >= 1.0f) {
-                SystemBackend::setBrightness(0);
                 const bool didSuspendSystem = SystemBackend::suspendSystem();
-                restoreUiAfterSystemResume();
+                const bool displayReady = restoreUiAfterSystemResume(didSuspendSystem);
                 powerFadeAlpha = 0.0f;
                 settings.anim.close();
                 enterLockscreen();
                 wakeFadeAlpha = 1.0f;
                 if (!didSuspendSystem) showToast("El sistema no pudo entrar en reposo");
+                if (!displayReady) showToast("La pantalla está volviendo a iniciar; espera un momento");
             }
         } else if (state == ScreenState::ScreenSleepFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.8f);
             if (powerFadeAlpha >= 1.0f) {
-                SystemBackend::setBrightness(0);
                 const bool didSuspendSystem = SystemBackend::suspendSystem();
                 powerFadeAlpha = 0.0f;
-                if (didSuspendSystem) {
-                    restoreUiAfterSystemResume();
-                    enterLockscreen();
-                    wakeFadeAlpha = 1.0f;
-                } else {
-                    // Keep the display asleep if this firmware lacks system suspend;
-                    // the next power tap still wakes to the animated lock screen.
-                    SystemBackend::setBrightness(0);
-                    GlassCache::clear();
-                    TextTextureCache::clear();
-                    texCache.clear();
-                    state = ScreenState::ScreenAsleep;
-                }
+                const bool displayReady = restoreUiAfterSystemResume(didSuspendSystem);
+                enterLockscreen();
+                wakeFadeAlpha = 1.0f;
+                if (!didSuspendSystem) showToast("No se pudo suspender; Madora volvió a la pantalla de bloqueo");
+                if (!displayReady) showToast("La pantalla está volviendo a iniciar; espera un momento");
             }
         } else if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.5f);

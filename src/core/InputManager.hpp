@@ -59,6 +59,7 @@ public:
     bool swapAB = false;
     std::function<void()> onStartSelectPress;
     float uninstallHoldProgress = 0.0f; // 0..1 while holding FN+R2
+    Uint32 ignorePowerUntilMs_ = 0;
 
     void resetStartSelectChord() {
         startHeld = false;
@@ -145,7 +146,7 @@ public:
 #ifdef __linux__
         for (auto& d : evdevs_) {
             if (d.fd >= 0) {
-                if (d.powerOnly) ioctl(d.fd, EVIOCGRAB, 0);
+                if (d.grabbed) ioctl(d.fd, EVIOCGRAB, 0);
                 close(d.fd);
             }
         }
@@ -155,6 +156,10 @@ public:
         for (auto* j : joysticks_) if (j) SDL_JoystickClose(j);
         controllers_.clear();
         joysticks_.clear();
+    }
+
+    void suppressPowerKeyFor(Uint32 durationMs) {
+        ignorePowerUntilMs_ = SDL_GetTicks() + durationMs;
     }
 
     void poll(float dt, std::vector<NavAction>& outActions, bool& outQuit) {
@@ -300,6 +305,7 @@ private:
     struct EvdevDevice {
         int fd = -1;
         bool powerOnly = false;
+        bool grabbed = false;
         int minX = -32768, maxX = 32767;
         int minY = -32768, maxY = 32767;
         bool hasAbsX = false;
@@ -355,11 +361,12 @@ private:
 
             EvdevDevice dev;
             dev.fd = fd;
-            if (!isPad && hasPowerKey) {
-                // Grab the dedicated RK3326 power-key node so logind does not
-                // suspend immediately before Madora can run its fade animation.
-                if (ioctl(fd, EVIOCGRAB, 1) < 0) { close(fd); continue; }
-                dev.powerOnly = true;
+            if (hasPowerKey) {
+                // Keep logind from handling the same power press in parallel.
+                // Madora polls this fd directly, including when it is also a pad.
+                if (ioctl(fd, EVIOCGRAB, 1) == 0) dev.grabbed = true;
+                else if (!isPad) { close(fd); continue; }
+                dev.powerOnly = !isPad;
             }
             struct input_absinfo absX{}, absY{};
             if (ioctl(fd, EVIOCGABS(ABS_X), &absX) == 0 && absX.maximum > absX.minimum) {
@@ -386,7 +393,8 @@ private:
                     if (!down && !up) continue;
 
                     if (d.powerOnly) {
-                        if (ev.code == KEY_POWER && down) out.push_back(NavAction::PowerTap);
+                        if (ev.code == KEY_POWER && down && SDL_TICKS_PASSED(SDL_GetTicks(), ignorePowerUntilMs_))
+                            out.push_back(NavAction::PowerTap);
                         continue;
                     }
 
@@ -471,7 +479,7 @@ private:
                             if (down) out.push_back(fnHeld ? NavAction::BrightDown : NavAction::VolDown);
                             break;
                         case 116: // KEY_POWER (pwrkey in rk3326 DTB)
-                            if (down) out.push_back(NavAction::PowerTap);
+                            if (down && SDL_TICKS_PASSED(SDL_GetTicks(), ignorePowerUntilMs_)) out.push_back(NavAction::PowerTap);
                             break;
                         default: break;
                     }

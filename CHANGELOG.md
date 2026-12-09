@@ -2,6 +2,13 @@
 
 **Nombre de publicación: KOKONUT 2**
 
+## Corrección del botón de encendido
+
+- La suspensión ya no fuerza el brillo de hardware a cero antes de dormir; así Madora evita dejar la retroiluminación bloqueada si el firmware no puede suspender.
+- Al volver del reposo se reconstruye la ventana y el renderer SDL antes de mostrar la lockscreen, y se restaura el brillo configurado.
+- Si el sistema no logra suspender, Madora vuelve a la lockscreen con un aviso en vez de quedarse con la pantalla negra.
+- El evento de encendido se toma del dispositivo físico aunque comparta nodo con el mando, y se ignora el evento de despertar para evitar una segunda suspensión inmediata.
+
 ## Ajuste visual de transición y cristal
 
 - El cristal usa planos translúcidos de baja opacidad, contorno fino y sin reflejo brillante, para que el contenido siga siendo protagonista.
