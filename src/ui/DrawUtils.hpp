@@ -95,34 +95,67 @@ inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad
     }
 }
 
-class UiSurface {
+// Madora's native visual system. All views route their surfaces through this
+// engine so cards, selections, backgrounds and popups keep one coherent style.
+class MadoraDesignEngine {
 public:
     static void drawPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
                           const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {0, 0, 0, 0}) {
         if (w <= 0 || h <= 0) return;
         if (tintFill.a == 0) tintFill = th.cardBg;
         SDL_Color shadow = th.shadow;
-        shadow.a = static_cast<Uint8>(std::min(48, std::max(0, static_cast<int>(shadow.a))));
-        fillRoundedRect(r, x + 1, y + 3, w - 2, h - 2, rad, shadow, alphaMul);
+        shadow.a = static_cast<Uint8>(std::min(30, std::max(0, static_cast<int>(shadow.a))));
+        fillRoundedRect(r, x + 1, y + 2, w - 2, h - 2, normalizedRadius(w, h, rad), shadow, alphaMul);
         SDL_Color body = tintFill;
-        // Panels are matte, opaque surfaces; the focus state uses a clear
-        // accent edge rather than any blur or layered translucent effect.
-        body.a = static_cast<Uint8>(std::max(232, static_cast<int>(body.a)));
-        fillRoundedRect(r, x, y, w, h, rad, body, alphaMul);
+        body.a = 255;
+        const int radius = normalizedRadius(w, h, rad);
+        fillRoundedRect(r, x, y, w, h, radius, body, alphaMul);
+        if (focused) {
+            SDL_Color activeFill = th.focusBorder;
+            activeFill.a = 24;
+            fillRoundedRect(r, x + 1, y + 1, w - 2, h - 2, std::max(0, radius - 1), activeFill, alphaMul);
+        }
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
-        drawRoundedOutline(r, x, y, w, h, rad, border, alphaMul * (focused ? 0.95f : 0.60f));
-        if (focused) fillRoundedRect(r, x + 2, y + 8, 3, h - 16, 1, th.focusBorder, alphaMul);
+        drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 0.92f : 0.34f));
+        if (focused && h > 16) fillRoundedRect(r, x + 1, y + 7, 3, h - 14, 1, th.focusBorder, alphaMul);
     }
 
     static void drawBackground(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {
+        if (!r) return;
         if (wallpaperTex) {
             SDL_RenderCopy(r, wallpaperTex, nullptr, nullptr);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.34f);
+            // A solid color veil preserves wallpaper identity and text contrast.
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.58f);
             return;
         }
         setColor(r, th.bgTop);
         SDL_RenderClear(r);
-        fillRoundedRect(r, 0, 300, 640, 180, 0, th.bgBottom, 1.0f);
+        // Quiet vertical field with a restrained theme color shift.
+        fillRoundedRect(r, 0, 306, 640, 174, 0, th.bgBottom, 0.42f);
+        fillRoundedRect(r, 0, 305, 640, 1, 0, th.cardBorder, 0.12f);
+    }
+
+    static void drawButton(SDL_Renderer* r, int x, int y, int w, int h, bool active,
+                           const ThemeColors& th, float alpha = 1.0f) {
+        drawPanel(r, x, y, w, h, std::min(12, h / 2), active, th, alpha,
+                  active ? th.focusGlow : th.cardBg);
+    }
+
+    static void drawListRow(SDL_Renderer* r, int x, int y, int w, int h, bool active,
+                            const ThemeColors& th, float alpha = 1.0f) {
+        if (active) {
+            fillRoundedRect(r, x, y, w, h, 7, selectionColor(th), alpha);
+            fillRoundedRect(r, x, y + 6, 3, h - 12, 1, th.focusBorder, alpha);
+        } else {
+            fillRoundedRect(r, x + 8, y + h - 1, w - 16, 1, 0, th.cardBorder, alpha * 0.34f);
+        }
+    }
+
+    static void drawChip(SDL_Renderer* r, int x, int y, int w, int h, bool active,
+                         const ThemeColors& th, float alpha = 1.0f, bool focused = false) {
+        if (active) fillRoundedRect(r, x, y, w, h, h / 2, selectionColor(th), alpha);
+        else fillRoundedRect(r, x, y + h - 1, w, 1, 0, th.cardBorder, alpha * 0.50f);
+        if (focused) drawRoundedOutline(r, x, y, w, h, h / 2, th.focusBorder, alpha * 0.92f);
     }
 
     static void applyDisplayPostProcess(SDL_Renderer* r, bool nightMode, int nightIntensity, int contrast) {
@@ -140,6 +173,20 @@ public:
     }
 
 private:
+    static SDL_Color selectionColor(const ThemeColors& th) {
+        const float mix = 0.14f;
+        auto blend = [&](Uint8 base, Uint8 accent) -> Uint8 {
+            return static_cast<Uint8>(base * (1.0f - mix) + accent * mix);
+        };
+        return {blend(th.cardBg.r, th.focusBorder.r), blend(th.cardBg.g, th.focusBorder.g),
+                blend(th.cardBg.b, th.focusBorder.b), 255};
+    }
+
+    static int normalizedRadius(int w, int h, int requested) {
+        if (w == h && requested >= w / 2) return std::min(w, h) / 2;
+        return std::min(std::max(0, requested), std::min(14, std::min(w, h) / 2));
+    }
+
     static void drawRoundedOutline(SDL_Renderer* r, int x, int y, int w, int h, int radius,
                                    SDL_Color color, float alphaMul) {
         if (!r || w <= 1 || h <= 1) return;

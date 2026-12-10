@@ -11,8 +11,10 @@
 
 ## Revisión visual de Stitch
 
-- Inicio se recompuso como una pantalla Deck: pestañas compactas, fila de carátulas recientes, detalle claro del juego seleccionado y una fila inferior de aplicaciones con nombres.
-- La selección de juegos conserva desplazamiento y escala suave; el panel de detalle entra con un desplazamiento breve y fundido.
+- Se sustituyó el nombre y uso del pintor antiguo por `MadoraDesignEngine`, compartido por Inicio, Ajustes, bloqueo, OOBE, perfiles, tienda, multimedia y archivos.
+- El motor unifica fondos, tarjetas, botones, chips y filas seleccionadas con superficies opacas, radios consistentes y un acento de selección; no dibuja desenfoque ni refracción.
+- Inicio ahora muestra pestañas, carátulas, detalle y botón de abrir, filtros funcionales para biblioteca/recientes/apps y una estantería de accesos que abre sus vistas reales.
+- El OOBE presenta las cuatro etapas de Stitch (Perfil, Sistema, Wi-Fi y Favoritos), manteniendo los campos y opciones completos que ya recoge.
 - La pantalla de bloqueo ya no dibuja la cuadrícula ni el contorno antiguo de consola. Ahora presenta reloj grande, perfil, sesión suspendida, recomendaciones laterales y accesos de desbloqueo.
 - Ajustes usa una barra de búsqueda superior, navegación lateral de diez secciones en el orden de la referencia y filas planas con divisores para reducir el aspecto de mosaicos.
 

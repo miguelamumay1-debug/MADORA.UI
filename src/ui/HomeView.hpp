@@ -18,6 +18,8 @@ public:
     int selectedIdx = 0;
     int dockIdx = -1;     // -1 = carousel/top, 0..4 = dock icons, 5 = Edit home
     int profileFocus = 0; // 1 = top-left circular profile button focused
+    int libraryFilterIdx = 0; // 0=library, 1=recent, 2=apps
+    int filterFocus = -1;
     bool editMode = false;
     int grabIdx = -1;
     int iconSizeMode = 1; // 0=Small, 1=Normal, 2=Large
@@ -55,16 +57,20 @@ public:
     }
 
     std::vector<AppItem> filteredItems(const std::vector<AppItem>& all,
-                                       const std::vector<std::string>& pinnedIds = {}) const {
+                                       const std::vector<std::string>& pinnedIds = {},
+                                       const std::vector<std::string>& recentIds = {}) const {
         std::vector<AppItem> out;
         for (const auto& item : all) {
             if (filter == HomeFilter::Home) {
                 // Keep the Apps drawer first; every other tile must be pinned by this profile.
-                if (item.id == "apps_drawer" ||
-                    (std::find(pinnedIds.begin(), pinnedIds.end(), item.id) != pinnedIds.end() &&
-                     item.kind != ItemKind::EmulatorSystem)) {
-                    out.push_back(item);
-                }
+                const bool pinned = item.id == "apps_drawer" ||
+                    (std::find(pinnedIds.begin(), pinnedIds.end(), item.id) != pinnedIds.end() && item.kind != ItemKind::EmulatorSystem);
+                const bool recent = std::find(recentIds.begin(), recentIds.end(), item.id) != recentIds.end() &&
+                                    (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame);
+                const bool app = item.kind == ItemKind::SystemApp || item.kind == ItemKind::StoreApp ||
+                                 item.kind == ItemKind::PortsHub || item.kind == ItemKind::CustomWidget || item.kind == ItemKind::UserFolder;
+                if ((libraryFilterIdx == 0 && pinned) || (libraryFilterIdx == 1 && pinned && recent) ||
+                    (libraryFilterIdx == 2 && pinned && app)) out.push_back(item);
             } else if (filter == HomeFilter::Emus) {
                 if (item.kind == ItemKind::EmulatorSystem) {
                     out.push_back(item);
@@ -201,7 +207,7 @@ public:
             int x = startX + col * cellWidth;
             int y = startY + row * rowHeight - static_cast<int>(drawerScrollY.current);
             bool focused = i == selected;
-            UiSurface::drawPanel(r, x, y, cardWidth, cardHeight, 20, focused, th, alpha);
+            MadoraDesignEngine::drawPanel(r, x, y, cardWidth, cardHeight, 20, focused, th, alpha);
 
             SDL_Texture* icon = texCache.getRounded(r, !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath, 0.18f);
             if (icon) {
@@ -240,7 +246,7 @@ public:
         // Stitch's compact deck header: profile, library search, quick actions,
         // clock and device status. Keep this to one shallow row on 640x480.
         const int headerY = 12;
-        UiSurface::drawPanel(r, 14, headerY, 34, 34, 17, profileFocus == 1, th, alphaMul);
+        MadoraDesignEngine::drawPanel(r, 14, headerY, 34, 34, 17, profileFocus == 1, th, alphaMul);
         SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
         if (avatar) {
             SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * alphaMul));
@@ -251,10 +257,10 @@ public:
             drawText(r, fontMd, init, 31, headerY + 17, th.textPrimary, true, true, alphaMul);
         }
 
-        UiSurface::drawPanel(r, 56, headerY, 296, 34, 16, false, th, alphaMul);
+        MadoraDesignEngine::drawPanel(r, 56, headerY, 296, 34, 16, false, th, alphaMul);
         drawText(r, fontSm, "Buscar juegos, géneros o perfiles…", 72, headerY + 10, th.textMuted, false, false, alphaMul);
         const int actionX[] = {360, 402};
-        for (int i = 0; i < 2; ++i) UiSurface::drawPanel(r, actionX[i], headerY, 34, 34, 13,
+        for (int i = 0; i < 2; ++i) MadoraDesignEngine::drawPanel(r, actionX[i], headerY, 34, 34, 13,
                                                            i == 1 && notificationCount > 0, th, alphaMul);
         SDL_Texture* settingsIcon = texCache.get(r, assetsRoot + "/icons/glyph_settings.png");
         if (settingsIcon) { SDL_Rect d{368, headerY + 7, 18, 18}; SDL_RenderCopy(r, settingsIcon, nullptr, &d); }
@@ -313,13 +319,7 @@ public:
             bool grabbed = (editMode && i == grabIdx);
             const std::string& imgPath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
             const bool hasArtwork = !items[i].coverPath.empty();
-            // Give each icon a soft 3D lift and a bright bevel like the console icon
-            // reference, while keeping transparent PNG artwork visible over the wallpaper.
-            fillRoundedRect(r, cx + 2, cy + 6, cw, ch, 26, {14, 24, 40, 255}, focused ? 0.30f : 0.20f);
-            if (focused) {
-                fillRoundedRect(r, cx - 3, cy - 3, cw + 6, ch + 6, 29, th.focusGlow, 0.18f);
-            }
-            UiSurface::drawPanel(r, cx, cy, cw, ch, 26, focused || grabbed, th);
+            MadoraDesignEngine::drawPanel(r, cx, cy, cw, ch, 14, focused || grabbed, th);
             SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.18f);
             if (tex) {
                 SDL_SetTextureAlphaMod(tex, 255);
@@ -341,31 +341,12 @@ public:
 
         const float open = easeOutCubic(detailSlideProgress);
         const float alpha = 0.98f * open;
-        const int plateW = 376, plateH = 62;
+        const int plateW = 420, plateH = 60;
         const int plateX = std::max(10, std::min(640 - plateW - 10, focusedCenterX - plateW / 2 +
             static_cast<int>((1.0f - open) * detailSlideDirection * 28.0f)));
         const int plateY = focusedTop + focusedSize - 16 + static_cast<int>((1.0f - open) * 10.0f);
 
-        // A floating title plate stays connected to the selected artwork and
-        // slides in from the direction of navigation whenever focus changes.
-        fillRoundedRect(r, plateX + 2, plateY + 5, plateW, plateH, 28, {12, 20, 34, 255}, 0.20f * alpha);
-        SDL_Color plateTint = th.bgTop.r > 128
-            ? SDL_Color{246, 248, 252, 248}
-            : SDL_Color{20, 24, 32, 248};
-        const int pointerX = std::max(plateX + 24, std::min(plateX + plateW - 24, focusedCenterX));
-        for (int row = 0; row < 12; ++row) {
-            const int halfWidth = row + 1;
-            setColor(r, {12, 20, 34, 255}, 0.16f * alpha);
-            SDL_RenderDrawLine(r, pointerX - halfWidth + 2, plateY - 9 + row + 5,
-                               pointerX + halfWidth + 2, plateY - 9 + row + 5);
-        }
-        for (int row = 0; row < 12; ++row) {
-            const int halfWidth = row + 1;
-            setColor(r, plateTint, 0.72f * alpha);
-            SDL_RenderDrawLine(r, pointerX - halfWidth, plateY - 11 + row,
-                               pointerX + halfWidth, plateY - 11 + row);
-        }
-        UiSurface::drawPanel(r, plateX, plateY, plateW, plateH, 28, false, th, alpha, plateTint);
+        MadoraDesignEngine::drawPanel(r, plateX, plateY, plateW, plateH, 14, false, th, alpha);
 
         std::string subtitle;
         const bool pinnedRom = focusedItem->id.rfind("rom_", 0) == 0;
@@ -411,17 +392,18 @@ public:
             }
             if (title != focusedItem->title) title += "...";
         }
-        drawText(r, fontMd, title, plateX + plateW / 2, plateY + 21, th.textPrimary, true, true, alpha);
+        drawText(r, fontMd, title, plateX + 18, plateY + 20, th.textPrimary, false, true, alpha);
         if (!subtitle.empty())
-            drawText(r, fontSm, subtitle, plateX + plateW / 2, plateY + 44, th.textPrimary, true, true, alpha * 0.86f);
+            drawText(r, fontSm, subtitle, plateX + 18, plateY + 42, th.textMuted, false, true, alpha);
     }
 
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                 const ThemeColors& th, const std::vector<AppItem>& allItems, const std::string& assetsRoot,
                 const std::vector<std::string>& pinnedIds,
-                const std::string& suspendedTitle = "") {
+                const std::string& suspendedTitle = "",
+                const std::vector<std::string>& recentIds = {}) {
         (void)fontLg;
-        auto items = filteredItems(allItems, pinnedIds);
+        auto items = filteredItems(allItems, pinnedIds, recentIds);
 
         // Stitch deck composition: compact section tabs, a recent-games shelf,
         // a clear selected-item detail panel, and a small app launcher row.
@@ -430,12 +412,12 @@ public:
         for (int t = 0; t < 2; ++t) {
             const int w = t == 0 ? 82 : 116;
             const bool active = static_cast<int>(filter) == t;
-            if (active) fillRoundedRect(r, tx, 62, w, 27, 13, th.focusBorder, 0.22f);
+            MadoraDesignEngine::drawChip(r, tx, 62, w, 27, active, th);
             drawText(r, fontSm, tabs[t], tx + w / 2, 75,
                      active ? th.textPrimary : th.textMuted, true, true);
             tx += w + 8;
         }
-        drawText(r, fontMd, "Juegos recientes", 28, 111, th.textPrimary, false, true);
+        drawText(r, fontMd, filter == HomeFilter::Home ? "Juegos recientes" : "Emuladores", 28, 111, th.textPrimary, false, true);
         if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 610, 111, th.focusBorder);
 
         const int cardW = 104, cardH = 112, gap = 12, startX = 28, cardY = 128;
@@ -449,7 +431,7 @@ public:
             const int w = static_cast<int>(cardW * scale), h = static_cast<int>(cardH * scale);
             const int x = baseX - (w - cardW) / 2;
             const int y = cardY + (i < 128 ? static_cast<int>(cardLifts[i].current) : 0) - (h - cardH) / 2;
-            UiSurface::drawPanel(r, x, y, w, h, 14, focused || (editMode && grabIdx == i), th);
+            MadoraDesignEngine::drawPanel(r, x, y, w, h, 14, focused || (editMode && grabIdx == i), th);
             const std::string& imagePath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
             SDL_Texture* art = imagePath.empty() ? nullptr : texCache.getRounded(r, imagePath, 0.12f);
             if (art) {
@@ -461,34 +443,50 @@ public:
             }
             if (focused) fillRoundedRect(r, x + 5, y + h - 5, w - 10, 3, 2, th.focusBorder, 1.0f);
         }
+        if (items.empty()) {
+            MadoraDesignEngine::drawPanel(r, 28, cardY, 568, cardH, 14, false, th);
+            const char* emptyLabel = libraryFilterIdx == 1 ? "Los juegos que abras aparecerán aquí" : "No hay aplicaciones fijadas en esta sección";
+            drawText(r, fontSm, emptyLabel, 312, cardY + cardH / 2, th.textMuted, true, true);
+        }
 
         if (!items.empty() && selectedIdx >= 0 && selectedIdx < static_cast<int>(items.size())) {
             const auto& item = items[selectedIdx];
             const float detailOpen = easeOutCubic(detailSlideProgress);
             const float detailAlpha = 0.78f + detailOpen * 0.22f;
             const int detailX = 28 + static_cast<int>((1.0f - detailOpen) * detailSlideDirection * 14.0f);
-            UiSurface::drawPanel(r, detailX, 254, 584, 112, 18, false, th, detailAlpha);
-            drawText(r, fontMd, suspendedTitle.empty() ? item.title : suspendedTitle, detailX + 18, 279, th.textPrimary, false, true, detailAlpha);
+            MadoraDesignEngine::drawPanel(r, detailX, 236, 584, 88, 14, false, th, detailAlpha);
+            drawText(r, fontMd, item.title, detailX + 18, 258, th.textPrimary, false, true, detailAlpha);
             std::string type = item.kind == ItemKind::PortGame ? "Port · PortMaster" :
                                item.kind == ItemKind::EmulatorSystem ? "Emulador" :
                                item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
-            drawText(r, fontSm, type, detailX + 18, 303, th.textMuted, false, true, detailAlpha);
-            drawText(r, fontSm, suspendedTitle.empty() ? "Listo para jugar" : "Partida suspendida · Continuar",
-                     detailX + 18, 331, th.focusBorder, false, true, detailAlpha);
-            UiSurface::drawPanel(r, detailX + 452, 292, 112, 42, 13, true, th, detailAlpha);
-            drawText(r, fontSm, suspendedTitle.empty() ? "A  Abrir" : "A  Continuar", detailX + 508, 313, th.textPrimary, true, true, detailAlpha);
+            drawText(r, fontSm, type, detailX + 18, 280, th.textMuted, false, true, detailAlpha);
+            const bool thisItemSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
+            drawText(r, fontSm, thisItemSuspended ? "Partida suspendida · Continuar" : "Listo para jugar",
+                     detailX + 18, 302, th.focusBorder, false, true, detailAlpha);
+            MadoraDesignEngine::drawButton(r, detailX + 452, 258, 112, 42, true, th, detailAlpha);
+            drawText(r, fontSm, thisItemSuspended ? "A  Continuar" : "A  Abrir", detailX + 508, 279, th.textPrimary, true, true, detailAlpha);
         }
 
-        drawText(r, fontSm, "Tus apps", 28, 389, th.textMuted, false, true);
-        const std::string dockIcons[5] = {assetsRoot + "/icons/glyph_home.png", assetsRoot + "/icons/glyph_ports.png",
+        if (filter == HomeFilter::Home) {
+            MadoraDesignEngine::drawChip(r, 28, 337, 150, 30, libraryFilterIdx == 0, th, 1.0f, filterFocus == 0);
+            drawText(r, fontSm, "Toda la librería", 103, 352, libraryFilterIdx == 0 || filterFocus == 0 ? th.textPrimary : th.textMuted, true, true);
+            MadoraDesignEngine::drawChip(r, 188, 337, 132, 30, libraryFilterIdx == 1, th, 1.0f, filterFocus == 1);
+            drawText(r, fontSm, "Volver a jugar", 254, 352, libraryFilterIdx == 1 || filterFocus == 1 ? th.textPrimary : th.textMuted, true, true);
+            MadoraDesignEngine::drawChip(r, 330, 337, 76, 30, libraryFilterIdx == 2, th, 1.0f, filterFocus == 2);
+            drawText(r, fontSm, "Apps", 368, 352, libraryFilterIdx == 2 || filterFocus == 2 ? th.textPrimary : th.textMuted, true, true);
+        } else {
+            drawText(r, fontSm, "SISTEMAS DISPONIBLES", 28, 352, th.textMuted, false, true);
+        }
+        drawText(r, fontSm, "De tu biblioteca", 28, 380, th.textMuted, false, true);
+        const std::string dockIcons[5] = {assetsRoot + "/icons/glyph_home.png", assetsRoot + "/icons/glyph_store.png",
             assetsRoot + "/icons/glyph_media.png", assetsRoot + "/icons/glyph_files.png", assetsRoot + "/icons/glyph_settings.png"};
-        const char* labels[5] = {"Inicio", "Ports", "Multimedia", "Archivos", "Ajustes"};
+        const char* labels[5] = {"Inicio", "Tienda", "Multimedia", "Archivos", "Ajustes"};
         for (int d = 0; d < 5; ++d) {
             const int x = 30 + d * 119;
-            if (dockIdx == d) fillRoundedRect(r, x - 7, 402, 102, 58, 14, th.focusBorder, 0.18f);
+            MadoraDesignEngine::drawPanel(r, x - 5, 389, 108, 56, 12, dockIdx == d, th);
             SDL_Texture* itex = texCache.get(r, dockIcons[d]);
-            if (itex) { SDL_Rect dst{x, 407, 28, 28}; SDL_RenderCopy(r, itex, nullptr, &dst); }
-            drawText(r, fontSm, labels[d], x + 38, 421, th.textPrimary, false, true);
+            if (itex) { SDL_Rect dst{x + 3, 398, 24, 24}; SDL_RenderCopy(r, itex, nullptr, &dst); }
+            drawText(r, fontSm, labels[d], x + 34, 411, dockIdx == d ? th.textPrimary : th.textMuted, false, true);
         }
 
         int ex = 494, ey = 62, ew = 128, eh = 27;
@@ -496,6 +494,7 @@ public:
         if (eFocus) fillRoundedRect(r, ex, ey, ew, eh, 13, th.focusBorder, 0.20f);
         drawText(r, fontSm, editMode ? "A  Guardar orden" : "Editar inicio", ex + ew / 2, ey + eh / 2,
                  eFocus ? th.textPrimary : th.textMuted, true, true);
+        drawText(r, fontSm, "A  Abrir     FN + X  Buscar     SELECT / B  Ajustes", 320, 466, th.textMuted, true, true);
     }
 };
 

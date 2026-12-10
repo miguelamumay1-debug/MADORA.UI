@@ -787,7 +787,7 @@ int main(int argc, char* argv[]) {
             transitionFromX = static_cast<float>(34 + col * 146 + 67);
             transitionFromY = static_cast<float>(120 + row * 108 - home.drawerScrollY.current + 49);
         } else {
-            const auto visible = home.filteredItems(allItems, cfg.pinnedIds);
+            const auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
             auto it = std::find_if(visible.begin(), visible.end(), [&](const AppItem& candidate) { return candidate.id == item.id; });
             if (it != visible.end()) {
                 const int idx = static_cast<int>(it - visible.begin());
@@ -810,7 +810,7 @@ int main(int argc, char* argv[]) {
         tintFadeAlpha = 1.0f;
         returnTargetState = ScreenState::Home;
         subPopup.close();
-        const auto visible = home.filteredItems(allItems, cfg.pinnedIds);
+        const auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
         auto selectedHome = std::find_if(visible.begin(), visible.end(), [&](const AppItem& item) { return item.id == anchor.id; });
         home.selectedIdx = selectedHome == visible.end() ? 0 : static_cast<int>(selectedHome - visible.begin());
         home.scrollX.snap(0.0f);
@@ -1082,7 +1082,7 @@ int main(int argc, char* argv[]) {
         state = ScreenState::Files;
     };
     settings.onOpenSetIcon = [&]() {
-        auto visible = home.filteredItems(allItems, cfg.pinnedIds);
+        auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
         if (home.selectedIdx < 0 || home.selectedIdx >= static_cast<int>(visible.size()) || visible[home.selectedIdx].id == "apps_drawer") {
             showToast("Selecciona primero un juego en Home");
             return;
@@ -1811,7 +1811,7 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::Home) {
-                auto visible = home.filteredItems(allItems, cfg.pinnedIds);
+                auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
                 int count = static_cast<int>(visible.size());
                 if (notificationsOpen) {
                     const int maxFocus = std::max(0, std::min(7, static_cast<int>(notifications.size()) - 1));
@@ -1850,7 +1850,11 @@ int main(int argc, char* argv[]) {
                 }
                 switch (act) {
                     case NavAction::Left:
-                        if (home.dockIdx != -1) {
+                        if (home.filterFocus >= 0) {
+                            home.filterFocus = (home.filterFocus + 2) % 3;
+                            home.libraryFilterIdx = home.filterFocus;
+                            home.selectedIdx = 0;
+                        } else if (home.dockIdx != -1) {
                             home.dockIdx = (home.dockIdx - 1 + 6) % 6;
                         } else if (!home.profileFocus) {
                             if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
@@ -1859,7 +1863,11 @@ int main(int argc, char* argv[]) {
                         audio.play("move");
                         break;
                     case NavAction::Right:
-                        if (home.dockIdx != -1) {
+                        if (home.filterFocus >= 0) {
+                            home.filterFocus = (home.filterFocus + 1) % 3;
+                            home.libraryFilterIdx = home.filterFocus;
+                            home.selectedIdx = 0;
+                        } else if (home.dockIdx != -1) {
                             home.dockIdx = (home.dockIdx + 1) % 6;
                         } else if (home.profileFocus) {
                             home.profileFocus = 0;
@@ -1872,13 +1880,20 @@ int main(int argc, char* argv[]) {
                     case NavAction::Down:
                         if (home.profileFocus) {
                             home.profileFocus = 0;
-                        } else if (home.dockIdx == -1) {
+                        } else if (home.filterFocus >= 0) {
+                            home.filterFocus = -1;
                             home.dockIdx = 0;
+                        } else if (home.dockIdx == -1) {
+                            if (home.filter == HomeFilter::Home) home.filterFocus = home.libraryFilterIdx;
+                            else home.dockIdx = 0;
                         }
                         audio.play("move");
                         break;
                     case NavAction::Up:
-                        if (home.dockIdx != -1) {
+                        if (home.filterFocus >= 0) {
+                            home.filterFocus = -1;
+                            home.dockIdx = -1;
+                        } else if (home.dockIdx != -1) {
                             home.dockIdx = -1;
                         } else {
                             home.profileFocus = 1;
@@ -1894,6 +1909,8 @@ int main(int argc, char* argv[]) {
                             persistNow();
                         } else {
                             home.filter = (home.filter == HomeFilter::Home) ? HomeFilter::Emus : HomeFilter::Home;
+                            home.libraryFilterIdx = 0;
+                            home.filterFocus = -1;
                             home.selectedIdx = 0;
                             home.scrollX.snap(0.0f);
                         }
@@ -1965,7 +1982,11 @@ int main(int argc, char* argv[]) {
                         }
                         break;
                     case NavAction::A:
-                        if (home.profileFocus) {
+                        if (home.filterFocus >= 0) {
+                            home.filterFocus = -1;
+                            home.dockIdx = -1;
+                            audio.play("select");
+                        } else if (home.profileFocus) {
                             audio.play("select");
                             usersList = scanUsers(usersDir);
                             if (usersList.empty()) usersList.push_back("m");
@@ -2011,10 +2032,9 @@ int main(int argc, char* argv[]) {
                             home.grabIdx = -1;
                         } else if (home.dockIdx == 1) {
                             audio.play("select");
-                            home.filter = HomeFilter::Home;
-                            home.dockIdx = -1;
-                            home.selectedIdx = 0;
-                            home.scrollX.snap(0.0f);
+                            store.refreshCatalog(cfg.portsDirectory);
+                            store.anim.open();
+                            state = ScreenState::Store;
                         } else if (home.dockIdx == 0) {
                             audio.play("select");
                             home.filter = HomeFilter::Home;
@@ -2457,7 +2477,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        auto visibleHome = home.filteredItems(allItems, cfg.pinnedIds);
+        auto visibleHome = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
         lockFnTapWindow = std::max(0.0f, lockFnTapWindow - dt);
         unlockFade = std::max(0.0f, unlockFade - dt * 4.2f);
         wakeFadeAlpha = std::max(0.0f, wakeFadeAlpha - dt * 2.8f);
@@ -2552,9 +2572,9 @@ int main(int argc, char* argv[]) {
                                       cfg.lockscreenClockColor, cfg.lockscreenOutlineStyle, cfg.lockscreenContinueScale);
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
-            UiSurface::drawBackground(renderer, theme, wpTex);
+            MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
             if (state != ScreenState::AppsDrawer) {
-                home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle);
+                home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle, cfg.recentIds);
             }
             if (state == ScreenState::AppsDrawer || (state == ScreenState::Home && subPopup.active && subPopupIsDrawer)) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
@@ -2566,7 +2586,7 @@ int main(int argc, char* argv[]) {
             if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, a);
-                UiSurface::drawBackground(renderer, theme, wpTex);
+                MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
                 home.renderDynamicBackground(renderer, texCache, theme);
                 const std::string& hdr = (state == ScreenState::EmulatorGames) ? currentEmuTitle : currentFolderTitle;
                 const auto& itemsRef = (state == ScreenState::EmulatorGames) ? currentRoms : currentFolderItems;
@@ -2576,10 +2596,10 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::FolderPicker && activeFolderIdx >= 0 && activeFolderIdx < (int)cfg.folders.size()) {
-                UiSurface::drawBackground(renderer, theme, wpTex);
+                MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
                 drawText(renderer, fontLg, "Folder: " + cfg.folders[activeFolderIdx].name, 32, 58, theme.textPrimary);
                 drawText(renderer, fontSm, "A: Toggle Item   B: Done", 420, 66, theme.textMuted);
-                UiSurface::drawPanel(renderer, 32, 102, 576, 350, 22, false, theme);
+                MadoraDesignEngine::drawPanel(renderer, 32, 102, 576, 350, 22, false, theme);
                 const auto& fIds = cfg.folders[activeFolderIdx].itemIds;
                 int start = std::max(0, pickerCursor - 5);
                 bool isDark = (theme.bgTop.r < 128);
@@ -2587,7 +2607,7 @@ int main(int argc, char* argv[]) {
                 for (int i = start; i < (int)allItems.size() && i < start + 6; ++i) {
                     int row = i - start;
                     int iy = 114 + row * 52;
-                    if (i == pickerCursor) UiSurface::drawPanel(renderer, 44, iy, 552, 44, 14, true, theme, 1.0f, selTint);
+                    if (i == pickerCursor) MadoraDesignEngine::drawPanel(renderer, 44, iy, 552, 44, 14, true, theme, 1.0f, selTint);
                     bool inF = std::find(fIds.begin(), fIds.end(), allItems[i].id) != fIds.end();
                     drawText(renderer, fontMd, (inF ? "[x] " : "[ ] ") + allItems[i].title, 60, iy + 11, theme.textPrimary);
                 }
@@ -2599,14 +2619,14 @@ int main(int argc, char* argv[]) {
 
             if (notificationsOpen && state == ScreenState::Home) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.48f);
-                UiSurface::drawPanel(renderer, 64, 44, 512, 392, 26, true, theme);
+                MadoraDesignEngine::drawPanel(renderer, 64, 44, 512, 392, 26, true, theme);
                 drawText(renderer, fontLg, "Notificaciones", 88, 58, theme.textPrimary);
                 drawText(renderer, fontSm, "ACTIVIDAD RECIENTE", 90, 96, theme.textMuted);
                 const int activityCount = std::min(8, static_cast<int>(notifications.size()));
                 for (int row = 0; row < activityCount; ++row) {
                     const int y = 118 + row * 36;
                     if (selectedNotification == row)
-                        UiSurface::drawPanel(renderer, 84, y - 4, 472, 32, 12, true, theme);
+                        MadoraDesignEngine::drawPanel(renderer, 84, y - 4, 472, 32, 12, true, theme);
                     drawTextWrapped(renderer, fontSm, notifications[row], 100, y + 4, 432, 1, theme.textPrimary);
                 }
                 if (notifications.empty())
@@ -2620,10 +2640,10 @@ int main(int argc, char* argv[]) {
             }
             if (customizePickerOpen) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.58f);
-                UiSurface::drawPanel(renderer, 112, 150, 416, 180, 24, true, theme);
+                MadoraDesignEngine::drawPanel(renderer, 112, 150, 416, 180, 24, true, theme);
                 drawText(renderer, fontMd, "Personalizar " + customizeItemTitle, 320, 174, theme.textPrimary, true, true);
-                UiSurface::drawPanel(renderer, 138, 204, 170, 72, 18, customizePickerChoice == 0, theme);
-                UiSurface::drawPanel(renderer, 332, 204, 170, 72, 18, customizePickerChoice == 1, theme);
+                MadoraDesignEngine::drawPanel(renderer, 138, 204, 170, 72, 18, customizePickerChoice == 0, theme);
+                MadoraDesignEngine::drawPanel(renderer, 332, 204, 170, 72, 18, customizePickerChoice == 1, theme);
                 drawText(renderer, fontSm, "Cambiar icono", 223, 239, theme.textPrimary, true, true);
                 drawText(renderer, fontSm, "Cambiar carátula", 417, 239, theme.textPrimary, true, true);
                 drawText(renderer, fontSm, "← / → elegir   ·   A abrir archivos   ·   B volver", 320, 304, theme.textMuted, true, true);
@@ -2646,7 +2666,7 @@ int main(int argc, char* argv[]) {
             }
 
             if (input.uninstallHoldProgress > 0.02f) {
-                UiSurface::drawPanel(renderer, 170, 354, 300, 44, 22, true, theme);
+                MadoraDesignEngine::drawPanel(renderer, 170, 354, 300, 44, 22, true, theme);
                 drawText(renderer, fontSm, "Hold FN+R2 to uninstall...", 320, 368, theme.textPrimary, true, true);
                 fillRoundedRect(renderer, 190, 384, 260, 6, 3, theme.cardBorder);
                 fillRoundedRect(renderer, 190, 384, static_cast<int>(260 * input.uninstallHoldProgress), 6, 3, {235, 85, 95, 255});
@@ -2654,7 +2674,7 @@ int main(int argc, char* argv[]) {
 
             if (hudTimer > 0.0f) {
                 float va = clamp01(hudTimer * 3.0f);
-                UiSurface::drawPanel(renderer, 196, 14, 248, 38, 19, true, theme, va);
+                MadoraDesignEngine::drawPanel(renderer, 196, 14, 248, 38, 19, true, theme, va);
                 drawText(renderer, fontSm, hudLabel, 214, 25, theme.textPrimary, false, false, va);
                 fillRoundedRect(renderer, 298, 29, 128, 8, 4, theme.cardBorder, va);
                 int vw = std::max(4, static_cast<int>(128 * hudFill.current));
@@ -2663,7 +2683,7 @@ int main(int argc, char* argv[]) {
 
             if (toastTimer > 0.0f && !toastMsg.empty()) {
                 float ta = clamp01(toastTimer * 2.5f);
-                UiSurface::drawPanel(renderer, 160, 360, 320, 36, 18, true, theme, ta);
+                MadoraDesignEngine::drawPanel(renderer, 160, 360, 320, 36, 18, true, theme, ta);
                 drawText(renderer, fontSm, toastMsg, 320, 378, theme.textPrimary, true, true, ta);
             }
 
@@ -2719,7 +2739,7 @@ int main(int argc, char* argv[]) {
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, wakeFadeAlpha);
 
         // Apply Night Warm Filter & Contrast across every screen!
-        UiSurface::applyDisplayPostProcess(renderer, cfg.nightMode, cfg.nightIntensity, cfg.contrast);
+        MadoraDesignEngine::applyDisplayPostProcess(renderer, cfg.nightMode, cfg.nightIntensity, cfg.contrast);
 
         SDL_RenderPresent(renderer);
     }

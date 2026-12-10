@@ -669,7 +669,7 @@ public:
                 const ThemeColors& th, const std::string& assetsRoot, const std::string& clockStr = "") {
         if (!anim.active) return;
         float a = anim.alpha();
-        UiSurface::drawBackground(r, th);
+        MadoraDesignEngine::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
         drawText(r, fontSm, "‹  Inicio", 20, 23 + offsetY, th.textMuted, false, false, a);
@@ -683,10 +683,10 @@ public:
         fillRoundedRect(r, sx, sy + sh - 1, sw, 1, 0, th.cardBorder, a);
         std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes…" : searchQuery;
         drawText(r, fontSm, searchTxt, sx + 12, sy + sh / 2, th.textMuted, false, true, a);
-        UiSurface::drawPanel(r, 462, sy, 34, 32, 12, false, th, a);
+        MadoraDesignEngine::drawPanel(r, 462, sy, 34, 32, 12, false, th, a);
         drawText(r, fontSm, th.bgTop.r < 128 ? "◐" : "◑", 479, sy + 16, th.textPrimary, true, true, a);
         if (!clockStr.empty()) drawText(r, fontSm, clockStr, 532, sy + 16, th.textPrimary, true, true, a);
-        UiSurface::drawPanel(r, 596, sy, 30, 32, 14, false, th, a);
+        MadoraDesignEngine::drawPanel(r, 596, sy, 30, 32, 14, false, th, a);
         SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
         if (accountAvatar) {
             SDL_Rect avatarDst{599, sy + 5, 24, 22};
@@ -709,10 +709,7 @@ public:
             int rowIdx = i - catStart;
             int iy = ly + 8 + rowIdx * 40;
             bool sel = (i == selectedCat);
-            if (sel) {
-                fillRoundedRect(r, lx + 3, iy, lw - 10, 34, 8, selTint, a);
-                fillRoundedRect(r, lx + 3, iy + 6, 3, 22, 2, th.focusBorder, a);
-            }
+            MadoraDesignEngine::drawListRow(r, lx + 3, iy, lw - 10, 34, sel, th, a);
             drawText(r, fontSm, categories[i].title, lx + 15, iy + 11, sel ? th.textPrimary : th.textMuted, false, false, a);
         }
         if (categories.size() > catVisible) {
@@ -729,7 +726,7 @@ public:
         drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
         drawTextWrapped(r, fontSm, category.subtitle, 254, 126 + offsetY, 350, 1, th.textMuted, a);
         if (showAccount) {
-            UiSurface::drawPanel(r, 286, 151 + offsetY, 96, 96, 48, true, th, a);
+            MadoraDesignEngine::drawPanel(r, 286, 151 + offsetY, 96, 96, 48, true, th, a);
             SDL_Texture* avatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
             if (avatar) { SDL_Rect dst{294, 159 + offsetY, 80, 80}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
             else drawText(r, fontLg, profileName.empty() ? "m" : profileName.substr(0, 1), 334, 200 + offsetY, th.textPrimary, true, true, a);
@@ -737,7 +734,7 @@ public:
             drawText(r, fontSm, "cuenta local", 398, 202 + offsetY, th.textMuted, false, false, a);
         }
         if (showLockPreview) {
-            UiSurface::drawPanel(r, 464, 53 + offsetY, 144, 72, 18, false, th, a);
+            MadoraDesignEngine::drawPanel(r, 464, 53 + offsetY, 144, 72, 18, false, th, a);
             drawText(r, fontMd, "12:30", 475, 70 + offsetY, th.textPrimary, false, false, a);
             drawText(r, fontSm, "Continuar", 536, 103 + offsetY, th.focusBorder, true, true, a);
             const int previewWidth = 30 + (lockContinuePreviewScale - 75) * 66 / 55;
@@ -745,32 +742,31 @@ public:
         }
 
         // Rows keep labels and headings aligned and readable on the handheld screen.
-        const int rowX = 230, rowY = (showAccount || showLockPreview) ? 264 + offsetY : 154 + offsetY, rowW = 380, rowH = 37, rowGap = 4, visibleRows = (showAccount || showLockPreview) ? 4 : 5;
+        const int rowX = 230, rowY = (showAccount || showLockPreview) ? 264 + offsetY : 154 + offsetY, rowW = 380, rowH = 44, rowGap = 3, visibleRows = (showAccount || showLockPreview) ? 4 : 5;
         const int firstOpt = std::max(0, std::min(selectedOpt - visibleRows + 1, static_cast<int>(opts.size()) - visibleRows));
         for (int slot = 0; slot < visibleRows && firstOpt + slot < static_cast<int>(opts.size()); ++slot) {
             const int i = firstOpt + slot;
             const int x = rowX;
             const int y = rowY + slot * (rowH + rowGap);
             const bool sel = inOptionsPane && i == selectedOpt;
-            if (sel) fillRoundedRect(r, x, y, rowW, rowH, 7, selTint, a);
-            else fillRoundedRect(r, x + 10, y + rowH - 1, rowW - 20, 1, 0, th.cardBorder, a * 0.48f);
-            drawTextWrapped(r, fontSm, opts[i].label, x + 12, y + 4, 202, 1, th.textPrimary, a);
+            MadoraDesignEngine::drawListRow(r, x, y, rowW, rowH, sel, th, a);
+            drawTextWrapped(r, sel ? fontMd : fontSm, opts[i].label, x + 12, y + 4, 202, 1, th.textPrimary, a);
             std::string value;
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
             else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty()) value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
             else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
             else if (opts[i].type == SettingType::Action) value = "Abrir  ›";
             if (opts[i].type == SettingType::Slider) {
-                const int barX = x + 218, barY = y + 24, barW = 106;
+                const int barX = x + 218, barY = y + 29, barW = 106;
                 fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
                 const int span = std::max(1, opts[i].maxVal - opts[i].minVal);
                 const int fillW = std::max(8, barW * (opts[i].intVal - opts[i].minVal) / span);
                 fillRoundedRect(r, barX, barY, fillW, 8, 4, th.focusBorder, a);
-                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 10, y + 8, th.textPrimary, a);
+                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 10, y + 9, th.textPrimary, a);
             } else {
-                drawTextWrapped(r, fontSm, value, x + 218, y + 4, 126, 1, sel ? th.focusBorder : th.textPrimary, a);
+                drawTextWrapped(r, sel ? fontMd : fontSm, value, x + 218, y + 4, 126, 1, sel ? th.focusBorder : th.textPrimary, a);
             }
-            drawTextWrapped(r, fontSm, opts[i].description, x + 12, y + 22, 198, 1, th.textMuted, a);
+            drawTextWrapped(r, fontSm, opts[i].description, x + 12, y + 26, 198, 1, th.textMuted, a);
         }
         if (opts.size() > visibleRows) {
             drawTextRight(r, fontSm, std::to_string(firstOpt + 1) + "–" + std::to_string(std::min(firstOpt + visibleRows, static_cast<int>(opts.size()))) + " / " + std::to_string(opts.size()), 608, 442 + offsetY, th.textMuted, a);
@@ -779,12 +775,12 @@ public:
         if (wifiModalOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);
             int wx = 90, wy = 80, ww = 460, wh = 320;
-            UiSurface::drawPanel(r, wx, wy, ww, wh, 24, true, th, a);
+            MadoraDesignEngine::drawPanel(r, wx, wy, ww, wh, 24, true, th, a);
             drawText(r, fontMd, "Wi-Fi Networks", wx + 24, wy + 18, th.textPrimary, false, false, a);
             for (int i = 0; i < (int)wifiList.size() && i < 5; ++i) {
                 int ny = wy + 64 + i * 46;
                 bool sel = (i == selectedWifi);
-                if (sel) UiSurface::drawPanel(r, wx + 16, ny, ww - 32, 40, 12, true, th, a, {226, 242, 255, 248});
+                if (sel) MadoraDesignEngine::drawPanel(r, wx + 16, ny, ww - 32, 40, 12, true, th, a, {226, 242, 255, 248});
                 std::string label = wifiList[i].ssid + (wifiList[i].connected ? " (Connected)" : "");
                 drawText(r, fontSm, label, wx + 28, ny + 11, th.textPrimary, false, false, a);
                 drawText(r, fontSm, std::to_string(wifiList[i].signal) + "%", wx + ww - 64, ny + 11, th.textMuted, false, false, a);
@@ -794,7 +790,7 @@ public:
         if (factoryResetConfirm) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.78f * a);
             const int mx = 92, my = 156, mw = 456, mh = 168;
-            UiSurface::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
+            MadoraDesignEngine::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
             drawText(r, fontMd, "¿Restablecer la interfaz?", mx + mw / 2, my + 34, th.textPrimary, true, true, a);
             drawText(r, fontSm, "Se reinician los ajustes de este usuario.", mx + mw / 2, my + 76, th.textMuted, true, true, a);
             drawText(r, fontSm, "Tus juegos y perfiles se conservarán.", mx + mw / 2, my + 100, th.textMuted, true, true, a);
@@ -804,7 +800,7 @@ public:
         if (softwareGuideOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.82f * a);
             const int mx = 12, my = 8, mw = 616, mh = 464;
-            UiSurface::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
+            MadoraDesignEngine::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
             const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
             drawText(r, fontMd, title, mx + 24, my + 16, th.textPrimary, false, false, a);
             drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora 2 · KOKONUT · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
@@ -812,7 +808,7 @@ public:
             const SDL_Color releaseColors[] = {{96,155,222,255},{92,184,148,255},{230,127,114,255},{217,174,79,255}};
             for (int i = 0; i < 4; ++i) {
                 const int bx = mx + 24 + i * 126;
-                UiSurface::drawPanel(r, bx, my + 66, 116, 34, 14, false, th, a);
+                MadoraDesignEngine::drawPanel(r, bx, my + 66, 116, 34, 14, false, th, a);
                 fillRoundedRect(r, bx + 9, my + 77, 12, 12, 6, releaseColors[i], a);
                 drawText(r, fontSm, releaseSections[i], bx + 29, my + 76, th.textPrimary, false, false, a);
             }
@@ -831,7 +827,7 @@ public:
             for (int row = 0; row < visibleLineCount && first + row < static_cast<int>(lines.size()); ++row) {
                 const int y = my + 112 + row * 34;
                 if ((first + row) == softwareGuideScroll)
-                    UiSurface::drawPanel(r, mx + 14, y - 3, mw - 28, 31, 12, true, th, a,
+                    MadoraDesignEngine::drawPanel(r, mx + 14, y - 3, mw - 28, 31, 12, true, th, a,
                                           {th.cardBg.r, th.cardBg.g, th.cardBg.b, 150});
                 drawTextWrapped(r, fontSm, lines[first + row], mx + 26, y + 2, mw - 52, 2,
                                 (lines[first + row].size() < 38 ? th.focusBorder : th.textPrimary), a);
