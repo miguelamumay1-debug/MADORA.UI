@@ -2554,7 +2554,6 @@ int main(int argc, char* argv[]) {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             UiSurface::drawBackground(renderer, theme, wpTex);
             if (state != ScreenState::AppsDrawer) {
-                home.renderDynamicBackground(renderer, texCache, theme);
                 home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle);
             }
             if (state == ScreenState::AppsDrawer || (state == ScreenState::Home && subPopup.active && subPopupIsDrawer)) {

@@ -423,55 +423,79 @@ public:
         (void)fontLg;
         auto items = filteredItems(allItems, pinnedIds);
 
-        // Center pill tabs: Home | Emus
-        const char* tabs[] = {"Home", "Emus"};
-        int widths[] = {142, 92};
-        int tx = (640 - (widths[0] + widths[1] + 12)) / 2;
+        // Stitch deck composition: compact section tabs, a recent-games shelf,
+        // a clear selected-item detail panel, and a small app launcher row.
+        const char* tabs[] = {"Juegos", "Emuladores"};
+        int tx = 28;
         for (int t = 0; t < 2; ++t) {
-            bool active = (static_cast<int>(filter) == t);
-            if (active) UiSurface::drawPanel(r, tx, 76, widths[t], 38, 19, false, th);
-            drawText(r, fontMd, tabs[t], tx + widths[t] / 2, 95,
+            const int w = t == 0 ? 82 : 116;
+            const bool active = static_cast<int>(filter) == t;
+            if (active) fillRoundedRect(r, tx, 62, w, 27, 13, th.focusBorder, 0.22f);
+            drawText(r, fontSm, tabs[t], tx + w / 2, 75,
                      active ? th.textPrimary : th.textMuted, true, true);
-            tx += widths[t] + 12;
+            tx += w + 8;
         }
+        drawText(r, fontMd, "Juegos recientes", 28, 111, th.textPrimary, false, true);
+        if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 610, 111, th.focusBorder);
 
-        if (!suspendedTitle.empty()) {
-            drawText(r, fontSm, "Suspended: " + suspendedTitle, 320, 108, th.focusBorder, true, true);
-        } else if (editMode) {
-            std::string msg = (grabIdx >= 0) ? "EDIT: A Drop" : "EDIT: A Grab | L1/R1 Size";
-            drawText(r, fontSm, msg, 320, 108, th.focusBorder, true, true);
-        }
-
-        renderHorizontalCarousel(r, texCache, fontLg, fontMd, fontSm, th, items, 150);
-
-        // Bottom Dock matching 8.png & 9.png
-        int dx = 162, dy = 372, dw = 316, dh = 58;
-        UiSurface::drawPanel(r, dx, dy, dw, dh, 27, false, th);
-
-        const std::string dockIcons[5] = {
-            assetsRoot + "/icons/glyph_home.png",
-            assetsRoot + "/icons/glyph_ports.png",
-            assetsRoot + "/icons/glyph_media.png",
-            assetsRoot + "/icons/glyph_files.png",
-            assetsRoot + "/icons/glyph_settings.png"
-        };
-        for (int d = 0; d < 5; ++d) {
-            int ix = dx + 15 + d * 58;
-            int iy = dy + 9;
-            bool dFocus = (dockIdx == d);
-            if (dFocus) UiSurface::drawPanel(r, ix - 3, iy - 3, 48, 48, 16, true, th);
-            SDL_Texture* itex = texCache.get(r, dockIcons[d]);
-            if (itex) {
-                SDL_SetTextureAlphaMod(itex, 255);
-                SDL_Rect dst{ix, iy, 42, 42};
-                SDL_RenderCopy(r, itex, nullptr, &dst);
+        const int cardW = 104, cardH = 112, gap = 12, startX = 28, cardY = 128;
+        const int visible = std::min(5, static_cast<int>(items.size()));
+        int first = std::max(0, std::min(selectedIdx - 2, static_cast<int>(items.size()) - visible));
+        for (int slot = 0; slot < visible; ++slot) {
+            const int i = first + slot;
+            const int baseX = startX + slot * (cardW + gap);
+            const bool focused = dockIdx == -1 && !profileFocus && i == selectedIdx;
+            const float scale = i < 128 ? cardScales[i].current : 1.0f;
+            const int w = static_cast<int>(cardW * scale), h = static_cast<int>(cardH * scale);
+            const int x = baseX - (w - cardW) / 2;
+            const int y = cardY + (i < 128 ? static_cast<int>(cardLifts[i].current) : 0) - (h - cardH) / 2;
+            UiSurface::drawPanel(r, x, y, w, h, 14, focused || (editMode && grabIdx == i), th);
+            const std::string& imagePath = !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath;
+            SDL_Texture* art = imagePath.empty() ? nullptr : texCache.getRounded(r, imagePath, 0.12f);
+            if (art) {
+                SDL_Rect dst{x + 5, y + 5, w - 10, h - 10};
+                SDL_RenderCopy(r, art, nullptr, &dst);
+            } else {
+                drawText(r, fontSm, items[i].title, x + w / 2, y + h / 2,
+                         th.textPrimary, true, true);
             }
+            if (focused) fillRoundedRect(r, x + 5, y + h - 5, w - 10, 3, 2, th.focusBorder, 1.0f);
         }
 
-        int ex = 486, ey = 381, ew = 136, eh = 40;
+        if (!items.empty() && selectedIdx >= 0 && selectedIdx < static_cast<int>(items.size())) {
+            const auto& item = items[selectedIdx];
+            const float detailOpen = easeOutCubic(detailSlideProgress);
+            const float detailAlpha = 0.78f + detailOpen * 0.22f;
+            const int detailX = 28 + static_cast<int>((1.0f - detailOpen) * detailSlideDirection * 14.0f);
+            UiSurface::drawPanel(r, detailX, 254, 584, 112, 18, false, th, detailAlpha);
+            drawText(r, fontMd, suspendedTitle.empty() ? item.title : suspendedTitle, detailX + 18, 279, th.textPrimary, false, true, detailAlpha);
+            std::string type = item.kind == ItemKind::PortGame ? "Port · PortMaster" :
+                               item.kind == ItemKind::EmulatorSystem ? "Emulador" :
+                               item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
+            drawText(r, fontSm, type, detailX + 18, 303, th.textMuted, false, true, detailAlpha);
+            drawText(r, fontSm, suspendedTitle.empty() ? "Listo para jugar" : "Partida suspendida · Continuar",
+                     detailX + 18, 331, th.focusBorder, false, true, detailAlpha);
+            UiSurface::drawPanel(r, detailX + 452, 292, 112, 42, 13, true, th, detailAlpha);
+            drawText(r, fontSm, suspendedTitle.empty() ? "A  Abrir" : "A  Continuar", detailX + 508, 313, th.textPrimary, true, true, detailAlpha);
+        }
+
+        drawText(r, fontSm, "Tus apps", 28, 389, th.textMuted, false, true);
+        const std::string dockIcons[5] = {assetsRoot + "/icons/glyph_home.png", assetsRoot + "/icons/glyph_ports.png",
+            assetsRoot + "/icons/glyph_media.png", assetsRoot + "/icons/glyph_files.png", assetsRoot + "/icons/glyph_settings.png"};
+        const char* labels[5] = {"Inicio", "Ports", "Multimedia", "Archivos", "Ajustes"};
+        for (int d = 0; d < 5; ++d) {
+            const int x = 30 + d * 119;
+            if (dockIdx == d) fillRoundedRect(r, x - 7, 402, 102, 58, 14, th.focusBorder, 0.18f);
+            SDL_Texture* itex = texCache.get(r, dockIcons[d]);
+            if (itex) { SDL_Rect dst{x, 407, 28, 28}; SDL_RenderCopy(r, itex, nullptr, &dst); }
+            drawText(r, fontSm, labels[d], x + 38, 421, th.textPrimary, false, true);
+        }
+
+        int ex = 494, ey = 62, ew = 128, eh = 27;
         bool eFocus = (dockIdx == 5 || editMode);
-        UiSurface::drawPanel(r, ex, ey, ew, eh, 17, eFocus, th);
-        drawText(r, fontMd, editMode ? "Done" : "Edit home", ex + ew / 2, ey + eh / 2, th.textPrimary, true, true);
+        if (eFocus) fillRoundedRect(r, ex, ey, ew, eh, 13, th.focusBorder, 0.20f);
+        drawText(r, fontSm, editMode ? "A  Guardar orden" : "Editar inicio", ex + ew / 2, ey + eh / 2,
+                 eFocus ? th.textPrimary : th.textMuted, true, true);
     }
 };
 

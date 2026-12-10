@@ -672,47 +672,50 @@ public:
         UiSurface::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
-        drawText(r, fontSm, "‹  Volver al inicio", 32, 25 + offsetY, th.textMuted, false, false, a);
-        drawText(r, fontLg, "Ajustes", 32, 62 + offsetY, th.textPrimary, false, false, a);
+        drawText(r, fontSm, "‹  Inicio", 20, 23 + offsetY, th.textMuted, false, false, a);
+        drawText(r, fontLg, "Ajustes", 20, 62 + offsetY, th.textPrimary, false, false, a);
 
         const bool showLockPreview = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "lockscreen";
         const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) &&
             std::any_of(categories[selectedCat].options.begin(), categories[selectedCat].options.end(), [](const SettingOption& option) { return option.id == "account_avatar"; });
-        int sx = 270, sy = 10 + offsetY, sw = 198, sh = 32;
-        UiSurface::drawPanel(r, sx, sy, sw, sh, 16, false, th, a);
+        int sx = 202, sy = 10 + offsetY, sw = 250, sh = 32;
+        fillRoundedRect(r, sx, sy, sw, sh, 9, th.cardBg, a);
+        fillRoundedRect(r, sx, sy + sh - 1, sw, 1, 0, th.cardBorder, a);
         std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes…" : searchQuery;
         drawText(r, fontSm, searchTxt, sx + 12, sy + sh / 2, th.textMuted, false, true, a);
-        UiSurface::drawPanel(r, 478, sy, 38, 32, 15, false, th, a);
-        drawText(r, fontSm, th.bgTop.r < 128 ? "◐" : "◑", 497, sy + 16, th.textPrimary, true, true, a);
-        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 525, sy + 16, th.textPrimary, true, true, a);
-        UiSurface::drawPanel(r, 588, sy, 34, 32, 16, false, th, a);
+        UiSurface::drawPanel(r, 462, sy, 34, 32, 12, false, th, a);
+        drawText(r, fontSm, th.bgTop.r < 128 ? "◐" : "◑", 479, sy + 16, th.textPrimary, true, true, a);
+        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 532, sy + 16, th.textPrimary, true, true, a);
+        UiSurface::drawPanel(r, 596, sy, 30, 32, 14, false, th, a);
         SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
         if (accountAvatar) {
-            SDL_Rect avatarDst{592, sy + 4, 26, 24};
+            SDL_Rect avatarDst{599, sy + 5, 24, 22};
             SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst);
         } else {
             const std::string initial = profileName.empty() ? "m" : profileName.substr(0, 1);
-            drawText(r, fontSm, initial, 605, sy + 16, th.textPrimary, true, true, a);
+            drawText(r, fontSm, initial, 611, sy + 16, th.textPrimary, true, true, a);
         }
 
-        int lx = 32, ly = 118 + offsetY, lw = 204, lh = 336;
-        UiSurface::drawPanel(r, lx, ly, lw, lh, 22, !inOptionsPane, th, a);
+        int lx = 20, ly = 112 + offsetY, lw = 190, lh = 344;
+        fillRoundedRect(r, lx, ly, lw, lh, 10, th.bgBottom, a * 0.42f);
+        fillRoundedRect(r, lx + lw - 1, ly + 8, 1, lh - 16, 0, th.cardBorder, a * 0.72f);
         bool isDark = (th.bgTop.r < 128);
         SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
 
-        const int catVisible = 6;
+        const int catVisible = 8;
         int catStart = std::max(0, std::min(selectedCat - catVisible + 1, static_cast<int>(categories.size()) - catVisible));
         catStart = std::max(0, catStart);
         for (int i = catStart; i < (int)categories.size() && i < catStart + catVisible; ++i) {
             int rowIdx = i - catStart;
-            int iy = ly + 14 + rowIdx * 51;
+            int iy = ly + 8 + rowIdx * 40;
             bool sel = (i == selectedCat);
             if (sel) {
-                UiSurface::drawPanel(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, selTint);
+                fillRoundedRect(r, lx + 3, iy, lw - 10, 34, 8, selTint, a);
+                fillRoundedRect(r, lx + 3, iy + 6, 3, 22, 2, th.focusBorder, a);
             }
-            drawText(r, fontSm, categories[i].title, lx + 22, iy + 13, th.textPrimary, false, false, a);
+            drawText(r, fontSm, categories[i].title, lx + 15, iy + 11, sel ? th.textPrimary : th.textMuted, false, false, a);
         }
-        if (categories.size() > 6) {
+        if (categories.size() > catVisible) {
             std::string catPage = std::to_string(selectedCat + 1) + "/" + std::to_string(categories.size());
             drawTextRight(r, fontSm, catPage, lx + lw - 14, ly + lh - 18, th.textMuted, a);
         }
@@ -742,15 +745,15 @@ public:
         }
 
         // Rows keep labels and headings aligned and readable on the handheld screen.
-        const int rowX = 252, rowY = (showAccount || showLockPreview) ? 264 + offsetY : 154 + offsetY, rowW = 356, rowH = 37, rowGap = 5, visibleRows = (showAccount || showLockPreview) ? 4 : 5;
+        const int rowX = 230, rowY = (showAccount || showLockPreview) ? 264 + offsetY : 154 + offsetY, rowW = 380, rowH = 37, rowGap = 4, visibleRows = (showAccount || showLockPreview) ? 4 : 5;
         const int firstOpt = std::max(0, std::min(selectedOpt - visibleRows + 1, static_cast<int>(opts.size()) - visibleRows));
         for (int slot = 0; slot < visibleRows && firstOpt + slot < static_cast<int>(opts.size()); ++slot) {
             const int i = firstOpt + slot;
             const int x = rowX;
             const int y = rowY + slot * (rowH + rowGap);
             const bool sel = inOptionsPane && i == selectedOpt;
-            UiSurface::drawPanel(r, x, y, rowW, rowH, 14, sel, th, a,
-                                  sel ? selTint : SDL_Color{th.cardBg.r, th.cardBg.g, th.cardBg.b, 190});
+            if (sel) fillRoundedRect(r, x, y, rowW, rowH, 7, selTint, a);
+            else fillRoundedRect(r, x + 10, y + rowH - 1, rowW - 20, 1, 0, th.cardBorder, a * 0.48f);
             drawTextWrapped(r, fontSm, opts[i].label, x + 12, y + 4, 202, 1, th.textPrimary, a);
             std::string value;
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";

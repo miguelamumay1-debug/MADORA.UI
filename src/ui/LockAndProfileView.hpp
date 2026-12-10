@@ -240,7 +240,7 @@ public:
         }
     }
 
-    // Minimal lock screen inspired by the supplied graph-paper reference.
+    // Stitch lock screen: quiet dark canvas, large clock and compact controls.
     void renderLockscreen(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                           const ThemeColors& th, const std::vector<AppItem>& recommendations, bool isSuspended,
                           const std::string& activeUser, const std::string& avatarPath,
@@ -249,117 +249,60 @@ public:
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
                           float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
                           int outlineStyle = 0, int continueScale = 100) {
-        (void)activeUser; (void)avatarPath; (void)availableMemoryMb;
+        (void)activeUser; (void)availableMemoryMb; (void)distortionStyle; (void)outlineStyle;
+        (void)continueScale;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
-        SDL_Texture* art = nullptr;
-        if (!isSuspended && lockRecommendationIdx >= 0 && lockRecommendationIdx < static_cast<int>(recommendations.size())) {
-            const auto& selected = recommendations[lockRecommendationIdx];
-            if (!selected.bgPath.empty()) art = texCache.get(r, selected.bgPath);
-            else if (!selected.coverPath.empty()) art = texCache.get(r, selected.coverPath);
-        }
         if (pausedFrameTex) {
-            // Render the captured paused game frame at full opacity first so
-            // fading the lockscreen in/out never flashes black or flickers.
             SDL_SetTextureAlphaMod(pausedFrameTex, 255);
-            SDL_Rect full{0, 0, 640, 480};
-            SDL_RenderCopy(r, pausedFrameTex, nullptr, &full);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.30f * alpha);
-        } else {
-            if (!art) art = wallpaperTex;
-            UiSurface::drawBackground(r, th, art);
-            if (art) {
-                SDL_SetTextureAlphaMod(art, static_cast<Uint8>(36.0f * alpha));
-                SDL_Rect blur1{-8, -6, 656, 492};
-                SDL_RenderCopy(r, art, nullptr, &blur1);
-                fillRoundedRect(r, 0, 0, 640, 480, 0, {235, 242, 248, 255}, 0.12f * alpha);
-                SDL_SetTextureAlphaMod(art, 255);
-            }
-        }
+            SDL_Rect full{0, 0, 640, 480}; SDL_RenderCopy(r, pausedFrameTex, nullptr, &full);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {12, 16, 24, 255}, 0.78f * alpha);
+        } else UiSurface::drawBackground(r, th, wallpaperTex);
         if (alpha <= 0.02f) return;
-
-        // Fine graph-paper grid and a subtle warm white veil, matching the reference.
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(r, 95, 125, 150, static_cast<Uint8>(54.0f * alpha));
-        for (int x = 0; x <= 640; x += 20) SDL_RenderDrawLine(r, x, 0, x, 480);
-        for (int y = 0; y <= 480; y += 20) SDL_RenderDrawLine(r, 0, y, 640, y);
-        static const SDL_Color clockColors[] = {{25, 36, 48, 255}, {45, 118, 188, 255}, {132, 105, 190, 255}, {64, 150, 125, 255}, {246, 249, 252, 255}};
-        const SDL_Color clockTint = clockColors[std::max(0, std::min(4, clockColor))];
-        const std::string clockText = distortionStyle == 3 ? "" : clockStr;
-        if (distortionStyle == 3) {
-            SDL_Rect frame{34, 42, 272, 88};
-            SDL_SetRenderDrawColor(r, clockTint.r, clockTint.g, clockTint.b, static_cast<Uint8>(150 * alpha));
-            SDL_RenderDrawRect(r, &frame);
-            drawText(r, fontLg, clockStr, 46, 61, clockTint, false, true);
-        } else {
-            if (outlineStyle > 0) {
-                const int radius = outlineStyle == 1 ? 1 : 2;
-                const SDL_Color outline = outlineStyle == 1 ? SDL_Color{255,255,255,255} : SDL_Color{24,35,48,255};
-                const int offsets[][2] = {{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{1,-1},{-1,1},{1,1}};
-                const int count = outlineStyle == 1 ? 4 : 8;
-                for (int i = 0; i < count; ++i)
-                    drawText(r, fontLg, clockText, 42 + offsets[i][0] * radius, 56 + offsets[i][1] * radius, outline, false, true, 0.58f * alpha);
-            }
-            if (distortionStyle == 1) {
-                drawText(r, fontLg, clockText, 39, 56, {140, 180, 204, 255}, false, true, 0.36f * alpha);
-                drawText(r, fontLg, clockText, 45, 56, {255, 255, 255, 255}, false, true, 0.34f * alpha);
-            } else if (distortionStyle == 2) {
-                drawText(r, fontLg, clockText, 47, 50, clockTint, false, true, 0.38f * alpha);
-            }
-            drawText(r, fontLg, clockText, 42, 56, clockTint, false, true, alpha);
-        }
-
-        // Three-panel handheld outline, softly revealed with the lockscreen.
         const float intro = easeOutCubic(anim.progress);
-        const int rise = static_cast<int>((1.0f - intro) * 24.0f);
-        const Uint8 lineAlpha = static_cast<Uint8>(alpha * intro * (outlineStyle == 2 ? 210 : 135));
-        SDL_SetRenderDrawColor(r, clockTint.r, clockTint.g, clockTint.b, lineAlpha);
-        const int skew = distortionStyle == 2 ? 12 : (distortionStyle == 1 ? 4 : 0);
-        SDL_Point leftWing[] = {{184-skew,165+rise},{222-skew,132+rise},{248,143+rise},{248,341+rise},{211-skew,322+rise},{184-skew,298+rise},{184-skew,165+rise}};
-        SDL_Point rightWing[] = {{392,143+rise},{418+skew,132+rise},{456+skew,165+rise},{456+skew,298+rise},{429+skew,322+rise},{392,341+rise},{392,143+rise}};
-        SDL_RenderDrawLines(r, leftWing, 7);
-        SDL_RenderDrawLines(r, rightWing, 7);
-        SDL_Rect centerScreen{258, 134 + rise, 124, 216};
-        SDL_RenderDrawRect(r, &centerScreen);
-        SDL_Rect innerScreen{269, 149 + rise, 102, 185};
-        SDL_RenderDrawRect(r, &innerScreen);
-        SDL_RenderDrawLine(r, 190 - skew, 222 + rise, 238, 200 + rise);
-        SDL_RenderDrawLine(r, 400, 200 + rise, 450 + skew, 222 + rise);
+        const int rise = static_cast<int>((1.0f - intro) * 10.0f);
+        static const SDL_Color clockColors[] = {{234,240,248,255},{85,172,255,255},{171,151,255,255},{105,208,171,255},{248,249,252,255}};
+        SDL_Color clockTint = clockColors[std::max(0, std::min(4, clockColor))];
+        drawText(r, fontSm, "MADORA  ·  BLOQUEADO", 32, 26 + rise, th.textMuted, false, true, alpha * intro);
+        drawText(r, fontLg, clockStr, 32, 94 + rise, clockTint, false, true, alpha * intro);
+        drawText(r, fontSm, "Desbloquea para continuar", 34, 122 + rise, th.textMuted, false, true, alpha * intro);
+
+        UiSurface::drawPanel(r, 32, 158 + rise, 330, 72, 14, false, th, alpha,
+                             SDL_Color{th.bgTop.r < 128 ? 28 : 242, th.bgTop.g < 128 ? 34 : 246, th.bgTop.b < 128 ? 46 : 250, 255});
+        SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
+        if (avatar) { SDL_Rect a{46, 173 + rise, 42, 42}; SDL_RenderCopy(r, avatar, nullptr, &a); }
+        else drawText(r, fontMd, activeUser.empty() ? "m" : activeUser.substr(0,1), 67, 194 + rise, th.textPrimary, true, true, alpha);
+        drawText(r, fontMd, activeUser.empty() ? "Jugador 1" : activeUser, 102, 184 + rise, th.textPrimary, false, true, alpha);
+        drawText(r, fontSm, "Perfil local  ·  Cambiar perfil", 102, 207 + rise, th.textMuted, false, true, alpha);
 
         if (isSuspended) {
-            const bool contSel = lockContinueSelected || recommendations.empty();
-            const float size = std::max(0.75f, std::min(1.30f, continueScale / 100.0f));
-            const int cardW = static_cast<int>(364 * size), cardH = static_cast<int>(64 * size);
-            const int cardX = 42, cardY = 338 + (64 - cardH) / 2;
-            UiSurface::drawPanel(r, cardX, cardY, cardW, cardH, 22, contSel, th);
+            UiSurface::drawPanel(r, 32, 246 + rise, 330, 88, 14, lockContinueSelected, th, alpha);
+            drawText(r, fontSm, "SESIÓN EN PAUSA", 48, 267 + rise, th.textMuted, false, true, alpha);
             std::string title = suspendedTitle.empty() ? "Juego suspendido" : suspendedTitle;
-            if (title.size() > 24) title = title.substr(0, 22) + "…";
-            drawText(r, fontMd, "Continuar", cardX + 22, cardY + cardH / 2 - 8, th.textPrimary, false, true);
-            drawText(r, fontSm, title, cardX + 22, cardY + cardH / 2 + 13, th.textMuted, false, true);
-            drawText(r, fontSm, "(A) Reanudar", cardX + cardW - 64, cardY + cardH / 2, th.focusBorder, true, true);
+            if (title.size() > 28) title = title.substr(0, 26) + "…";
+            drawText(r, fontMd, title, 48, 294 + rise, th.textPrimary, false, true, alpha);
+            drawText(r, fontSm, "A  Reanudar", 48, 317 + rise, th.focusBorder, false, true, alpha);
         }
 
-        // Recommendations stay in a vertical rail on the right.
-        if (!recommendations.empty()) {
-            drawText(r, fontSm, "JUEGOS", 518, 64, th.textMuted, true, true);
-            for (int i = 0; i < static_cast<int>(recommendations.size()) && i < 4; ++i) {
-                int y = 86 + i * 82;
-                bool selected = (!isSuspended || !lockContinueSelected) && (i == lockRecommendationIdx);
-                UiSurface::drawPanel(r, 452, y, 164, 70, 18, selected, th);
-                const auto& item = recommendations[i];
-                const std::string& p = !item.coverPath.empty() ? item.coverPath : item.iconPath;
-                SDL_Texture* icon = p.empty() ? nullptr : texCache.getRounded(r, p, 0.18f);
-                if (icon) { SDL_Rect dst{460, y + 8, 54, 54}; SDL_RenderCopy(r, icon, nullptr, &dst); }
-                std::string title = item.title.size() > 12 ? item.title.substr(0, 10) + "…" : item.title;
-                drawText(r, fontSm, title, 522, y + 20, th.textPrimary, true, true);
-            }
+        drawText(r, fontSm, "RECOMENDADO", 394, 158 + rise, th.textMuted, false, true, alpha);
+        for (int i = 0; i < static_cast<int>(recommendations.size()) && i < 3; ++i) {
+            const int y = 180 + i * 62 + rise;
+            const bool selected = (!isSuspended || !lockContinueSelected) && i == lockRecommendationIdx;
+            UiSurface::drawPanel(r, 386, y, 222, 52, 12, selected, th, alpha);
+            const auto& item = recommendations[i];
+            const std::string& path = !item.coverPath.empty() ? item.coverPath : item.iconPath;
+            SDL_Texture* cover = path.empty() ? nullptr : texCache.getRounded(r, path, 0.12f);
+            if (cover) { SDL_Rect d{394, y + 5, 42, 42}; SDL_RenderCopy(r, cover, nullptr, &d); }
+            std::string label = item.title.size() > 22 ? item.title.substr(0,20) + "…" : item.title;
+            drawText(r, fontSm, label, 446, y + 26, th.textPrimary, false, true, alpha);
         }
 
-        // Home glyph and the actual two-tap function-key instruction.
-        SDL_Texture* homeIcon = texCache.get(r, assetsRoot + "/icons/glyph_home.png");
-        if (homeIcon) { SDL_Rect dst{300, 410, 40, 40}; SDL_RenderCopy(r, homeIcon, nullptr, &dst); }
-        else drawText(r, fontLg, "⌂", 320, 430, th.textPrimary, true, true);
-        drawText(r, fontSm, "pulsa FN dos veces", 320, 394, th.textPrimary, true, true);
-        if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 42, 454, th.textMuted);
+        UiSurface::drawPanel(r, 32, 356, 576, 54, 14, false, th, alpha);
+        drawText(r, fontSm, "A  Desbloquear", 52, 383, th.focusBorder, false, true, alpha);
+        drawText(r, fontSm, "X  Perfil", 224, 383, th.textPrimary, false, true, alpha);
+        drawText(r, fontSm, "SELECT  Ajustes", 340, 383, th.textPrimary, false, true, alpha);
+        drawText(r, fontSm, "POWER  Suspender", 492, 383, th.textMuted, false, true, alpha);
+        if (!nowPlaying.empty()) drawText(r, fontSm, "♫  " + nowPlaying, 32, 446, th.textMuted, false, true, alpha);
+        (void)assetsRoot;
     }
 
     // 3DS/Switch-style prompt: "¿DESEAS SALIR DE [JUEGO]?" (Si con A, No con B)

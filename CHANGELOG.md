@@ -9,6 +9,13 @@
 - El selector de perfiles usa las mismas superficies y paleta de Madora; al confirmar o volver, avatar y juegos comparten el mismo fundido de escena con movimiento breve.
 - Los perfiles hacen una entrada corta con fundido y escala contenida, mientras el movimiento de selección es idéntico al ritmo de las tarjetas de juego.
 
+## Revisión visual de Stitch
+
+- Inicio se recompuso como una pantalla Deck: pestañas compactas, fila de carátulas recientes, detalle claro del juego seleccionado y una fila inferior de aplicaciones con nombres.
+- La selección de juegos conserva desplazamiento y escala suave; el panel de detalle entra con un desplazamiento breve y fundido.
+- La pantalla de bloqueo ya no dibuja la cuadrícula ni el contorno antiguo de consola. Ahora presenta reloj grande, perfil, sesión suspendida, recomendaciones laterales y accesos de desbloqueo.
+- Ajustes usa una barra de búsqueda superior, navegación lateral de diez secciones en el orden de la referencia y filas planas con divisores para reducir el aspecto de mosaicos.
+
 ## Nueva experiencia basada en Stitch
 
 - Inicio adopta una barra superior compacta con búsqueda, ajustes, notificaciones, reloj, red, batería y perfil, siguiendo el diseño de consola Deck del proyecto Madora.
@@ -57,7 +64,7 @@
 - El instalador de Windows descarga el paquete BOOT de la misma publicación para incorporar `boot.ini` y el logo, incluso cuando no están junto al `.exe`.
 - El arranque muestra el logotipo Madora y «powered by madorA»; la animación de inicio presenta primero R36S y después Madora.
 - OOBE conserva la configuración de usuario, avatares redondos, preferencias de pantalla y transiciones entre pasos.
-- La pantalla de bloqueo entra con un dibujo central de consola de tres paneles y una aparición gradual.
+- La pantalla de bloqueo entra con un movimiento vertical breve y un fundido; los ajustes existentes para reloj siguen guardados.
 - Multimedia reproduce audio compatible con SDL_mixer, previsualiza imágenes y abre vídeos con mpv o ffplay si están instalados.
 - La interfaz identifica el lanzamiento como Madora 2 KOKONUT.
 
