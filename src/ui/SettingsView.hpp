@@ -477,7 +477,8 @@ public:
         advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 2 KOKONUT", nullptr});
         categories.push_back(advanced);
 
-        // Keep the most used controls first and group related pages predictably.
+        // Match the new Stitch information architecture. Move existing options
+        // intact so their callbacks and persisted values remain unchanged.
         auto findCategory = [&](const std::string& id) -> SettingCategory* {
             for (auto& category : categories) if (category.id == id) return &category;
             return nullptr;
@@ -490,13 +491,32 @@ public:
                     std::make_move_iterator(source->options.begin()),
                     std::make_move_iterator(source->options.end()));
         };
-        mergeCategory("tools", "portmaster");
-        mergeCategory("display", "ui");
-        mergeCategory("portmaster", "advanced");
+        mergeCategory("sound", "display");
+        mergeCategory("ui", "lockscreen");
+        mergeCategory("advanced", "system");
+        mergeCategory("games", "collections");
+        mergeCategory("account", "collections");
+        mergeCategory("scraper", "collections");
+
+        auto setTitle = [&](const std::string& id, const std::string& title, const std::string& subtitle) {
+            if (auto* category = findCategory(id)) {
+                category->title = title;
+                category->subtitle = subtitle;
+            }
+        };
+        setTitle("display", "Pantalla y audio", "Brillo, sonido, tema, fondo y accesibilidad");
+        setTitle("network", "Red y Wi-Fi", "Conexión, dirección IP y servicios de red");
+        setTitle("controllers", "Controles", "Mandos, jugadores y atajos de juego");
+        setTitle("lockscreen", "Fondo y personalización", "Tema, iconos, fondo y pantalla de bloqueo");
+        setTitle("portmaster", "Carátulas de juegos", "PortMaster, ports y material gráfico");
+        setTitle("tools", "Ajustes dArkOS", "Herramientas disponibles en este sistema");
+        setTitle("system", "Sistema y actualizaciones", "Idioma, versión, actualizaciones y mantenimiento");
+        setTitle("quit", "Apagado y avanzados", "Suspender, reiniciar, apagar y cambiar de usuario");
+        setTitle("collections", "Más ajustes", "Juegos, colecciones, scraper y cuenta local");
 
         const std::vector<std::string> desiredOrder = {
-            "games", "emulators", "collections", "ui", "account", "lockscreen",
-            "sound", "controllers", "scraper", "network", "system", "advanced", "quit"
+            "display", "network", "controllers", "lockscreen", "portmaster",
+            "emulators", "tools", "system", "quit", "collections"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());
@@ -651,21 +671,33 @@ public:
     }
 
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
-                const ThemeColors& th, const std::string& assetsRoot) {
+                const ThemeColors& th, const std::string& assetsRoot, const std::string& clockStr = "") {
         if (!anim.active) return;
         float a = anim.alpha();
         GlassCache::drawBackdrop(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
+        drawText(r, fontSm, "‹  Volver al inicio", 32, 25 + offsetY, th.textMuted, false, false, a);
         drawText(r, fontLg, "Ajustes", 32, 62 + offsetY, th.textPrimary, false, false, a);
 
         const bool showLockPreview = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "lockscreen";
-        const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "account";
-        int sx = 392, sy = 62 + offsetY, sw = 216, sh = 38;
-        if (!showLockPreview && !showAccount) {
-            GlassCache::drawGlass(r, sx, sy, sw, sh, 19, false, th, a);
-            std::string searchTxt = searchQuery.empty() ? "Buscar con FN + X" : searchQuery;
-            drawText(r, fontSm, searchTxt, sx + sw / 2, sy + sh / 2, th.textMuted, true, true, a);
+        const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) &&
+            std::any_of(categories[selectedCat].options.begin(), categories[selectedCat].options.end(), [](const SettingOption& option) { return option.id == "account_avatar"; });
+        int sx = 270, sy = 10 + offsetY, sw = 198, sh = 32;
+        GlassCache::drawGlass(r, sx, sy, sw, sh, 16, false, th, a);
+        std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes…" : searchQuery;
+        drawText(r, fontSm, searchTxt, sx + 12, sy + sh / 2, th.textMuted, false, true, a);
+        GlassCache::drawGlass(r, 478, sy, 38, 32, 15, false, th, a);
+        drawText(r, fontSm, th.bgTop.r < 128 ? "◐" : "◑", 497, sy + 16, th.textPrimary, true, true, a);
+        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 525, sy + 16, th.textPrimary, true, true, a);
+        GlassCache::drawGlass(r, 588, sy, 34, 32, 16, false, th, a);
+        SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
+        if (accountAvatar) {
+            SDL_Rect avatarDst{592, sy + 4, 26, 24};
+            SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst);
+        } else {
+            const std::string initial = profileName.empty() ? "m" : profileName.substr(0, 1);
+            drawText(r, fontSm, initial, 605, sy + 16, th.textPrimary, true, true, a);
         }
 
         int lx = 32, ly = 118 + offsetY, lw = 204, lh = 336;

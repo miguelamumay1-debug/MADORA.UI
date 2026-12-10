@@ -2,6 +2,13 @@
 
 **Nombre de publicación: KOKONUT 2**
 
+## Nueva experiencia basada en Stitch
+
+- Inicio adopta una barra superior compacta con búsqueda, ajustes, notificaciones, reloj, red, batería y perfil, siguiendo el diseño de consola Deck del proyecto Madora.
+- Ajustes presenta las diez secciones en el orden de la referencia: Pantalla y audio, Red y Wi-Fi, Controles, Fondo y personalización, Carátulas de juegos, Emuladores, Ajustes dArkOS, Sistema y actualizaciones, Apagado y avanzados, y Más ajustes.
+- Las opciones existentes se reagruparon conservando sus acciones y preferencias; cuenta, colecciones y scraper siguen disponibles dentro de Más ajustes.
+- La cabecera de Ajustes ahora incluye regreso al Inicio, búsqueda, modo visual, hora y avatar.
+
 ## Corrección del botón de encendido
 
 - La suspensión ya no fuerza el brillo de hardware a cero antes de dormir; así Madora evita dejar la retroiluminación bloqueada si el firmware no puede suspender.

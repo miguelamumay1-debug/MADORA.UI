@@ -2599,7 +2599,8 @@ int main(int argc, char* argv[]) {
             }
 
             if (settings.anim.active) {
-                settings.render(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot);
+                settings.render(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot,
+                                SystemBackend::getClockString(cfg.clock24h));
             }
             if (customizePickerOpen) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.58f);

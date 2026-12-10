@@ -237,35 +237,47 @@ public:
                       int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f,
                       int notificationCount = 0) {
         (void)assetsRoot;
-        GlassCache::drawGlass(r, 16, 10, 56, 26, 13, false, th, alphaMul);
-        drawText(r, fontSm, "r1", 44, 23, th.textPrimary, true, true, alphaMul);
-
-        GlassCache::drawGlass(r, 568, 10, 56, 26, 13, false, th, alphaMul);
-        drawText(r, fontSm, "r2", 596, 23, th.textPrimary, true, true, alphaMul);
-
-        GlassCache::drawGlass(r, 20, 50, 58, 58, 29, profileFocus == 1, th, alphaMul);
+        // Stitch's compact deck header: profile, library search, quick actions,
+        // clock and device status. Keep this to one shallow row on 640x480.
+        const int headerY = 12;
+        GlassCache::drawGlass(r, 14, headerY, 34, 34, 17, profileFocus == 1, th, alphaMul);
         SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
         if (avatar) {
             SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * alphaMul));
-            SDL_Rect avatarRect{28, 58, 42, 42};
+            SDL_Rect avatarRect{18, headerY + 4, 26, 26};
             SDL_RenderCopy(r, avatar, nullptr, &avatarRect);
         } else {
             std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
-            drawText(r, fontLg, init, 49, 79, th.textPrimary, true, true, alphaMul);
+            drawText(r, fontMd, init, 31, headerY + 17, th.textPrimary, true, true, alphaMul);
         }
 
-        GlassCache::drawGlass(r, 16, 434, 112, 34, 17, false, th, alphaMul);
-        drawText(r, fontMd, clockStr, 28, 451, th.textPrimary, false, true, alphaMul);
-        GlassCache::drawGlass(r, 136, 434, 50, 34, 17, notificationCount > 0, th, alphaMul);
-        drawText(r, fontSm, notificationCount > 9 ? "9+" : std::to_string(notificationCount), 161, 451, th.focusBorder, true, true, alphaMul);
-        drawText(r, fontSm, "R2", 161, 466, th.textMuted, true, true, alphaMul);
+        GlassCache::drawGlass(r, 56, headerY, 296, 34, 16, false, th, alphaMul);
+        drawText(r, fontSm, "Buscar juegos, géneros o perfiles…", 72, headerY + 10, th.textMuted, false, false, alphaMul);
+        const int actionX[] = {360, 402};
+        for (int i = 0; i < 2; ++i) GlassCache::drawGlass(r, actionX[i], headerY, 34, 34, 13,
+                                                           i == 1 && notificationCount > 0, th, alphaMul);
+        SDL_Texture* settingsIcon = texCache.get(r, assetsRoot + "/icons/glyph_settings.png");
+        if (settingsIcon) { SDL_Rect d{368, headerY + 7, 18, 18}; SDL_RenderCopy(r, settingsIcon, nullptr, &d); }
+        else drawText(r, fontSm, "⚙", 377, headerY + 17, th.textPrimary, true, true, alphaMul);
+        SDL_Color bell = notificationCount > 0 ? th.focusBorder : th.textPrimary;
+        setColor(r, bell, alphaMul);
+        SDL_Rect bellBody{412, headerY + 9, 14, 17};
+        SDL_RenderDrawLine(r, bellBody.x + 2, bellBody.y + 12, bellBody.x + 2, bellBody.y + 7);
+        SDL_RenderDrawLine(r, bellBody.x + 2, bellBody.y + 7, bellBody.x + 5, bellBody.y + 3);
+        SDL_RenderDrawLine(r, bellBody.x + 5, bellBody.y + 3, bellBody.x + 9, bellBody.y + 3);
+        SDL_RenderDrawLine(r, bellBody.x + 9, bellBody.y + 3, bellBody.x + 12, bellBody.y + 7);
+        SDL_RenderDrawLine(r, bellBody.x + 12, bellBody.y + 7, bellBody.x + 12, bellBody.y + 12);
+        SDL_RenderDrawLine(r, bellBody.x, bellBody.y + 14, bellBody.x + 14, bellBody.y + 14);
+        SDL_RenderDrawLine(r, bellBody.x + 5, bellBody.y + 16, bellBody.x + 9, bellBody.y + 16);
+        if (notificationCount > 0) fillRoundedRect(r, 423, headerY + 6, 5, 5, 3, th.focusBorder, alphaMul);
+        drawText(r, fontSm, clockStr, 462, headerY + 17, th.textPrimary, true, true, alphaMul);
         SDL_Color wifiCol = wifiOn ? SDL_Color{56, 172, 118, 255} : th.textMuted;
-        fillRoundedRect(r, 516, 450, 11, 11, 5, wifiCol, alphaMul);
-        fillRoundedRect(r, 535, 446, 30, 17, 5, th.cardBorder, alphaMul);
-        int fillW = std::max(3, (25 * batteryPct) / 100);
-        fillRoundedRect(r, 538, 449, fillW, 11, 3,
+        fillRoundedRect(r, 496, headerY + 12, 10, 10, 5, wifiCol, alphaMul);
+        fillRoundedRect(r, 514, headerY + 9, 28, 16, 4, th.cardBorder, alphaMul);
+        int fillW = std::max(3, (24 * batteryPct) / 100);
+        fillRoundedRect(r, 516, headerY + 11, fillW, 12, 3,
                         batteryPct > 20 ? SDL_Color{58, 174, 120, 255} : SDL_Color{225, 82, 82, 255}, alphaMul);
-        drawText(r, fontMd, std::to_string(batteryPct) + "%", 576, 451, th.textPrimary, false, true, alphaMul);
+        drawText(r, fontSm, std::to_string(batteryPct) + "%", 576, headerY + 17, th.textPrimary, false, true, alphaMul);
     }
 
     // Horizontal single-row 60 FPS carousel (matching 8.png & 9.png)
