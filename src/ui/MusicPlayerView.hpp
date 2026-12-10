@@ -127,17 +127,17 @@ public:
         float a = anim.alpha();
         int offsetY = static_cast<int>(anim.lift());
 
-        GlassCache::drawBackdrop(r, th);
+        UiSurface::drawBackground(r, th);
         drawText(r, fontLg, "Multimedia", 32, 58 + offsetY, th.textPrimary, false, false, a);
         const char* tabs[] = {"Música", "Imágenes", "Vídeos"};
         for (int i = 0; i < 3; ++i) {
             const int x = 292 + i * 104;
-            if (tab == i) GlassCache::drawGlass(r, x, 62 + offsetY, 96, 34, 17, true, th, a);
+            if (tab == i) UiSurface::drawPanel(r, x, 62 + offsetY, 96, 34, 17, true, th, a);
             drawText(r, fontSm, tabs[i], x + 48, 79 + offsetY, tab == i ? th.textPrimary : th.textMuted, true, true, a);
         }
 
         if (tab == 1) {
-            GlassCache::drawGlass(r, 32, 106 + offsetY, 576, 310, 24, true, th, a);
+            UiSurface::drawPanel(r, 32, 106 + offsetY, 576, 310, 24, true, th, a);
             if (imagePreviewOpen && selectedMedia < static_cast<int>(images.size())) {
                 SDL_Texture* image = texCache.get(r, images[selectedMedia].second);
                 if (image) {
@@ -150,7 +150,7 @@ public:
             } else if (images.empty()) drawText(r, fontMd, "Añade fotos a EASYROMS/madora/media", 320, 260, th.textMuted, true, true, a);
             else for (int i = 0; i < static_cast<int>(images.size()) && i < 8; ++i) {
                 const int x = 48 + (i % 4) * 140, y = 126 + (i / 4) * 134;
-                if (i == selectedMedia) GlassCache::drawGlass(r, x - 4, y - 4, 122, 116, 18, true, th, a);
+                if (i == selectedMedia) UiSurface::drawPanel(r, x - 4, y - 4, 122, 116, 18, true, th, a);
                 SDL_Texture* image = texCache.getRounded(r, images[i].second, 0.08f);
                 if (image) { SDL_Rect dst{x, y, 114, 84}; SDL_RenderCopy(r, image, nullptr, &dst); }
                 drawTextWrapped(r, fontSm, images[i].first, x, y + 88, 114, 1, th.textPrimary, a);
@@ -159,12 +159,12 @@ public:
             return;
         }
         if (tab == 2) {
-            GlassCache::drawGlass(r, 32, 106 + offsetY, 576, 310, 24, false, th, a);
+            UiSurface::drawPanel(r, 32, 106 + offsetY, 576, 310, 24, false, th, a);
             drawText(r, fontMd, videos.empty() ? "No se encontraron vídeos" : "Biblioteca de vídeos", 56, 128 + offsetY, th.textPrimary, false, false, a);
             if (videos.empty()) drawText(r, fontSm, "Añade archivos MP4, MKV, AVI, MOV o WebM a EASYROMS/madora/media", 56, 172 + offsetY, th.textMuted, false, false, a);
             for (int i = 0; i < static_cast<int>(videos.size()) && i < 5; ++i) {
                 const int y = 174 + offsetY + i * 44;
-                if (i == selectedMedia) GlassCache::drawGlass(r, 48, y, 544, 38, 12, true, th, a);
+                if (i == selectedMedia) UiSurface::drawPanel(r, 48, y, 544, 38, 12, true, th, a);
                 drawText(r, fontSm, videos[i].first, 64, y + 10, th.textPrimary, false, false, a);
                 drawTextRight(r, fontSm, "▶", 572, y + 10, th.focusBorder, a);
             }
@@ -172,9 +172,9 @@ public:
             return;
         }
 
-        // Left: Now Playing Glass Card
+        // Left: now-playing panel
         int lx = 32, ly = 106 + offsetY, lw = 236, lh = 310;
-        GlassCache::drawGlass(r, lx, ly, lw, lh, 24, true, th, a);
+        UiSurface::drawPanel(r, lx, ly, lw, lh, 24, true, th, a);
 
         SDL_Texture* tex = texCache.get(r, assetsRoot + "/icons/glyph_music.png");
         if (tex) {
@@ -189,20 +189,20 @@ public:
         drawText(r, fontSm, audio.isPaused ? "PAUSED" : "PLAYING", lx + lw / 2, ly + 190, th.focusBorder, true, true, a);
 
         std::string bgMode = std::string("Play in Games: ") + (cfg.bgmInGames ? "ON" : "OFF");
-        GlassCache::drawGlass(r, lx + 18, ly + 220, lw - 36, 36, 14, false, th, a);
+        UiSurface::drawPanel(r, lx + 18, ly + 220, lw - 36, 36, 14, false, th, a);
         drawText(r, fontSm, bgMode, lx + lw / 2, ly + 238, th.textPrimary, true, true, a);
         drawText(r, fontSm, "Y: Toggle   A: Play/Pause", lx + lw / 2, ly + 278, th.textMuted, true, true, a);
 
         // Right: Track List (Put MP3/OGG in EASYROMS/madora/music)
         int rx = 284, ry = 106 + offsetY, rw = 324, rh = 310;
-        GlassCache::drawGlass(r, rx, ry, rw, rh, 24, false, th, a);
+        UiSurface::drawPanel(r, rx, ry, rw, rh, 24, false, th, a);
         bool isDark = (th.bgTop.r < 128);
         SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
 
         for (int i = 0; i < (int)audio.tracks.size() && i < 5; ++i) {
             int iy = ry + 16 + i * 54;
             bool sel = (i == selectedTrack);
-            if (sel) GlassCache::drawGlass(r, rx + 12, iy, rw - 24, 46, 14, true, th, a, selTint);
+            if (sel) UiSurface::drawPanel(r, rx + 12, iy, rw - 24, 46, 14, true, th, a, selTint);
             drawText(r, fontSm, audio.tracks[i].title, rx + 26, iy + 14, th.textPrimary, false, false, a);
             if (i == audio.currentTrackIdx) {
                 drawTextRight(r, fontSm, audio.isPaused ? "||" : ">>", rx + rw - 24, iy + 14, th.focusBorder, a);

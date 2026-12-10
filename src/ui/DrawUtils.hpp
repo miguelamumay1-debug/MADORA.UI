@@ -1,7 +1,6 @@
 #pragma once
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
-#include "SolidGlassEngine.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -13,11 +12,8 @@
 namespace madora {
 
 struct ThemeColors {
-    int glassStrength = 76;
-    int glassRefraction = 58;
     SDL_Color bgTop       {248, 251, 255, 255};
     SDL_Color bgBottom    {240, 246, 253, 255};
-    SDL_Color gridLine    {214, 224, 236, 255};
     SDL_Color cardBg      {255, 255, 255, 218};
     SDL_Color cardBorder  {196, 216, 238, 220};
     SDL_Color focusBorder {88, 174, 248, 255};
@@ -33,7 +29,6 @@ struct ThemeColors {
         ThemeColors d;
         d.bgTop       = {18, 22, 30, 255};
         d.bgBottom    = {12, 15, 22, 255};
-        d.gridLine    = {34, 42, 56, 255};
         d.cardBg      = {30, 36, 48, 218};
         d.cardBorder  = {66, 80, 104, 210};
         d.focusBorder = {96, 184, 255, 255};
@@ -45,15 +40,13 @@ struct ThemeColors {
         return d;
     }
 
-    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx, int glass = 76, int refraction = 58) {
+    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx) {
         ThemeColors t = darkMode ? dark() : light();
-        t.glassStrength = std::max(0, std::min(100, glass));
-        t.glassRefraction = std::max(0, std::min(100, refraction));
 
         if (!darkMode) {
             if (bgStyleIdx == 1) { t.bgTop = {253, 254, 255, 255}; t.bgBottom = {249, 251, 254, 255}; }
-            else if (bgStyleIdx == 2) { t.bgTop = {240, 252, 246, 255}; t.bgBottom = {226, 245, 237, 255}; t.gridLine = {206, 232, 220, 255}; }
-            else if (bgStyleIdx == 3) { t.bgTop = {254, 244, 248, 255}; t.bgBottom = {248, 232, 242, 255}; t.gridLine = {234, 214, 226, 255}; }
+            else if (bgStyleIdx == 2) { t.bgTop = {240, 252, 246, 255}; t.bgBottom = {226, 245, 237, 255}; }
+            else if (bgStyleIdx == 3) { t.bgTop = {254, 244, 248, 255}; t.bgBottom = {248, 232, 242, 255}; }
         } else {
             if (bgStyleIdx == 1) { t.bgTop = {12, 14, 18, 255}; t.bgBottom = {8, 10, 14, 255}; }
             else if (bgStyleIdx == 2) { t.bgTop = {14, 26, 24, 255}; t.bgBottom = {10, 18, 18, 255}; }
@@ -102,67 +95,34 @@ inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad
     }
 }
 
-class GlassCache {
+class UiSurface {
 public:
-    static inline float sdRoundedBox(float px, float py, float bx, float by, float r) {
-        float qx = std::fabs(px) - bx + r;
-        float qy = std::fabs(py) - by + r;
-        float outDist = std::sqrt(std::max(qx, 0.0f) * std::max(qx, 0.0f) +
-                                  std::max(qy, 0.0f) * std::max(qy, 0.0f));
-        float inDist = std::min(std::max(qx, qy), 0.0f);
-        return outDist + inDist - r;
-    }
-
-    static void drawGlass(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
+    static void drawPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
                           const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {0, 0, 0, 0}) {
         if (w <= 0 || h <= 0) return;
         if (tintFill.a == 0) tintFill = th.cardBg;
+        SDL_Color shadow = th.shadow;
+        shadow.a = static_cast<Uint8>(std::min(48, std::max(0, static_cast<int>(shadow.a))));
+        fillRoundedRect(r, x + 1, y + 3, w - 2, h - 2, rad, shadow, alphaMul);
+        SDL_Color body = tintFill;
+        // Panels are matte, opaque surfaces; the focus state uses a clear
+        // accent edge rather than any blur or layered translucent effect.
+        body.a = static_cast<Uint8>(std::max(232, static_cast<int>(body.a)));
+        fillRoundedRect(r, x, y, w, h, rad, body, alphaMul);
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
-        SolidGlassEngine::draw(r, x, y, w, h, rad, focused, tintFill, border,
-                               th.glassStrength, th.glassRefraction, alphaMul);
+        drawRoundedOutline(r, x, y, w, h, rad, border, alphaMul * (focused ? 0.95f : 0.60f));
+        if (focused) fillRoundedRect(r, x + 2, y + 8, 3, h - 16, 1, th.focusBorder, alphaMul);
     }
 
-    static void drawBackdrop(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {
+    static void drawBackground(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {
         if (wallpaperTex) {
             SDL_RenderCopy(r, wallpaperTex, nullptr, nullptr);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.22f);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.34f);
             return;
         }
-        if (bgTex_ && (lastBgR_ != th.bgTop.r || lastBgG_ != th.bgTop.g || lastBgB_ != th.bgTop.b)) {
-            SDL_DestroyTexture(bgTex_);
-            bgTex_ = nullptr;
-        }
-        if (!bgTex_) {
-            lastBgR_ = th.bgTop.r;
-            lastBgG_ = th.bgTop.g;
-            lastBgB_ = th.bgTop.b;
-            SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, 640, 480, 32, SDL_PIXELFORMAT_RGBA32);
-            if (surf) {
-                Uint32* px = static_cast<Uint32*>(surf->pixels);
-                for (int y = 0; y < 480; ++y) {
-                    float t = static_cast<float>(y) / 479.0f;
-                    bool isHLine = (y % 20 == 0);
-                    for (int x = 0; x < 640; ++x) {
-                        bool isVLine = (x % 20 == 0);
-                        float rCol = th.bgTop.r * (1.0f - t) + th.bgBottom.r * t;
-                        float gCol = th.bgTop.g * (1.0f - t) + th.bgBottom.g * t;
-                        float bCol = th.bgTop.b * (1.0f - t) + th.bgBottom.b * t;
-
-                        // Engineering graph-paper grid matching design.zip (8.png - 14.png)
-                        if (isHLine || isVLine) {
-                            rCol = rCol * 0.72f + th.gridLine.r * 0.28f;
-                            gCol = gCol * 0.72f + th.gridLine.g * 0.28f;
-                            bCol = bCol * 0.72f + th.gridLine.b * 0.28f;
-                        }
-                        px[y * (surf->pitch / 4) + x] = SDL_MapRGBA(surf->format,
-                            static_cast<Uint8>(rCol), static_cast<Uint8>(gCol), static_cast<Uint8>(bCol), 255);
-                    }
-                }
-                bgTex_ = SDL_CreateTextureFromSurface(r, surf);
-                SDL_FreeSurface(surf);
-            }
-        }
-        if (bgTex_) SDL_RenderCopy(r, bgTex_, nullptr, nullptr);
+        setColor(r, th.bgTop);
+        SDL_RenderClear(r);
+        fillRoundedRect(r, 0, 300, 640, 180, 0, th.bgBottom, 1.0f);
     }
 
     static void applyDisplayPostProcess(SDL_Renderer* r, bool nightMode, int nightIntensity, int contrast) {
@@ -179,17 +139,28 @@ public:
         }
     }
 
-    static void clear() {
-        SolidGlassEngine::clear();
-        for (auto& kv : cache_) if (kv.second) SDL_DestroyTexture(kv.second);
-        cache_.clear();
-        if (bgTex_) { SDL_DestroyTexture(bgTex_); bgTex_ = nullptr; }
-    }
-
 private:
-    static inline std::unordered_map<std::string, SDL_Texture*> cache_;
-    static inline SDL_Texture* bgTex_ = nullptr;
-    static inline Uint8 lastBgR_ = 0, lastBgG_ = 0, lastBgB_ = 0;
+    static void drawRoundedOutline(SDL_Renderer* r, int x, int y, int w, int h, int radius,
+                                   SDL_Color color, float alphaMul) {
+        if (!r || w <= 1 || h <= 1) return;
+        const int rad = std::max(1, std::min(radius, std::min(w, h) / 2));
+        SDL_BlendMode previous = SDL_BLENDMODE_NONE;
+        SDL_GetRenderDrawBlendMode(r, &previous);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        setColor(r, color, alphaMul);
+        SDL_RenderDrawLine(r, x + rad, y, x + w - rad - 1, y);
+        SDL_RenderDrawLine(r, x + rad, y + h - 1, x + w - rad - 1, y + h - 1);
+        SDL_RenderDrawLine(r, x, y + rad, x, y + h - rad - 1);
+        SDL_RenderDrawLine(r, x + w - 1, y + rad, x + w - 1, y + h - rad - 1);
+        for (int i = 0; i <= rad; ++i) {
+            const int d = rad - static_cast<int>(std::sqrt(static_cast<double>(rad * rad - i * i)));
+            SDL_RenderDrawPoint(r, x + rad - i, y + d);
+            SDL_RenderDrawPoint(r, x + w - rad - 1 + i, y + d);
+            SDL_RenderDrawPoint(r, x + rad - i, y + h - 1 - d);
+            SDL_RenderDrawPoint(r, x + w - rad - 1 + i, y + h - 1 - d);
+        }
+        SDL_SetRenderDrawBlendMode(r, previous);
+    }
 };
 
 struct CachedTextTexture {

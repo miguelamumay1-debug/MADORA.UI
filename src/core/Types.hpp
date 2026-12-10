@@ -136,8 +136,6 @@ struct MadoraConfig {
     std::string profileAge = "";
     std::vector<std::string> favoriteIds;
     int iconSize = 1;
-    int glassStrength = 76;
-    int glassRefraction = 58;
 
     // Display & Brightness (Section 4)
     int brightness = 85;      // 10..100

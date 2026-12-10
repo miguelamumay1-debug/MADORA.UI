@@ -89,7 +89,7 @@ public:
         lockContinuePreviewScale = cfg.lockscreenContinueScale;
 
         SettingCategory ui{"ui", "Interfaz de usuario", "Tema, apariencia, pantalla y energía", {}};
-        ui.options.push_back({"theme_mode", "Tema", "Cristal claro u oscuro", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
+        ui.options.push_back({"theme_mode", "Tema", "Paleta clara u oscura", SettingType::Cycle, false, cfg.darkMode ? 1 : 0, 0, 0,
             {"Claro", "Oscuro"}, "", [&cfg, this]() {
                 cfg.darkMode = (optionIntValue("theme_mode") == 1);
                 if (onAppearanceChanged) onAppearanceChanged();
@@ -113,11 +113,6 @@ public:
             {"Pequeño", "Normal", "Grande"}, "", [&cfg, this]() {
                 cfg.iconSize = optionIntValue("icon_size");
                 if (onIconSizeChanged) onIconSizeChanged(cfg.iconSize);
-            }});
-        ui.options.push_back({"glass_strength", "Opacidad del cristal", "Intensidad del vidrio esmerilado", SettingType::Slider, false, cfg.glassStrength, 0, 100, {}, "",
-            [&cfg, this]() {
-                cfg.glassStrength = optionIntValue("glass_strength");
-                if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"edithome", "Editar inicio", "Ordenar y cambiar tamaño de iconos", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenEditHome) onOpenEditHome(); }});
@@ -674,7 +669,7 @@ public:
                 const ThemeColors& th, const std::string& assetsRoot, const std::string& clockStr = "") {
         if (!anim.active) return;
         float a = anim.alpha();
-        GlassCache::drawBackdrop(r, th);
+        UiSurface::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
         drawText(r, fontSm, "‹  Volver al inicio", 32, 25 + offsetY, th.textMuted, false, false, a);
@@ -684,13 +679,13 @@ public:
         const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) &&
             std::any_of(categories[selectedCat].options.begin(), categories[selectedCat].options.end(), [](const SettingOption& option) { return option.id == "account_avatar"; });
         int sx = 270, sy = 10 + offsetY, sw = 198, sh = 32;
-        GlassCache::drawGlass(r, sx, sy, sw, sh, 16, false, th, a);
+        UiSurface::drawPanel(r, sx, sy, sw, sh, 16, false, th, a);
         std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes…" : searchQuery;
         drawText(r, fontSm, searchTxt, sx + 12, sy + sh / 2, th.textMuted, false, true, a);
-        GlassCache::drawGlass(r, 478, sy, 38, 32, 15, false, th, a);
+        UiSurface::drawPanel(r, 478, sy, 38, 32, 15, false, th, a);
         drawText(r, fontSm, th.bgTop.r < 128 ? "◐" : "◑", 497, sy + 16, th.textPrimary, true, true, a);
         if (!clockStr.empty()) drawText(r, fontSm, clockStr, 525, sy + 16, th.textPrimary, true, true, a);
-        GlassCache::drawGlass(r, 588, sy, 34, 32, 16, false, th, a);
+        UiSurface::drawPanel(r, 588, sy, 34, 32, 16, false, th, a);
         SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
         if (accountAvatar) {
             SDL_Rect avatarDst{592, sy + 4, 26, 24};
@@ -701,7 +696,7 @@ public:
         }
 
         int lx = 32, ly = 118 + offsetY, lw = 204, lh = 336;
-        GlassCache::drawGlass(r, lx, ly, lw, lh, 22, !inOptionsPane, th, a);
+        UiSurface::drawPanel(r, lx, ly, lw, lh, 22, !inOptionsPane, th, a);
         bool isDark = (th.bgTop.r < 128);
         SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
 
@@ -713,7 +708,7 @@ public:
             int iy = ly + 14 + rowIdx * 51;
             bool sel = (i == selectedCat);
             if (sel) {
-                GlassCache::drawGlass(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, selTint);
+                UiSurface::drawPanel(r, lx + 10, iy, lw - 20, 42, 14, !inOptionsPane, th, a, selTint);
             }
             drawText(r, fontSm, categories[i].title, lx + 22, iy + 13, th.textPrimary, false, false, a);
         }
@@ -731,7 +726,7 @@ public:
         drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
         drawTextWrapped(r, fontSm, category.subtitle, 254, 126 + offsetY, 350, 1, th.textMuted, a);
         if (showAccount) {
-            GlassCache::drawGlass(r, 286, 151 + offsetY, 96, 96, 48, true, th, a);
+            UiSurface::drawPanel(r, 286, 151 + offsetY, 96, 96, 48, true, th, a);
             SDL_Texture* avatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
             if (avatar) { SDL_Rect dst{294, 159 + offsetY, 80, 80}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
             else drawText(r, fontLg, profileName.empty() ? "m" : profileName.substr(0, 1), 334, 200 + offsetY, th.textPrimary, true, true, a);
@@ -739,7 +734,7 @@ public:
             drawText(r, fontSm, "cuenta local", 398, 202 + offsetY, th.textMuted, false, false, a);
         }
         if (showLockPreview) {
-            GlassCache::drawGlass(r, 464, 53 + offsetY, 144, 72, 18, false, th, a);
+            UiSurface::drawPanel(r, 464, 53 + offsetY, 144, 72, 18, false, th, a);
             drawText(r, fontMd, "12:30", 475, 70 + offsetY, th.textPrimary, false, false, a);
             drawText(r, fontSm, "Continuar", 536, 103 + offsetY, th.focusBorder, true, true, a);
             const int previewWidth = 30 + (lockContinuePreviewScale - 75) * 66 / 55;
@@ -754,7 +749,7 @@ public:
             const int x = rowX;
             const int y = rowY + slot * (rowH + rowGap);
             const bool sel = inOptionsPane && i == selectedOpt;
-            GlassCache::drawGlass(r, x, y, rowW, rowH, 14, sel, th, a,
+            UiSurface::drawPanel(r, x, y, rowW, rowH, 14, sel, th, a,
                                   sel ? selTint : SDL_Color{th.cardBg.r, th.cardBg.g, th.cardBg.b, 190});
             drawTextWrapped(r, fontSm, opts[i].label, x + 12, y + 4, 202, 1, th.textPrimary, a);
             std::string value;
@@ -781,12 +776,12 @@ public:
         if (wifiModalOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);
             int wx = 90, wy = 80, ww = 460, wh = 320;
-            GlassCache::drawGlass(r, wx, wy, ww, wh, 24, true, th, a);
+            UiSurface::drawPanel(r, wx, wy, ww, wh, 24, true, th, a);
             drawText(r, fontMd, "Wi-Fi Networks", wx + 24, wy + 18, th.textPrimary, false, false, a);
             for (int i = 0; i < (int)wifiList.size() && i < 5; ++i) {
                 int ny = wy + 64 + i * 46;
                 bool sel = (i == selectedWifi);
-                if (sel) GlassCache::drawGlass(r, wx + 16, ny, ww - 32, 40, 12, true, th, a, {226, 242, 255, 248});
+                if (sel) UiSurface::drawPanel(r, wx + 16, ny, ww - 32, 40, 12, true, th, a, {226, 242, 255, 248});
                 std::string label = wifiList[i].ssid + (wifiList[i].connected ? " (Connected)" : "");
                 drawText(r, fontSm, label, wx + 28, ny + 11, th.textPrimary, false, false, a);
                 drawText(r, fontSm, std::to_string(wifiList[i].signal) + "%", wx + ww - 64, ny + 11, th.textMuted, false, false, a);
@@ -796,7 +791,7 @@ public:
         if (factoryResetConfirm) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.78f * a);
             const int mx = 92, my = 156, mw = 456, mh = 168;
-            GlassCache::drawGlass(r, mx, my, mw, mh, 24, true, th, a);
+            UiSurface::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
             drawText(r, fontMd, "¿Restablecer la interfaz?", mx + mw / 2, my + 34, th.textPrimary, true, true, a);
             drawText(r, fontSm, "Se reinician los ajustes de este usuario.", mx + mw / 2, my + 76, th.textMuted, true, true, a);
             drawText(r, fontSm, "Tus juegos y perfiles se conservarán.", mx + mw / 2, my + 100, th.textMuted, true, true, a);
@@ -806,7 +801,7 @@ public:
         if (softwareGuideOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.82f * a);
             const int mx = 12, my = 8, mw = 616, mh = 464;
-            GlassCache::drawGlass(r, mx, my, mw, mh, 24, true, th, a);
+            UiSurface::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
             const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
             drawText(r, fontMd, title, mx + 24, my + 16, th.textPrimary, false, false, a);
             drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora 2 · KOKONUT · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
@@ -814,7 +809,7 @@ public:
             const SDL_Color releaseColors[] = {{96,155,222,255},{92,184,148,255},{230,127,114,255},{217,174,79,255}};
             for (int i = 0; i < 4; ++i) {
                 const int bx = mx + 24 + i * 126;
-                GlassCache::drawGlass(r, bx, my + 66, 116, 34, 14, false, th, a);
+                UiSurface::drawPanel(r, bx, my + 66, 116, 34, 14, false, th, a);
                 fillRoundedRect(r, bx + 9, my + 77, 12, 12, 6, releaseColors[i], a);
                 drawText(r, fontSm, releaseSections[i], bx + 29, my + 76, th.textPrimary, false, false, a);
             }
@@ -833,7 +828,7 @@ public:
             for (int row = 0; row < visibleLineCount && first + row < static_cast<int>(lines.size()); ++row) {
                 const int y = my + 112 + row * 34;
                 if ((first + row) == softwareGuideScroll)
-                    GlassCache::drawGlass(r, mx + 14, y - 3, mw - 28, 31, 12, true, th, a,
+                    UiSurface::drawPanel(r, mx + 14, y - 3, mw - 28, 31, 12, true, th, a,
                                           {th.cardBg.r, th.cardBg.g, th.cardBg.b, 150});
                 drawTextWrapped(r, fontSm, lines[first + row], mx + 26, y + 2, mw - 52, 2,
                                 (lines[first + row].size() < 38 ? th.focusBorder : th.textPrimary), a);

@@ -2,6 +2,13 @@
 
 **Nombre de publicación: KOKONUT 2**
 
+## Rediseño mate y transiciones unificadas
+
+- Se retiró el motor Glass y se sustituyó por paneles mate opacos, fondos limpios y contornos simples en todas las vistas.
+- Las opciones de opacidad y refracción del cristal ya no se guardan ni aparecen en Ajustes; los valores antiguos del archivo de usuario se ignoran al cargarse.
+- El selector de perfiles usa las mismas superficies y paleta de Madora; al confirmar o volver, avatar y juegos comparten el mismo fundido de escena con movimiento breve.
+- Los perfiles hacen una entrada corta con fundido y escala contenida, mientras el movimiento de selección es idéntico al ritmo de las tarjetas de juego.
+
 ## Nueva experiencia basada en Stitch
 
 - Inicio adopta una barra superior compacta con búsqueda, ajustes, notificaciones, reloj, red, batería y perfil, siguiendo el diseño de consola Deck del proyecto Madora.
@@ -16,9 +23,9 @@
 - Si el sistema no logra suspender, Madora vuelve a la lockscreen con un aviso en vez de quedarse con la pantalla negra.
 - El evento de encendido se toma del dispositivo físico aunque comparta nodo con el mando, y se ignora el evento de despertar para evitar una segunda suspensión inmediata.
 
-## Ajuste visual de transición y cristal
+## Ajuste visual de transición
 
-- El cristal usa planos translúcidos de baja opacidad, contorno fino y sin reflejo brillante, para que el contenido siga siendo protagonista.
+- Las tarjetas usan capas mate ligeras y contornos claros para que el contenido siga siendo protagonista.
 - Las ventanas entran y salen con un movimiento corto y desaceleración suave; al abrir o cerrar una app, su icono acompaña el fundido con una expansión leve y ecos casi invisibles.
 
 ## Correcciones de estabilidad y fluidez
@@ -27,7 +34,7 @@
 - La tecla física de encendido dedicada queda bajo control de Madora durante su ejecución: fundido a negro, suspensión del sistema y regreso a la pantalla de bloqueo al reanudar.
 - El avatar y la barra superior solo se muestran en Inicio y dejan libre el encabezado de las listas de emuladores y juegos.
 - La salida normal de un juego ya no vuelve a escanear toda la biblioteca; solo se refresca al cerrar PortMaster.
-- Los fondos de cristal se dibujan mediante capas ligeras en el renderer, con reflejo y sombra discretos, evitando crear texturas grandes por cada tarjeta.
+- Los paneles se dibujan directamente en el renderer sin efectos de refracción ni texturas grandes por tarjeta.
 - Las preferencias por sistema fuerzan el core seleccionado de RetroArch o Drastic al lanzar una ROM; las preferencias antiguas de cores se migran automáticamente.
 - Ajustes agrupa primero Juegos, Emuladores y Colecciones, y mantiene juntos los controles de interfaz, sonido, mandos, scraper, red y sistema.
 
@@ -43,7 +50,7 @@
 
 ## Mejoras y rendimiento
 
-- Solid Glass ahora usa un relleno translúcido más tenue, contornos finos y sombra discreta; eliminé el halo y la franja refractiva que se veían demasiado fuertes en la pantalla de la R36S.
+- Se retiraron Solid Glass, sus controles de configuración y la cuadrícula de fondo anterior; Madora ahora usa superficies mate compatibles con la nueva UI.
 - Al volver de un juego o port, Madora cierra y vuelve a crear su ventana y renderer SDL para recuperar la pantalla KMS/DRM.
 - La salida completa con FN + START termina en la pantalla principal y aparece con el fundido de regreso.
 - La actualización pendiente muestra «INSTALANDO ACTUALIZACIONES DE MADORA» antes de abrir la interfaz; al completarse, reinicia la consola para arrancar con el paquete nuevo.

@@ -165,12 +165,12 @@ public:
         float a = anim.alpha();
         int offsetY = static_cast<int>(anim.lift());
 
-        GlassCache::drawBackdrop(r, th);
+        UiSurface::drawBackground(r, th);
         drawText(r, fontLg, "Files", 32, 58 + offsetY, th.textPrimary, false, false, a);
         drawText(r, fontSm, currentDir, 120, 68 + offsetY, th.textMuted, false, false, a);
 
         int lx = 32, ly = 104 + offsetY, lw = 576, lh = 318;
-        GlassCache::drawGlass(r, lx, ly, lw, lh, 22, false, th, a);
+        UiSurface::drawPanel(r, lx, ly, lw, lh, 22, false, th, a);
 
         bool isDark = (th.bgTop.r < 128);
         SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
@@ -183,7 +183,7 @@ public:
                 int row = i - start;
                 int iy = ly + 12 + row * 48;
                 bool sel = (i == selected);
-                if (sel) GlassCache::drawGlass(r, lx + 12, iy, lw - 24, 42, 12, true, th, a, selTint);
+                if (sel) UiSurface::drawPanel(r, lx + 12, iy, lw - 24, 42, 12, true, th, a, selTint);
 
                 std::string label = (entries[i].isDir ? "[DIR] " : "") + entries[i].name;
                 if (label.size() > 42) label = label.substr(0, 41) + "...";

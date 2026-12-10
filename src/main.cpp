@@ -164,8 +164,6 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "profileAge") cfg.profileAge = v;
             else if (k == "favorite" && !v.empty()) cfg.favoriteIds.push_back(v);
             else if (k == "iconSize") cfg.iconSize = std::max(0, std::min(2, std::stoi(v)));
-            else if (k == "glassStrength") cfg.glassStrength = std::max(0, std::min(100, std::stoi(v)));
-            else if (k == "glassRefraction") cfg.glassRefraction = std::max(0, std::min(100, std::stoi(v)));
             else if (k == "screenSaverMinutes") cfg.screenSaverMinutes = std::max(0, std::min(60, std::stoi(v)));
             else if (k == "brightness") cfg.brightness = std::max(10, std::min(100, std::stoi(v)));
             else if (k == "nightMode") cfg.nightMode = (v == "1");
@@ -217,8 +215,6 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "timezone=" << cfg.timezone << "\n";
     f << "profileAge=" << cfg.profileAge << "\n";
     f << "iconSize=" << cfg.iconSize << "\n";
-    f << "glassStrength=" << cfg.glassStrength << "\n";
-    f << "glassRefraction=" << cfg.glassRefraction << "\n";
     f << "screenSaverMinutes=" << cfg.screenSaverMinutes << "\n";
     f << "brightness=" << cfg.brightness << "\n";
     f << "nightMode=" << (cfg.nightMode ? 1 : 0) << "\n";
@@ -434,7 +430,7 @@ int main(int argc, char* argv[]) {
     input.init();
     input.swapAB = cfg.swapAB;
 
-    ThemeColors theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
+    ThemeColors theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
     TextureCache texCache;
 
     HomeView home;
@@ -470,7 +466,6 @@ int main(int argc, char* argv[]) {
     auto restoreDisplayAfterExternalApp = [&]() {
         // Some KMSDRM ports leave SDL's display/renderer state unusable after
         // exiting. Recreate the video device after the child session is gone.
-        GlassCache::clear();
         TextTextureCache::clear();
         texCache.clear();
         if (suspendedFrameTex) {
@@ -858,12 +853,39 @@ int main(int argc, char* argv[]) {
         SystemBackend::setPowerSaver(cfg.powerSaver);
         input.swapAB = cfg.swapAB;
         home.iconSizeMode = cfg.iconSize;
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
         userAvatarPaths = scanUserAvatars(usersDir, scanUsers(usersDir));
-        GlassCache::clear();
         rebuildItems();
+        home.selectedIdx = 0;
+        home.dockIdx = -1;
+        home.profileFocus = 0;
+        home.scrollX.snap(0.0f);
         settings.buildCategories(cfg, audio, cfg.romsRoot);
         persistNow();
+    };
+
+    auto animateProfileHome = [&](const std::string& uname) {
+        transitionItem = AppItem{};
+        transitionItem.title = uname;
+        auto avatar = userAvatarPaths.find(uname);
+        transitionItem.iconPath = avatar != userAvatarPaths.end() ? avatar->second : assetsRoot + "/icons/icon_profile.png";
+        transitionItem.coverPath.clear();
+        int circleSize = usersList.size() + (usersList.size() < LockAndProfileView::MAX_USERS ? 1 : 0) <= 4 ? 112 : 96;
+        int columns = std::min(5, static_cast<int>(usersList.size()) + (usersList.size() < LockAndProfileView::MAX_USERS ? 1 : 0));
+        columns = std::max(1, columns);
+        int rows = (static_cast<int>(usersList.size()) + (usersList.size() < LockAndProfileView::MAX_USERS ? 1 : 0) + columns - 1) / columns;
+        int row = lockView.selectedProfile / columns;
+        int col = lockView.selectedProfile % columns;
+        int rowCount = (row == rows - 1)
+            ? static_cast<int>(usersList.size()) + (usersList.size() < LockAndProfileView::MAX_USERS ? 1 : 0) - row * columns
+            : columns;
+        int gapX = circleSize == 112 ? 28 : 16;
+        int rowWidth = rowCount * circleSize + std::max(0, rowCount - 1) * gapX;
+        transitionFromX = static_cast<float>((640 - rowWidth) / 2 + col * (circleSize + gapX) + circleSize / 2);
+        transitionFromY = static_cast<float>(((rows == 1) ? 180 : 142) + row * 28 + circleSize / 2);
+        tintFadeAlpha = 1.0f;
+        returnTargetState = ScreenState::Home;
+        state = ScreenState::ReturningFadeIn;
     };
 
     auto resetUiToDefaults = [&]() {
@@ -891,8 +913,7 @@ int main(int argc, char* argv[]) {
         SystemBackend::setPowerSaver(cfg.powerSaver);
         input.swapAB = cfg.swapAB;
         home.iconSizeMode = cfg.iconSize;
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
-        GlassCache::clear();
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
         rebuildItems();
         settings.buildCategories(cfg, audio, cfg.romsRoot);
         settings.anim.close();
@@ -1020,8 +1041,7 @@ int main(int argc, char* argv[]) {
         if (!applied) showToast("Esta consola no ofrece esa ruta de audio");
     };
     settings.onAppearanceChanged = [&]() {
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
-        GlassCache::clear();
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
         persistNow();
     };
     settings.onIconSizeChanged = [&](int sz) {
@@ -1336,8 +1356,7 @@ int main(int argc, char* argv[]) {
                     lockView.oobeChoice = 1 - lockView.oobeChoice;
                     if (step == 5) {
                         cfg.darkMode = lockView.oobeChoice == 1;
-                        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassStrength, cfg.glassRefraction);
-                        GlassCache::clear();
+                        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
                     }
                     audio.play("move");
                 } else if (step == 7 && (act == NavAction::Left || act == NavAction::Right)) {
@@ -1437,8 +1456,9 @@ int main(int argc, char* argv[]) {
                 } else if (act == NavAction::A) {
                     audio.play("select");
                     if (lockView.selectedProfile < (int)usersList.size()) {
-                        switchToProfile(usersList[lockView.selectedProfile]);
-                        state = ScreenState::Home;
+                        const std::string selectedUser = usersList[lockView.selectedProfile];
+                        switchToProfile(selectedUser);
+                        animateProfileHome(selectedUser);
                     } else if (canAdd) {
                         keyboard.open("Nuevo Usuario (Max 9)", "", false,
                             [&](const std::string& uname) {
@@ -1447,14 +1467,14 @@ int main(int argc, char* argv[]) {
                                 if (!safeName.empty() && !exists && (int)usersList.size() < LockAndProfileView::MAX_USERS) {
                                     usersList.push_back(safeName);
                                     switchToProfile(safeName);
-                                    state = ScreenState::Home;
+                                    animateProfileHome(safeName);
                                 } else showToast(exists ? "Ese usuario ya existe" : "Nombre no válido o máximo de 9 usuarios");
                             },
                             nullptr);
                     }
                 } else if (act == NavAction::B) {
                     audio.play("back");
-                    state = ScreenState::Home;
+                    animateProfileHome(cfg.activeUser);
                 }
                 continue;
             }
@@ -2083,13 +2103,12 @@ int main(int argc, char* argv[]) {
         if (toastTimer > 0.0f) toastTimer = std::max(0.0f, toastTimer - dt);
         lockView.updateOobe(dt);
         lockView.anim.update(dt);
-        lockView.profileAnim.update(dt);
+        lockView.updateProfile(dt);
         if (state == ScreenState::Home && cfg.screenSaverMinutes > 0 &&
             inactivitySeconds >= cfg.screenSaverMinutes * 60.0f) {
             inactivitySeconds = 0.0f;
             audio.pauseBgm();
             SystemBackend::setBrightness(0);
-            GlassCache::clear();
             TextTextureCache::clear();
             texCache.clear();
             state = ScreenState::ScreenAsleep;
@@ -2511,8 +2530,6 @@ int main(int argc, char* argv[]) {
         } else if (state == ScreenState::ProfileSelect) {
             lockView.renderProfiles(renderer, texCache, fontLg, fontMd, fontSm, theme, usersList, userAvatarPaths,
                                     SystemBackend::getClockString(cfg.clock24h));
-            if (lockView.profileAnim.active && lockView.profileAnim.progress < 1.0f)
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 18, 54, 255}, 1.0f - lockView.profileAnim.alpha());
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::Lockscreen || state == ScreenState::ResumingFadeOut) {
             const std::string lockWallpaper = !cfg.lockscreenWallpaperPath.empty() && fs::exists(cfg.lockscreenWallpaperPath)
@@ -2535,7 +2552,7 @@ int main(int argc, char* argv[]) {
                                       cfg.lockscreenClockColor, cfg.lockscreenOutlineStyle, cfg.lockscreenContinueScale);
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
-            GlassCache::drawBackdrop(renderer, theme, wpTex);
+            UiSurface::drawBackground(renderer, theme, wpTex);
             if (state != ScreenState::AppsDrawer) {
                 home.renderDynamicBackground(renderer, texCache, theme);
                 home.render(renderer, texCache, fontLg, fontMd, fontSm, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle);
@@ -2550,7 +2567,7 @@ int main(int argc, char* argv[]) {
             if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, a);
-                GlassCache::drawBackdrop(renderer, theme, wpTex);
+                UiSurface::drawBackground(renderer, theme, wpTex);
                 home.renderDynamicBackground(renderer, texCache, theme);
                 const std::string& hdr = (state == ScreenState::EmulatorGames) ? currentEmuTitle : currentFolderTitle;
                 const auto& itemsRef = (state == ScreenState::EmulatorGames) ? currentRoms : currentFolderItems;
@@ -2560,10 +2577,10 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::FolderPicker && activeFolderIdx >= 0 && activeFolderIdx < (int)cfg.folders.size()) {
-                GlassCache::drawBackdrop(renderer, theme, wpTex);
+                UiSurface::drawBackground(renderer, theme, wpTex);
                 drawText(renderer, fontLg, "Folder: " + cfg.folders[activeFolderIdx].name, 32, 58, theme.textPrimary);
                 drawText(renderer, fontSm, "A: Toggle Item   B: Done", 420, 66, theme.textMuted);
-                GlassCache::drawGlass(renderer, 32, 102, 576, 350, 22, false, theme);
+                UiSurface::drawPanel(renderer, 32, 102, 576, 350, 22, false, theme);
                 const auto& fIds = cfg.folders[activeFolderIdx].itemIds;
                 int start = std::max(0, pickerCursor - 5);
                 bool isDark = (theme.bgTop.r < 128);
@@ -2571,26 +2588,26 @@ int main(int argc, char* argv[]) {
                 for (int i = start; i < (int)allItems.size() && i < start + 6; ++i) {
                     int row = i - start;
                     int iy = 114 + row * 52;
-                    if (i == pickerCursor) GlassCache::drawGlass(renderer, 44, iy, 552, 44, 14, true, theme, 1.0f, selTint);
+                    if (i == pickerCursor) UiSurface::drawPanel(renderer, 44, iy, 552, 44, 14, true, theme, 1.0f, selTint);
                     bool inF = std::find(fIds.begin(), fIds.end(), allItems[i].id) != fIds.end();
                     drawText(renderer, fontMd, (inF ? "[x] " : "[ ] ") + allItems[i].title, 60, iy + 11, theme.textPrimary);
                 }
             }
 
-            if (state == ScreenState::Home)
+            if (state == ScreenState::Home || (state == ScreenState::ReturningFadeIn && returnTargetState == ScreenState::Home))
                 home.renderTopBar(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot,
                                   cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath, 1.0f, static_cast<int>(notifications.size()));
 
             if (notificationsOpen && state == ScreenState::Home) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.48f);
-                GlassCache::drawGlass(renderer, 64, 44, 512, 392, 26, true, theme);
+                UiSurface::drawPanel(renderer, 64, 44, 512, 392, 26, true, theme);
                 drawText(renderer, fontLg, "Notificaciones", 88, 58, theme.textPrimary);
                 drawText(renderer, fontSm, "ACTIVIDAD RECIENTE", 90, 96, theme.textMuted);
                 const int activityCount = std::min(8, static_cast<int>(notifications.size()));
                 for (int row = 0; row < activityCount; ++row) {
                     const int y = 118 + row * 36;
                     if (selectedNotification == row)
-                        GlassCache::drawGlass(renderer, 84, y - 4, 472, 32, 12, true, theme);
+                        UiSurface::drawPanel(renderer, 84, y - 4, 472, 32, 12, true, theme);
                     drawTextWrapped(renderer, fontSm, notifications[row], 100, y + 4, 432, 1, theme.textPrimary);
                 }
                 if (notifications.empty())
@@ -2604,10 +2621,10 @@ int main(int argc, char* argv[]) {
             }
             if (customizePickerOpen) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.58f);
-                GlassCache::drawGlass(renderer, 112, 150, 416, 180, 24, true, theme);
+                UiSurface::drawPanel(renderer, 112, 150, 416, 180, 24, true, theme);
                 drawText(renderer, fontMd, "Personalizar " + customizeItemTitle, 320, 174, theme.textPrimary, true, true);
-                GlassCache::drawGlass(renderer, 138, 204, 170, 72, 18, customizePickerChoice == 0, theme);
-                GlassCache::drawGlass(renderer, 332, 204, 170, 72, 18, customizePickerChoice == 1, theme);
+                UiSurface::drawPanel(renderer, 138, 204, 170, 72, 18, customizePickerChoice == 0, theme);
+                UiSurface::drawPanel(renderer, 332, 204, 170, 72, 18, customizePickerChoice == 1, theme);
                 drawText(renderer, fontSm, "Cambiar icono", 223, 239, theme.textPrimary, true, true);
                 drawText(renderer, fontSm, "Cambiar carátula", 417, 239, theme.textPrimary, true, true);
                 drawText(renderer, fontSm, "← / → elegir   ·   A abrir archivos   ·   B volver", 320, 304, theme.textMuted, true, true);
@@ -2630,7 +2647,7 @@ int main(int argc, char* argv[]) {
             }
 
             if (input.uninstallHoldProgress > 0.02f) {
-                GlassCache::drawGlass(renderer, 170, 354, 300, 44, 22, true, theme);
+                UiSurface::drawPanel(renderer, 170, 354, 300, 44, 22, true, theme);
                 drawText(renderer, fontSm, "Hold FN+R2 to uninstall...", 320, 368, theme.textPrimary, true, true);
                 fillRoundedRect(renderer, 190, 384, 260, 6, 3, theme.cardBorder);
                 fillRoundedRect(renderer, 190, 384, static_cast<int>(260 * input.uninstallHoldProgress), 6, 3, {235, 85, 95, 255});
@@ -2638,7 +2655,7 @@ int main(int argc, char* argv[]) {
 
             if (hudTimer > 0.0f) {
                 float va = clamp01(hudTimer * 3.0f);
-                GlassCache::drawGlass(renderer, 196, 14, 248, 38, 19, true, theme, va);
+                UiSurface::drawPanel(renderer, 196, 14, 248, 38, 19, true, theme, va);
                 drawText(renderer, fontSm, hudLabel, 214, 25, theme.textPrimary, false, false, va);
                 fillRoundedRect(renderer, 298, 29, 128, 8, 4, theme.cardBorder, va);
                 int vw = std::max(4, static_cast<int>(128 * hudFill.current));
@@ -2647,7 +2664,7 @@ int main(int argc, char* argv[]) {
 
             if (toastTimer > 0.0f && !toastMsg.empty()) {
                 float ta = clamp01(toastTimer * 2.5f);
-                GlassCache::drawGlass(renderer, 160, 360, 320, 36, 18, true, theme, ta);
+                UiSurface::drawPanel(renderer, 160, 360, 320, 36, 18, true, theme, ta);
                 drawText(renderer, fontSm, toastMsg, 320, 378, theme.textPrimary, true, true, ta);
             }
 
@@ -2703,7 +2720,7 @@ int main(int argc, char* argv[]) {
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, wakeFadeAlpha);
 
         // Apply Night Warm Filter & Contrast across every screen!
-        GlassCache::applyDisplayPostProcess(renderer, cfg.nightMode, cfg.nightIntensity, cfg.contrast);
+        UiSurface::applyDisplayPostProcess(renderer, cfg.nightMode, cfg.nightIntensity, cfg.contrast);
 
         SDL_RenderPresent(renderer);
     }
@@ -2717,7 +2734,6 @@ int main(int argc, char* argv[]) {
 #endif
     clearSuspendedState();
     input.shutdown();
-    GlassCache::clear();
     TextTextureCache::clear();
     texCache.clear();
     if (transitionBlurTexture) SDL_DestroyTexture(transitionBlurTexture);

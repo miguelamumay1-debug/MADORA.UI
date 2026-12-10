@@ -96,10 +96,10 @@ public:
         int mx = (640 - mw) / 2;
         int my = (480 - mh) / 2;
 
-        GlassCache::drawGlass(r, mx, my, mw, mh, 24, false, th, a);
+        UiSurface::drawPanel(r, mx, my, mw, mh, 24, false, th, a);
         drawText(r, fontMd, title, mx + 24, my + 18, th.textPrimary, false, false, a);
 
-        GlassCache::drawGlass(r, mx + 24, my + 54, mw - 48, 38, 12, true, th, a, {244, 249, 255, 245});
+        UiSurface::drawPanel(r, mx + 24, my + 54, mw - 48, 38, 12, true, th, a, {244, 249, 255, 245});
         std::string shown = maskInput ? std::string(text.size(), '*') : text;
         if (shown.empty()) shown = "_";
         drawText(r, fontSm, shown, mx + 36, my + 64, th.textPrimary, false, false, a);
@@ -114,7 +114,7 @@ public:
                 int kx = mx + 24 + col * (keyW + 6);
                 int ky = startY + row * (rowH + 6);
                 bool sel = (row == cursorRow && col == cursorCol);
-                GlassCache::drawGlass(r, kx, ky, keyW, rowH, 10, sel, th, a,
+                UiSurface::drawPanel(r, kx, ky, keyW, rowH, 10, sel, th, a,
                                       sel ? SDL_Color{225, 242, 255, 255} : SDL_Color{252, 254, 255, 235});
                 drawText(r, fontSm, rows[row][col], kx + keyW / 2, ky + rowH / 2, th.textPrimary, true, true, a);
             }

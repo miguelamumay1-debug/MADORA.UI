@@ -201,7 +201,7 @@ public:
             int x = startX + col * cellWidth;
             int y = startY + row * rowHeight - static_cast<int>(drawerScrollY.current);
             bool focused = i == selected;
-            GlassCache::drawGlass(r, x, y, cardWidth, cardHeight, 20, focused, th, alpha);
+            UiSurface::drawPanel(r, x, y, cardWidth, cardHeight, 20, focused, th, alpha);
 
             SDL_Texture* icon = texCache.getRounded(r, !items[i].coverPath.empty() ? items[i].coverPath : items[i].iconPath, 0.18f);
             if (icon) {
@@ -240,7 +240,7 @@ public:
         // Stitch's compact deck header: profile, library search, quick actions,
         // clock and device status. Keep this to one shallow row on 640x480.
         const int headerY = 12;
-        GlassCache::drawGlass(r, 14, headerY, 34, 34, 17, profileFocus == 1, th, alphaMul);
+        UiSurface::drawPanel(r, 14, headerY, 34, 34, 17, profileFocus == 1, th, alphaMul);
         SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
         if (avatar) {
             SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * alphaMul));
@@ -251,10 +251,10 @@ public:
             drawText(r, fontMd, init, 31, headerY + 17, th.textPrimary, true, true, alphaMul);
         }
 
-        GlassCache::drawGlass(r, 56, headerY, 296, 34, 16, false, th, alphaMul);
+        UiSurface::drawPanel(r, 56, headerY, 296, 34, 16, false, th, alphaMul);
         drawText(r, fontSm, "Buscar juegos, géneros o perfiles…", 72, headerY + 10, th.textMuted, false, false, alphaMul);
         const int actionX[] = {360, 402};
-        for (int i = 0; i < 2; ++i) GlassCache::drawGlass(r, actionX[i], headerY, 34, 34, 13,
+        for (int i = 0; i < 2; ++i) UiSurface::drawPanel(r, actionX[i], headerY, 34, 34, 13,
                                                            i == 1 && notificationCount > 0, th, alphaMul);
         SDL_Texture* settingsIcon = texCache.get(r, assetsRoot + "/icons/glyph_settings.png");
         if (settingsIcon) { SDL_Rect d{368, headerY + 7, 18, 18}; SDL_RenderCopy(r, settingsIcon, nullptr, &d); }
@@ -319,9 +319,7 @@ public:
             if (focused) {
                 fillRoundedRect(r, cx - 3, cy - 3, cw + 6, ch + 6, 29, th.focusGlow, 0.18f);
             }
-            SDL_Color tileGlass = th.cardBg;
-            tileGlass.a = hasArtwork ? 28 : (focused || grabbed ? 158 : 112);
-            GlassCache::drawGlass(r, cx, cy, cw, ch, 26, focused || grabbed, th, 1.0f, tileGlass);
+            UiSurface::drawPanel(r, cx, cy, cw, ch, 26, focused || grabbed, th);
             SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.18f);
             if (tex) {
                 SDL_SetTextureAlphaMod(tex, 255);
@@ -348,7 +346,7 @@ public:
             static_cast<int>((1.0f - open) * detailSlideDirection * 28.0f)));
         const int plateY = focusedTop + focusedSize - 16 + static_cast<int>((1.0f - open) * 10.0f);
 
-        // A floating glass label stays connected to the selected artwork and
+        // A floating title plate stays connected to the selected artwork and
         // slides in from the direction of navigation whenever focus changes.
         fillRoundedRect(r, plateX + 2, plateY + 5, plateW, plateH, 28, {12, 20, 34, 255}, 0.20f * alpha);
         SDL_Color plateTint = th.bgTop.r > 128
@@ -367,7 +365,7 @@ public:
             SDL_RenderDrawLine(r, pointerX - halfWidth, plateY - 11 + row,
                                pointerX + halfWidth, plateY - 11 + row);
         }
-        GlassCache::drawGlass(r, plateX, plateY, plateW, plateH, 28, false, th, alpha, plateTint);
+        UiSurface::drawPanel(r, plateX, plateY, plateW, plateH, 28, false, th, alpha, plateTint);
 
         std::string subtitle;
         const bool pinnedRom = focusedItem->id.rfind("rom_", 0) == 0;
@@ -431,7 +429,7 @@ public:
         int tx = (640 - (widths[0] + widths[1] + 12)) / 2;
         for (int t = 0; t < 2; ++t) {
             bool active = (static_cast<int>(filter) == t);
-            if (active) GlassCache::drawGlass(r, tx, 76, widths[t], 38, 19, false, th);
+            if (active) UiSurface::drawPanel(r, tx, 76, widths[t], 38, 19, false, th);
             drawText(r, fontMd, tabs[t], tx + widths[t] / 2, 95,
                      active ? th.textPrimary : th.textMuted, true, true);
             tx += widths[t] + 12;
@@ -448,7 +446,7 @@ public:
 
         // Bottom Dock matching 8.png & 9.png
         int dx = 162, dy = 372, dw = 316, dh = 58;
-        GlassCache::drawGlass(r, dx, dy, dw, dh, 27, false, th);
+        UiSurface::drawPanel(r, dx, dy, dw, dh, 27, false, th);
 
         const std::string dockIcons[5] = {
             assetsRoot + "/icons/glyph_home.png",
@@ -461,7 +459,7 @@ public:
             int ix = dx + 15 + d * 58;
             int iy = dy + 9;
             bool dFocus = (dockIdx == d);
-            if (dFocus) GlassCache::drawGlass(r, ix - 3, iy - 3, 48, 48, 16, true, th);
+            if (dFocus) UiSurface::drawPanel(r, ix - 3, iy - 3, 48, 48, 16, true, th);
             SDL_Texture* itex = texCache.get(r, dockIcons[d]);
             if (itex) {
                 SDL_SetTextureAlphaMod(itex, 255);
@@ -472,7 +470,7 @@ public:
 
         int ex = 486, ey = 381, ew = 136, eh = 40;
         bool eFocus = (dockIdx == 5 || editMode);
-        GlassCache::drawGlass(r, ex, ey, ew, eh, 17, eFocus, th);
+        UiSurface::drawPanel(r, ex, ey, ew, eh, 17, eFocus, th);
         drawText(r, fontMd, editMode ? "Done" : "Edit home", ex + ew / 2, ey + eh / 2, th.textPrimary, true, true);
     }
 };

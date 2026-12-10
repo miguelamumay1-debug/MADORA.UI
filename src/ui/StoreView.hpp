@@ -138,8 +138,8 @@ public:
         if (!anim.active) return;
         float a = anim.alpha();
         int offsetY = static_cast<int>(anim.lift());
-        GlassCache::drawBackdrop(r, th);
-        GlassCache::drawGlass(r, 24, 24 + offsetY, 48, 48, 24, false, th, a);
+        UiSurface::drawBackground(r, th);
+        UiSurface::drawPanel(r, 24, 24 + offsetY, 48, 48, 24, false, th, a);
         std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
         drawText(r, fontLg, init, 48, 48 + offsetY, th.textPrimary, true, true, a);
 
@@ -148,7 +148,7 @@ public:
         int tx = 126;
         for (int t = 0; t < 3; ++t) {
             bool active = tabIdx == t;
-            if (active) GlassCache::drawGlass(r, tx, 30 + offsetY, widths[t], 36, 18, false, th, a);
+            if (active) UiSurface::drawPanel(r, tx, 30 + offsetY, widths[t], 36, 18, false, th, a);
             drawText(r, fontMd, tabs[t], tx + widths[t] / 2, 48 + offsetY,
                      active ? th.textPrimary : th.textMuted, true, true, a);
             tx += widths[t] + 8;
@@ -163,14 +163,14 @@ public:
             int col = slot % 3, row = slot / 3;
             int cx = startX + col * (cardW + gapX), cy = startY + row * (cardH + gapY);
             bool sel = i == selected;
-            GlassCache::drawGlass(r, cx, cy, cardW, cardH, 22, sel, th, a);
+            UiSurface::drawPanel(r, cx, cy, cardW, cardH, 22, sel, th, a);
             SDL_Texture* icon = list[i]->iconPath.empty() ? nullptr : texCache.get(r, list[i]->iconPath);
             if (icon) {
                 SDL_SetTextureAlphaMod(icon, static_cast<Uint8>(255 * a));
                 SDL_Rect dst{cx + (cardW - 58) / 2, cy + 10, 58, 58};
                 SDL_RenderCopy(r, icon, nullptr, &dst);
             } else {
-                GlassCache::drawGlass(r, cx + (cardW - 54) / 2, cy + 12, 54, 54, 16, sel, th, a);
+                UiSurface::drawPanel(r, cx + (cardW - 54) / 2, cy + 12, 54, 54, 16, sel, th, a);
                 drawText(r, fontMd, "P", cx + cardW / 2, cy + 39, th.focusBorder, true, true, a);
             }
             drawText(r, fontSm, list[i]->name, cx + cardW / 2, cy + 82, th.textPrimary, true, true, a);
