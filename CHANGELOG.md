@@ -2,6 +2,15 @@
 
 **Nombre de publicación: KOKONUT 2**
 
+## Ajuste visual de navegación — 10 de diciembre de 2026
+
+- La barra superior ahora concentra búsqueda, ajustes, notificaciones, Wi-Fi, batería, hora y perfil en una fila compacta.
+- El Inicio presenta un juego reciente en una carátula horizontal que se despliega con fundido al seleccionarlo; título y tipo aparecen debajo, sin una placa flotante.
+- Inicio, Tienda, Multimedia, Galería, Archivos y Ajustes se abren desde la Biblioteca en una lista vertical navegable con la cruceta.
+- Los iconos de navegación, OOBE, Biblioteca y Multimedia se dibujan con la fuente Material Icons de Google, incluida localmente para funcionar sin internet.
+- La selección usa contornos completos y el foco ya no agranda las tarjetas de forma brusca.
+- La barra inferior muestra los controles MADORA, búsqueda, ajustes y selección con un diseño fijo.
+
 ## Rediseño mate y transiciones unificadas
 
 - Se retiró el motor Glass y se sustituyó por paneles mate opacos, fondos limpios y contornos simples en todas las vistas.
@@ -13,7 +22,7 @@
 
 - Se sustituyó el nombre y uso del pintor antiguo por `MadoraDesignEngine`, compartido por Inicio, Ajustes, bloqueo, OOBE, perfiles, tienda, multimedia y archivos.
 - El motor unifica fondos, tarjetas, botones, chips y filas seleccionadas con superficies opacas, radios consistentes y un acento de selección; no dibuja desenfoque ni refracción.
-- Inicio ahora muestra pestañas, carátulas, detalle y botón de abrir, filtros funcionales para biblioteca/recientes/apps y una estantería de accesos que abre sus vistas reales.
+- Inicio muestra los juegos recientes con carátula y metadatos; la Biblioteca reúne las aplicaciones del sistema en una lista vertical.
 - El OOBE presenta las cuatro etapas de Stitch (Perfil, Sistema, Wi-Fi y Favoritos), manteniendo los campos y opciones completos que ya recoge.
 - La pantalla de bloqueo ya no dibuja la cuadrícula ni el contorno antiguo de consola. Ahora presenta reloj grande, perfil, sesión suspendida, recomendaciones laterales y accesos de desbloqueo.
 - Ajustes usa una barra de búsqueda superior, navegación lateral de diez secciones en el orden de la referencia y filas planas con divisores para reducir el aspecto de mosaicos.

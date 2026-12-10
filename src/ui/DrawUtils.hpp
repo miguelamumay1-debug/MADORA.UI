@@ -5,11 +5,35 @@
 #include <cmath>
 #include <string>
 #include <sstream>
-#include <unordered_map>
 #include <cstdint>
 #include <vector>
+#include <unordered_map>
 
 namespace madora {
+
+inline std::string materialSymbolUtf8(const std::string& name) {
+    static const std::unordered_map<std::string, uint32_t> glyphs = {
+        {"account_circle", 0xe853}, {"apps", 0xe5c3}, {"arrow_back", 0xe5c4},
+        {"battery_full", 0xe1a4}, {"check", 0xe5ca}, {"close", 0xe5cd},
+        {"brightness_6", 0xe3ab}, {"celebration", 0xea65},
+        {"edit", 0xe3c9}, {"expand_more", 0xe5cf}, {"folder", 0xe2c7},
+        {"home", 0xe88a}, {"image", 0xe3f4}, {"install_desktop", 0xeb71}, {"language", 0xe894}, {"library_books", 0xe02f},
+        {"menu", 0xe5d2}, {"notifications", 0xe7f4}, {"perm_media", 0xe8a7},
+        {"music_note", 0xe405}, {"palette", 0xe40a}, {"person", 0xe7fd}, {"play_arrow", 0xe037},
+        {"policy", 0xea17}, {"router", 0xe328}, {"schedule", 0xe8b5}, {"search", 0xe8b6}, {"settings", 0xe8b8},
+        {"sports_esports", 0xea28}, {"storefront", 0xe8d1}, {"tune", 0xe429},
+        {"system_update", 0xe62a}, {"translate", 0xe8e2}, {"update", 0xe923},
+        {"videogame_asset", 0xe338}, {"wifi", 0xe63e}
+    };
+    auto it = glyphs.find(name);
+    if (it == glyphs.end()) return {};
+    const uint32_t cp = it->second;
+    std::string out;
+    out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    return out;
+}
 
 struct ThemeColors {
     SDL_Color bgTop       {248, 251, 255, 255};
@@ -116,8 +140,7 @@ public:
             fillRoundedRect(r, x + 1, y + 1, w - 2, h - 2, std::max(0, radius - 1), activeFill, alphaMul);
         }
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
-        drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 0.92f : 0.34f));
-        if (focused && h > 16) fillRoundedRect(r, x + 1, y + 7, 3, h - 14, 1, th.focusBorder, alphaMul);
+        drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 0.94f : 0.56f));
     }
 
     static void drawBackground(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {
@@ -141,11 +164,15 @@ public:
                   active ? th.focusGlow : th.cardBg);
     }
 
+    static void drawOutline(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color color, float alpha = 1.0f) {
+        drawRoundedOutline(r, x, y, w, h, normalizedRadius(w, h, radius), color, alpha);
+    }
+
     static void drawListRow(SDL_Renderer* r, int x, int y, int w, int h, bool active,
                             const ThemeColors& th, float alpha = 1.0f) {
         if (active) {
             fillRoundedRect(r, x, y, w, h, 7, selectionColor(th), alpha);
-            fillRoundedRect(r, x, y + 6, 3, h - 12, 1, th.focusBorder, alpha);
+            drawRoundedOutline(r, x, y, w, h, 7, th.focusBorder, alpha * 0.72f);
         } else {
             fillRoundedRect(r, x + 8, y + h - 1, w - 16, 1, 0, th.cardBorder, alpha * 0.34f);
         }
@@ -289,6 +316,20 @@ inline void drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, i
     }
     SDL_SetTextureColorMod(cached.texture, col.r, col.g, col.b);
     SDL_SetTextureAlphaMod(cached.texture, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alphaMul * 255.0f))));
+    SDL_RenderCopy(r, cached.texture, nullptr, &dst);
+}
+
+inline void drawMaterialIcon(SDL_Renderer* r, TTF_Font* iconFont, const std::string& name,
+                             int cx, int cy, SDL_Color color, float alpha = 1.0f, int size = 22) {
+    if (!iconFont) return;
+    const std::string glyph = materialSymbolUtf8(name);
+    if (glyph.empty()) return;
+    CachedTextTexture cached = TextTextureCache::get(r, iconFont, glyph, color);
+    if (!cached.texture) return;
+    SDL_SetTextureColorMod(cached.texture, color.r, color.g, color.b);
+    SDL_SetTextureAlphaMod(cached.texture, static_cast<Uint8>(std::max(0.0f, std::min(255.0f, alpha * 255.0f))));
+    const int w = size, h = size;
+    SDL_Rect dst{cx - w / 2, cy - h / 2, w, h};
     SDL_RenderCopy(r, cached.texture, nullptr, &dst);
 }
 

@@ -121,7 +121,7 @@ public:
         return true;
     }
 
-    void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+    void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
                 const ThemeColors& th, const AudioManager& audio, const MadoraConfig& cfg, const std::string& assetsRoot) {
         if (!anim.active) return;
         float a = anim.alpha();
@@ -166,7 +166,7 @@ public:
                 const int y = 174 + offsetY + i * 44;
                 if (i == selectedMedia) MadoraDesignEngine::drawPanel(r, 48, y, 544, 38, 12, true, th, a);
                 drawText(r, fontSm, videos[i].first, 64, y + 10, th.textPrimary, false, false, a);
-                drawTextRight(r, fontSm, "▶", 572, y + 10, th.focusBorder, a);
+                drawMaterialIcon(r, iconFont, "play_arrow", 572, y + 19, th.focusBorder, a, 16);
             }
             drawText(r, fontSm, "A: reproducir con el reproductor disponible   ·   B: volver", 320, 442, th.textMuted, true, true, a);
             return;
@@ -176,12 +176,7 @@ public:
         int lx = 32, ly = 106 + offsetY, lw = 236, lh = 310;
         MadoraDesignEngine::drawPanel(r, lx, ly, lw, lh, 24, true, th, a);
 
-        SDL_Texture* tex = texCache.get(r, assetsRoot + "/icons/glyph_music.png");
-        if (tex) {
-            SDL_SetTextureAlphaMod(tex, static_cast<Uint8>(255 * a));
-            SDL_Rect dst{lx + (lw - 108) / 2, ly + 28, 108, 108};
-            SDL_RenderCopy(r, tex, nullptr, &dst);
-        }
+        drawMaterialIcon(r, iconFont, "music_note", lx + lw / 2, ly + 82, th.focusBorder, a, 80);
 
         std::string nowName = audio.tracks.empty() ? "No music found" : audio.tracks[audio.currentTrackIdx].title;
         if (nowName.size() > 18) nowName = nowName.substr(0, 17) + ".";

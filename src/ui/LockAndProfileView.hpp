@@ -71,14 +71,14 @@ public:
     }
 
     // Guided first-run setup with compact matte panels and shared fade timing.
-    void renderOobe(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+    void renderOobe(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
                     const ThemeColors& th, const std::string& clockStr, const std::string& assetsRoot,
                     const std::string& userName, const std::string& profileAge, const std::string& favoriteTitle) {
         MadoraDesignEngine::drawBackground(r, th);
         renderClockPill(r, fontSm, th, clockStr);
         static const char* titles[OOBE_STEPS] = {"Bienvenido a Madora", "Tu foto de perfil", "Tu nombre", "Sobre ti", "Juegos favoritos", "Pantalla de inicio", "Idioma", "Zona horaria", "Internet", "Paquetes y actualizaciones", "Términos de uso", "Uso de juegos y ports", "Todo listo"};
         static const char* details[OOBE_STEPS] = {"Vamos a preparar tu consola paso a paso.", "Elige una de las seis imágenes o carga una propia.", "Crea el nombre que aparecerá en tu perfil.", "Selecciona una edad aproximada; es opcional.", "Escoge un juego para guardarlo como favorito.", "Elige el aspecto de Madora.", "Selecciona el idioma de la interfaz.", "Elige tu zona horaria local.", "Configura la conexión Wi-Fi ahora o más tarde.", "Podrás instalar PortMaster y buscar actualizaciones desde Madora.", "Madora es una interfaz para tu consola. Úsala respetando las normas locales.", "Madora no incluye ROMs. Usa copias y archivos de juego que tengas derecho a utilizar.", "Que cada partida te regale un buen recuerdo. ¡Disfruta Madora!"};
-        static const char* art[OOBE_STEPS] = {"glyph_home.png", "icon_profile.png", "icon_profile.png", "icon_profile.png", "glyph_emulators.png", "glyph_home.png", "glyph_settings.png", "glyph_settings.png", "glyph_settings.png", "glyph_store.png", "glyph_settings.png", "glyph_ports.png", "madora_wordmark.png"};
+        static const char* art[OOBE_STEPS] = {"home", "person", "person", "person", "sports_esports", "brightness_6", "language", "schedule", "wifi", "system_update", "policy", "videogame_asset", ""};
         static const char* avatars[6] = {"1F60A.png", "1F60E.png", "1F60D.png", "1F680.png", "1F3AE.png", "1F47E.png"};
 
         const float t = easeOutCubic(oobeTransition.current);
@@ -100,15 +100,11 @@ public:
         MadoraDesignEngine::drawPanel(r, 28, 76, 184, 336, 26, false, th);
         fillRoundedRect(r, 56, 134, 128, 128, 32, th.focusGlow, 0.14f * stepAlpha);
         MadoraDesignEngine::drawPanel(r, 62, 140, 116, 116, 28, true, th, stepAlpha);
-        const std::string artPath = assetsRoot + "/icons/" + std::string(art[oobeStep]);
-        SDL_Texture* illustration = texCache.get(r, artPath);
-        if (!illustration) illustration = texCache.get(r, assetsRoot + "/icons/glyph_home.png");
-        if (illustration) {
-            SDL_SetTextureAlphaMod(illustration, static_cast<Uint8>(255 * stepAlpha));
-            SDL_Rect dst{76, 154, 88, 88};
-            SDL_RenderCopy(r, illustration, nullptr, &dst);
-            SDL_SetTextureAlphaMod(illustration, 255);
-        }
+        if (oobeStep == OOBE_STEPS - 1) {
+            SDL_Texture* wordmark = texCache.get(r, assetsRoot + "/icons/madora_wordmark.png");
+            if (wordmark) { SDL_Rect dst{76, 154, 88, 88}; SDL_RenderCopy(r, wordmark, nullptr, &dst); }
+            else drawMaterialIcon(r, iconFont, "celebration", 120, 198, th.focusBorder, stepAlpha, 76);
+        } else drawMaterialIcon(r, iconFont, art[oobeStep], 120, 198, th.focusBorder, stepAlpha, 76);
         drawText(r, fontSm, "CONFIGURACIÓN", 120, 108, th.focusBorder, true, true);
         MadoraDesignEngine::drawPanel(r, 64, 354, 112, 32, 16, false, th);
         drawText(r, fontSm, "Paso " + std::to_string(stage + 1) + " de 4", 120, 370, th.textPrimary, true, true);
