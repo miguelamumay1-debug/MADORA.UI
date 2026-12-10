@@ -448,8 +448,8 @@ public:
                      (thisItemSuspended ? "Partida suspendida · Continuar" : "Listo para jugar"),
                      48 + slide, 301, th.textMuted, false, true, open);
         } else {
-            MadoraDesignEngine::drawPanel(r, cardX, cardY, cardW, cardH, 18, false, th);
-            drawText(r, fontSm, "Tus juegos aparecerán aquí", cardX + cardW / 2, cardY + cardH / 2, th.textMuted, true, true);
+            MadoraDesignEngine::drawPanel(r, cardX, cardY, 380, 158, 18, false, th);
+            drawText(r, fontSm, "Tus juegos aparecerán aquí", cardX + 190, cardY + 79, th.textMuted, true, true);
         }
         renderBottomBar(r, fontSm, th);
     }
