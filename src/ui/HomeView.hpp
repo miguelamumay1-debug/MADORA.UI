@@ -34,11 +34,11 @@ public:
     int detailPreviousIndex = -1;
     float detailSlideDirection = 1.0f;
     float detailSlideProgress = 1.0f;
+    int carouselFromIndex = -1;
     float bgSlideDirection = 1.0f;
     float bgSlideProgress = 1.0f;
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
-    AnimValue rowExpansions[128];
 
     void initAnims() {
         scrollX.snap(0.0f);
@@ -54,8 +54,6 @@ public:
             cardScales[i].speed = 36.0f;
             cardLifts[i].snap(0.0f);
             cardLifts[i].speed = 34.0f;
-            rowExpansions[i].snap(0.0f);
-            rowExpansions[i].speed = 12.0f;
         }
     }
 
@@ -103,6 +101,7 @@ public:
         if (dockIdx == -1 && !profileFocus && selectedIdx >= 0 && selectedIdx < static_cast<int>(visibleItems.size())) {
             const std::string& selectedId = visibleItems[selectedIdx].id;
             if (selectedId != detailItemId) {
+                carouselFromIndex = detailPreviousIndex;
                 if (detailPreviousIndex >= 0) {
                     int step = selectedIdx - detailPreviousIndex;
                     const int midpoint = static_cast<int>(visibleItems.size()) / 2;
@@ -117,17 +116,14 @@ public:
                 detailPreviousIndex = selectedIdx;
             }
         }
-        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 8.5f);
+        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 5.5f);
         bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 7.2f);
 
         for (int i = 0; i < 128 && i < itemCount; ++i) {
-            bool foc = (dockIdx == -1 && !profileFocus && i == selectedIdx);
             cardScales[i].target = 1.0f;
             cardLifts[i].target = 0.0f;
-            rowExpansions[i].target = foc ? 1.0f : 0.0f;
             cardScales[i].update(dt);
             cardLifts[i].update(dt);
-            rowExpansions[i].update(dt);
         }
 
         // Dynamic background crossfade when focused card changes
@@ -406,36 +402,61 @@ public:
         if (filter == HomeFilter::Home) drawText(r, fontMd, "Juegos recientes", 8, 60, th.textPrimary, false, true);
         else drawText(r, fontMd, "Emuladores", 8, 60, th.textPrimary, false, true);
         if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 612, 60, th.focusBorder);
-        const int listX = 8, listY = 78, cardH = 158, miniW = 112, gap = 10;
+        const int listX = 8, listY = 78, cardH = 158, miniW = 112, gap = 10, featuredW = 380;
         const int first = std::max(0, std::min(selectedIdx, static_cast<int>(items.size()) - 1));
-        const float expand = first < 128 ? easeOutCubic(rowExpansions[first].current) : 1.0f;
-        const int featuredW = 148 + static_cast<int>(232.0f * expand);
+        const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first && detailSlideProgress < 1.0f;
+        const float motion = transitioning ? easeOutCubic(detailSlideProgress) : 1.0f;
+        const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
         if (items.empty()) {
             MadoraDesignEngine::drawPanel(r, listX, listY, 380, cardH, 18, false, th);
             drawText(r, fontSm, "Tus juegos aparecerán aquí", listX + 190, listY + cardH / 2, th.textMuted, true, true);
         }
-        for (int slot = 0; slot < std::min(4, static_cast<int>(items.size())); ++slot) {
-            const int idx = (first + slot) % static_cast<int>(items.size());
-            const AppItem& item = items[idx];
-            const bool featured = slot == 0;
-            const int cardW = featured ? featuredW : miniW;
-            const int x = featured ? listX : listX + featuredW + gap + (slot - 1) * (miniW + gap);
+        const int startSlot = transitioning && direction < 0 ? -1 : 0;
+        const int endSlot = transitioning ? (direction > 0 ? 4 : 3) : std::min(3, static_cast<int>(items.size()) - 1);
+        const int slotCount = std::max(0, endSlot - startSlot + 1);
+        for (int order = 0; order < slotCount && !items.empty(); ++order) {
+            const int oldSlot = transitioning && direction < 0 ? endSlot - order : startSlot + order;
+            const int idx = (transitioning ? carouselFromIndex + oldSlot : first + oldSlot + startSlot) % static_cast<int>(items.size());
+            const int itemIndex = (idx + static_cast<int>(items.size())) % static_cast<int>(items.size());
+            const int newSlot = oldSlot - direction;
+            auto slotX = [&](int slot) {
+                if (slot == 0) return listX;
+                if (slot < 0) return listX + slot * (miniW + gap);
+                return listX + featuredW + gap + (slot - 1) * (miniW + gap);
+            };
+            const int fromX = slotX(oldSlot);
+            const int toX = transitioning ? slotX(newSlot) : fromX;
+            const float xF = fromX + (toX - fromX) * motion;
+            const int x = static_cast<int>(xF);
+            const float fromW = oldSlot == 0 ? static_cast<float>(featuredW) : static_cast<float>(miniW);
+            const float toW = transitioning && newSlot == 0 ? static_cast<float>(featuredW) :
+                              (transitioning ? static_cast<float>(miniW) : fromW);
+            const int cardW = static_cast<int>(fromW + (toW - fromW) * motion);
+            const AppItem& item = items[itemIndex];
+            const bool featured = transitioning ? newSlot == 0 : oldSlot == 0;
+            const bool oldFeatured = transitioning && oldSlot == 0;
             const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
-            MadoraDesignEngine::drawPanel(r, x, listY, cardW, cardH, 18, featured, th);
+            MadoraDesignEngine::drawPanel(r, x, listY, std::max(1, cardW), cardH, 18, featured && !transitioning, th);
             SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.12f);
             if (art) {
-                SDL_Rect dst{x + 2, listY + 2, cardW - 4, cardH - 4};
+                SDL_Rect dst{x + 2, listY + 2, std::max(1, cardW - 4), cardH - 4};
                 renderTextureFit(r, art, dst);
             } else {
-                drawMaterialIcon(r, iconFont, materialIconFor(item), x + cardW / 2,
+                drawMaterialIcon(r, iconFont, materialIconFor(item), x + std::max(1, cardW) / 2,
                                  listY + cardH / 2, featured ? th.focusBorder : th.textMuted, 1.0f, featured ? 54 : 30);
             }
-            if (featured) {
+            if (transitioning && oldFeatured)
+                MadoraDesignEngine::drawOutline(r, x, listY, cardW, cardH, 18, th.focusBorder, 0.98f * (1.0f - motion));
+            if (transitioning && featured)
+                MadoraDesignEngine::drawOutline(r, x, listY, cardW, cardH, 18, th.focusBorder, 0.98f * motion);
+            else if (featured)
                 MadoraDesignEngine::drawOutline(r, x, listY, cardW, cardH, 18, th.focusBorder, 0.98f);
+            if ((featured || oldFeatured) && cardW > 150) {
+                const float badgeAlpha = transitioning ? (oldFeatured ? 1.0f - motion : motion) : 1.0f;
                 const char* badge = isSuspended ? "Continuar" : "Abrir";
-                fillRoundedRect(r, x + 12, listY + 10, isSuspended ? 82 : 56, 22, 11, {16, 20, 29, 238});
-                drawText(r, fontSm, badge, x + (isSuspended ? 53 : 40), listY + 21, {255,255,255,255}, true, true);
-            } else if (slot == 1) {
+                fillRoundedRect(r, x + 12, listY + 10, isSuspended ? 82 : 56, 22, 11, {16, 20, 29, 238}, badgeAlpha);
+                drawText(r, fontSm, badge, x + (isSuspended ? 53 : 40), listY + 21, {255,255,255,255}, true, true, badgeAlpha);
+            } else if (!featured && (transitioning ? newSlot : oldSlot) == 1 && cardW > 70) {
                 fillRoundedRect(r, x + 6, listY + 6, cardW - 12, 22, 11, th.focusBorder);
                 drawText(r, fontSm, "Nuevo", x + cardW / 2, listY + 17, th.textPrimary, true, true);
             }
@@ -443,17 +464,19 @@ public:
         if (!items.empty()) {
             const AppItem& item = items[first];
             const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
-            fillRoundedRect(r, 8, 264, 36, 36, 18, {26, 183, 102, 255});
-            drawMaterialIcon(r, iconFont, "play_arrow", 26, 282, {12, 26, 19, 255}, 1.0f, 22);
-            drawText(r, fontMd, item.title, 54, 275, th.textPrimary, false, true);
+            const float textAlpha = static_cast<float>(motion);
+            const int textShift = static_cast<int>((1.0f - motion) * -direction * 16.0f);
+            fillRoundedRect(r, 8, 264, 36, 36, 18, {26, 183, 102, 255}, textAlpha);
+            drawMaterialIcon(r, iconFont, "play_arrow", 26 + textShift, 282, {12, 26, 19, 255}, textAlpha, 22);
+            drawText(r, fontMd, item.title, 54 + textShift, 275, th.textPrimary, false, true, textAlpha);
             std::string type = item.kind == ItemKind::PortGame ? "Port" :
                 item.kind == ItemKind::EmulatorSystem ? "Emulador" :
                 item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
-            fillRoundedRect(r, 54, 286, 58, 19, 10, th.focusGlow);
-            drawText(r, fontSm, type, 83, 296, th.textPrimary, true, true);
+            fillRoundedRect(r, 54 + textShift, 286, 58, 19, 10, th.focusGlow, textAlpha);
+            drawText(r, fontSm, type, 83 + textShift, 296, th.textPrimary, true, true, textAlpha);
             drawText(r, fontSm, isSuspended ? "PortMaster · Suspendido · listo para continuar" :
                      (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Listo para jugar"),
-                     54, 311, th.textMuted, false, true);
+                     54 + textShift, 311, th.textMuted, false, true, textAlpha);
         }
         const char* tabLabels[] = {"Toda la librería 24", "Volver a jugar", "Apps"};
         const int tabWidths[] = {172, 142, 76};

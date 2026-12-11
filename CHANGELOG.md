@@ -1,10 +1,17 @@
 # Madora 2 KOKONUT
 
+## Transición coordinada del carrusel — 11 de diciembre de 2026
+
+- Al moverse entre juegos, la carátula enfocada se contrae mientras la siguiente se expande; ambas y las demás carátulas se desplazan en la misma transición.
+- El contorno y la etiqueta de foco acompañan el movimiento con fundidos sincronizados, y el título cambia con un deslizamiento y fundido breve.
+- La transición usa una curva suave de aproximadamente 180 ms para mantener una respuesta rápida y continua.
+
 ## Carrusel horizontal de juegos recientes — 11 de diciembre de 2026
 
 - La carátula seleccionada se ensancha horizontalmente desde el lado izquierdo y las siguientes quedan alineadas a su derecha, como en la referencia de Stitch.
 - El ancho cambia con una transición suave al moverse entre juegos; se mantienen la barra superior, pestañas, biblioteca y controles inferiores.
 - La cruceta izquierda y derecha cambia de juego; arriba y abajo lleva el foco entre juegos y pestañas.
+
 ## Biblioteca vertical con expansión — 11 de diciembre de 2026
 
 - Inicio presenta los juegos y emuladores como una lista vertical de tres filas visibles.
