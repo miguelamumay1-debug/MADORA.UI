@@ -447,13 +447,6 @@ private:
                             r2Held = down;
                             if (down && !fnHeld) out.push_back(NavAction::NotificationTap);
                             break;
-#ifdef BTN_THUMBR
-                        case BTN_THUMBR:
-#endif
-                        case 318: // Right stick click (R3)
-                            r3Held = down;
-                            if (down && fnHeld) out.push_back(NavAction::ScreenshotCombo);
-                            break;
                         case 318: // BTN_THUMBR / R3
                             r3Held = down;
                             if (down && fnHeld) out.push_back(NavAction::ScreenshotCombo);
