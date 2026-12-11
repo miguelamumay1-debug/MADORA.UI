@@ -406,60 +406,54 @@ public:
         if (filter == HomeFilter::Home) drawText(r, fontMd, "Juegos recientes", 8, 60, th.textPrimary, false, true);
         else drawText(r, fontMd, "Emuladores", 8, 60, th.textPrimary, false, true);
         if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 612, 60, th.focusBorder);
-        const int listX = 8, listY = 78, listW = 624;
-        const int first = std::max(0, std::min(selectedIdx - 1, static_cast<int>(items.size()) - 3));
-        const int last = std::min(static_cast<int>(items.size()), first + 3);
-        float rowY = static_cast<float>(listY);
+        const int listX = 8, listY = 78, cardH = 158, miniW = 112, gap = 10;
+        const int first = std::max(0, std::min(selectedIdx, static_cast<int>(items.size()) - 1));
+        const float expand = first < 128 ? easeOutCubic(rowExpansions[first].current) : 1.0f;
+        const int featuredW = 148 + static_cast<int>(232.0f * expand);
         if (items.empty()) {
-            MadoraDesignEngine::drawPanel(r, listX, listY, listW, 52, 16, false, th);
-            drawText(r, fontSm, "Tus juegos aparecerán aquí", listX + 18, listY + 18, th.textMuted, false, true);
+            MadoraDesignEngine::drawPanel(r, listX, listY, 380, cardH, 18, false, th);
+            drawText(r, fontSm, "Tus juegos aparecerán aquí", listX + 190, listY + cardH / 2, th.textMuted, true, true);
         }
-        for (int i = first; i < last; ++i) {
-            const AppItem& item = items[i];
-            const bool focused = i == selectedIdx;
-            const float expand = i < 128 ? easeOutCubic(rowExpansions[i].current) : (focused ? 1.0f : 0.0f);
-            const int rowH = 44 + static_cast<int>(74.0f * expand);
-            const int y = static_cast<int>(rowY);
-            MadoraDesignEngine::drawPanel(r, listX, y, listW, rowH, 16, focused, th);
-            const std::string& imagePath = item.coverPath;
-            SDL_Texture* art = imagePath.empty() ? nullptr : texCache.getRounded(r, imagePath, 0.16f);
-            const int artSize = 34 + static_cast<int>(50.0f * expand);
-            const int artX = 18, artY = y + (rowH - artSize) / 2;
+        for (int slot = 0; slot < std::min(4, static_cast<int>(items.size())); ++slot) {
+            const int idx = (first + slot) % static_cast<int>(items.size());
+            const AppItem& item = items[idx];
+            const bool featured = slot == 0;
+            const int cardW = featured ? featuredW : miniW;
+            const int x = featured ? listX : listX + featuredW + gap + (slot - 1) * (miniW + gap);
+            const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
+            MadoraDesignEngine::drawPanel(r, x, listY, cardW, cardH, 18, featured, th);
+            SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.12f);
             if (art) {
-                SDL_Rect dst{artX, artY, artSize, artSize};
+                SDL_Rect dst{x + 2, listY + 2, cardW - 4, cardH - 4};
                 renderTextureFit(r, art, dst);
             } else {
-                drawMaterialIcon(r, iconFont, materialIconFor(item), artX + artSize / 2,
-                                 artY + artSize / 2, focused ? th.focusBorder : th.textMuted, 1.0f,
-                                 focused ? 48 : 24);
+                drawMaterialIcon(r, iconFont, materialIconFor(item), x + cardW / 2,
+                                 listY + cardH / 2, featured ? th.focusBorder : th.textMuted, 1.0f, featured ? 54 : 30);
             }
-            const int textX = 66 + static_cast<int>(52.0f * expand);
-            const int titleY = y + 13 + static_cast<int>(8.0f * expand);
-            drawText(r, expand > 0.45f ? fontMd : fontSm, item.title, textX, titleY,
-                     focused ? th.textPrimary : th.textMuted, false, true);
+            if (featured) {
+                MadoraDesignEngine::drawOutline(r, x, listY, cardW, cardH, 18, th.focusBorder, 0.98f);
+                const char* badge = isSuspended ? "Continuar" : "Abrir";
+                fillRoundedRect(r, x + 12, listY + 10, isSuspended ? 82 : 56, 22, 11, {16, 20, 29, 238});
+                drawText(r, fontSm, badge, x + (isSuspended ? 53 : 40), listY + 21, {255,255,255,255}, true, true);
+            } else if (slot == 1) {
+                fillRoundedRect(r, x + 6, listY + 6, cardW - 12, 22, 11, th.focusBorder);
+                drawText(r, fontSm, "Nuevo", x + cardW / 2, listY + 17, th.textPrimary, true, true);
+            }
+        }
+        if (!items.empty()) {
+            const AppItem& item = items[first];
+            const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
+            fillRoundedRect(r, 8, 264, 36, 36, 18, {26, 183, 102, 255});
+            drawMaterialIcon(r, iconFont, "play_arrow", 26, 282, {12, 26, 19, 255}, 1.0f, 22);
+            drawText(r, fontMd, item.title, 54, 275, th.textPrimary, false, true);
             std::string type = item.kind == ItemKind::PortGame ? "Port" :
                 item.kind == ItemKind::EmulatorSystem ? "Emulador" :
                 item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
-            if (focused && expand > 0.04f) {
-                fillRoundedRect(r, textX, y + 48, 64, 20, 10, th.focusGlow);
-                drawText(r, fontSm, type, textX + 32, y + 58, th.textPrimary, true, true);
-                const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
-                const std::string status = isSuspended ? "Suspendido · listo para continuar" :
-                    (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Listo para jugar");
-                drawText(r, fontSm, status, textX, y + 88, th.textMuted, false, true);
-                const char* badge = isSuspended ? "Continuar" : (i == 0 ? "Nuevo" : "Abrir");
-                const int badgeW = isSuspended ? 84 : 58;
-                fillRoundedRect(r, listX + listW - badgeW - 12, y + 10, badgeW, 21, 11,
-                                isSuspended ? SDL_Color{31, 176, 102, 255} : th.focusGlow);
-                drawText(r, fontSm, badge, listX + listW - badgeW / 2 - 12, y + 20,
-                         th.textPrimary, true, true);
-                fillRoundedRect(r, listX + listW - 48, y + 59, 30, 30, 15, {38, 196, 112, 255});
-                drawMaterialIcon(r, iconFont, "play_arrow", listX + listW - 33, y + 74,
-                                 {12, 26, 19, 255}, expand, 19);
-            } else {
-                drawTextRight(r, fontSm, type, listX + listW - 16, y + 14, th.textMuted);
-            }
-            rowY += rowH + 5;
+            fillRoundedRect(r, 54, 286, 58, 19, 10, th.focusGlow);
+            drawText(r, fontSm, type, 83, 296, th.textPrimary, true, true);
+            drawText(r, fontSm, isSuspended ? "PortMaster · Suspendido · listo para continuar" :
+                     (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Listo para jugar"),
+                     54, 311, th.textMuted, false, true);
         }
         const char* tabLabels[] = {"Toda la librería 24", "Volver a jugar", "Apps"};
         const int tabWidths[] = {172, 142, 76};

@@ -1918,9 +1918,6 @@ int main(int argc, char* argv[]) {
                         } else if (home.dockIdx == -1 && home.filterFocus >= 0) {
                             home.filterFocus = -1;
                             home.selectedIdx = 0;
-                        } else if (home.dockIdx == -1 && count > 0 && home.selectedIdx + 1 < count) {
-                            ++home.selectedIdx;
-                            home.ensureVisible(home.selectedIdx, count);
                         } else if (home.dockIdx == -1 && count > 0) {
                             home.filterFocus = 0;
                         }
@@ -1932,9 +1929,6 @@ int main(int argc, char* argv[]) {
                             home.dockIdx = -1;
                         } else if (home.dockIdx != -1) {
                             home.dockIdx = -1;
-                        } else if (count > 0 && home.selectedIdx > 0) {
-                            --home.selectedIdx;
-                            home.ensureVisible(home.selectedIdx, count);
                         } else {
                             home.profileFocus = 1;
                         }

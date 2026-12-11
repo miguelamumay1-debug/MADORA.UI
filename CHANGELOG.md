@@ -1,5 +1,10 @@
 # Madora 2 KOKONUT
 
+## Carrusel horizontal de juegos recientes — 11 de diciembre de 2026
+
+- La carátula seleccionada se ensancha horizontalmente desde el lado izquierdo y las siguientes quedan alineadas a su derecha, como en la referencia de Stitch.
+- El ancho cambia con una transición suave al moverse entre juegos; se mantienen la barra superior, pestañas, biblioteca y controles inferiores.
+- La cruceta izquierda y derecha cambia de juego; arriba y abajo lleva el foco entre juegos y pestañas.
 ## Biblioteca vertical con expansión — 11 de diciembre de 2026
 
 - Inicio presenta los juegos y emuladores como una lista vertical de tres filas visibles.
