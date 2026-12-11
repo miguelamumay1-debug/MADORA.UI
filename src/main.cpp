@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <ctime>
 #include <unordered_map>
 
 #ifdef __linux__
@@ -1810,6 +1811,19 @@ int main(int argc, char* argv[]) {
 
             if (state == ScreenState::Home) {
                 auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
+                if (act == NavAction::ScreenshotCombo) {
+                    const std::string dir = cfg.romsRoot + "/madora/screenshots";
+                    std::error_code ec;
+                    fs::create_directories(dir, ec);
+                    const std::string filename = dir + "/Madora-" + std::to_string(static_cast<unsigned long long>(std::time(nullptr))) + ".bmp";
+                    SDL_Surface* frame = SDL_CreateRGBSurfaceWithFormat(0, 640, 480, 32, SDL_PIXELFORMAT_RGBA32);
+                    const bool captured = frame && SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_RGBA32, frame->pixels, frame->pitch) == 0;
+                    const bool saved = captured && !ec && SDL_SaveBMP(frame, filename.c_str()) == 0;
+                    if (frame) SDL_FreeSurface(frame);
+                    showToast(saved ? "Captura guardada en Madora/screenshots" : "No se pudo guardar la captura");
+                    if (saved) audio.play("select"); else audio.play("error");
+                    continue;
+                }
                 int count = static_cast<int>(visible.size());
                 if (notificationsOpen) {
                     const int maxFocus = std::max(0, std::min(7, static_cast<int>(notifications.size()) - 1));

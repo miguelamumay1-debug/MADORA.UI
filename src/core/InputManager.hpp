@@ -41,6 +41,7 @@ enum class NavAction {
     CreateFolderCombo, // FN+Y
     UninstallTrigger,  // Hold FN+R2
     NotificationTap,   // R2 opens the notification center
+    ScreenshotCombo,   // FN + R3 captures the current Madora screen
     QuitCombo          // START+SELECT
 };
 
@@ -48,6 +49,7 @@ class InputManager {
 public:
     bool fnHeld = false;
     bool r2Held = false;
+    bool r3Held = false;
     bool startHeld = false;
     bool selectHeld = false;
     // Press edges stay true for the current poll, even if a quick tap also
@@ -192,6 +194,10 @@ public:
                     onStartSelectPress();
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) { startHeld = true; startPressedThisPoll = true; }
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) { selectHeld = true; selectPressedThisPoll = true; }
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) {
+                    r3Held = true;
+                    if (fnHeld) outActions.push_back(NavAction::ScreenshotCombo);
+                }
                 if (
 #ifdef __linux__
                     evdevs_.empty()
@@ -205,6 +211,7 @@ public:
             } else if (e.type == SDL_CONTROLLERBUTTONUP) {
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) startHeld = false;
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) selectHeld = false;
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) r3Held = false;
             } else if (e.type == SDL_JOYHATMOTION) {
                 if (
 #ifdef __linux__
@@ -439,6 +446,17 @@ private:
                         case 313: // 0x139 HGPIO BTN_TR2 (R2)
                             r2Held = down;
                             if (down && !fnHeld) out.push_back(NavAction::NotificationTap);
+                            break;
+#ifdef BTN_THUMBR
+                        case BTN_THUMBR:
+#endif
+                        case 318: // Right stick click (R3)
+                            r3Held = down;
+                            if (down && fnHeld) out.push_back(NavAction::ScreenshotCombo);
+                            break;
+                        case 318: // BTN_THUMBR / R3
+                            r3Held = down;
+                            if (down && fnHeld) out.push_back(NavAction::ScreenshotCombo);
                             break;
 
                         case 704: // 0x2C0 HBTN_SELECT

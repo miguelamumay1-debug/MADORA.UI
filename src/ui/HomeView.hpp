@@ -208,13 +208,13 @@ public:
         fillRoundedRect(r, 10, 454, 82, 22, 11, th.textPrimary, 1.0f);
         drawText(r, fontSm, "MADORA", 51, 465, th.bgTop, true, true);
         drawText(r, fontSm, "Menú", 100, 465, th.textMuted, false, true);
-        drawText(r, fontSm, "FN + X", 340, 465, th.textPrimary, true, true);
-        drawText(r, fontSm, "Buscar", 367, 465, th.textMuted, false, true);
-        drawText(r, fontSm, "SELECT / B", 448, 465, th.textPrimary, true, true);
-        drawText(r, fontSm, "@Ajustes", 503, 465, th.textMuted, false, true);
-        fillRoundedRect(r, 555, 454, 20, 20, 10, th.focusBorder, 1.0f);
-        drawText(r, fontSm, "A", 565, 464, {255,255,255,255}, true, true);
-        drawText(r, fontSm, "Seleccionar", 580, 465, th.textMuted, false, true);
+        drawText(r, fontSm, "FN + X", 332, 465, th.textPrimary, true, true);
+        drawText(r, fontSm, "Buscar", 359, 465, th.textMuted, false, true);
+        drawText(r, fontSm, "SELECT / B", 432, 465, th.textPrimary, true, true);
+        drawText(r, fontSm, "Ajustes", 493, 465, th.textMuted, false, true);
+        fillRoundedRect(r, 548, 454, 20, 20, 10, th.focusBorder, 1.0f);
+        drawText(r, fontSm, "A", 558, 464, {255,255,255,255}, true, true);
+        drawText(r, fontSm, "Seleccionar", 575, 465, th.textMuted, false, true);
     }
 
     void renderLibraryGrid(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontUi, TTF_Font* iconFont,
@@ -398,21 +398,22 @@ public:
                 const std::vector<std::string>& recentIds = {}) {
         auto items = filteredItems(allItems, pinnedIds, recentIds);
         (void)fontLg; (void)assetsRoot;
-        drawText(r, fontMd, filter == HomeFilter::Home ? "Juegos recientes" : "Emuladores", 8, 67, th.textPrimary, false, true);
-        if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 612, 67, th.focusBorder);
-        const int cardX = 8, cardY = 86;
+        if (filter == HomeFilter::Home) drawText(r, fontMd, "Juegos recientes", 8, 60, th.textPrimary, false, true);
+        else drawText(r, fontMd, "Emuladores", 8, 60, th.textPrimary, false, true);
+        if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 612, 60, th.focusBorder);
+        const int cardX = 8, cardY = 78;
         if (!items.empty() && selectedIdx >= 0 && selectedIdx < static_cast<int>(items.size())) {
             const AppItem& item = items[selectedIdx];
             const float open = easeOutCubic(detailSlideProgress);
-            const int cardW = 104 + static_cast<int>(276.0f * open);
-            const int cardH = 78 + static_cast<int>(80.0f * open);
+            const int cardW = 322, cardH = 142;
             const std::string& artPath = item.coverPath;
             SDL_Texture* art = artPath.empty() ? nullptr : texCache.getRounded(r, artPath, 0.10f);
+            MadoraDesignEngine::drawPanel(r, cardX, cardY, cardW, cardH, 18, false, th);
             fillRoundedRect(r, cardX, cardY, cardW, cardH, 18, th.cardBg, 1.0f);
             if (art) {
                 SDL_SetTextureAlphaMod(art, 255);
                 SDL_Rect area{cardX, cardY, cardW, cardH}; renderTextureFit(r, art, area);
-                fillRoundedRect(r, cardX, cardY, cardW, cardH, 18, {12, 16, 24, 255}, 0.13f);
+                fillRoundedRect(r, cardX + 2, cardY + 2, cardW - 4, cardH - 4, 16, {12, 16, 24, 255}, 0.08f);
             } else {
                 MadoraDesignEngine::drawPanel(r, cardX, cardY, cardW, cardH, 16, false, th);
                 drawMaterialIcon(r, iconFont, materialIconFor(item), cardX + cardW / 2, cardY + cardH / 2,
@@ -421,35 +422,59 @@ public:
             MadoraDesignEngine::drawOutline(r, cardX, cardY, cardW, cardH, 18, th.focusBorder, open * 0.96f);
             const bool thisItemSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
             if (thisItemSuspended && open > 0.45f) {
-                fillRoundedRect(r, 20, 96, 93, 23, 12, {18, 22, 30, 235}, open);
-                drawText(r, fontSm, "Continuar", 66, 108, {255,255,255,255}, true, true, open);
+                fillRoundedRect(r, 18, 87, 82, 21, 11, {18, 22, 30, 235}, open);
+                drawText(r, fontSm, "Continuar", 59, 97, {255,255,255,255}, true, true, open);
             }
-            if (items.size() > 1) {
-                for (int k = 1; k <= 2; ++k) {
-                    const int idx = (selectedIdx + k) % static_cast<int>(items.size());
-                    const int x = 402, y = 88 + (k - 1) * 78;
-                    const std::string& nextPath = items[idx].coverPath;
-                    SDL_Texture* next = nextPath.empty() ? nullptr : texCache.getRounded(r, nextPath, 0.14f);
-                    if (next) { SDL_Rect d{x, y, 104, 68}; renderTextureFit(r, next, d); }
-                    else {
-                        MadoraDesignEngine::drawPanel(r, x, y, 104, 68, 12, false, th);
-                        drawMaterialIcon(r, iconFont, materialIconFor(items[idx]), x + 52, y + 34, th.textMuted);
-                    }
+            MadoraDesignEngine::drawOutline(r, cardX, cardY, cardW, cardH, 18, th.focusBorder, 0.96f);
+            for (int k = 1; k <= 3; ++k) {
+                const int x = 344, y = 78 + (k - 1) * 48;
+                const int idx = items.empty() ? 0 : (selectedIdx + k) % static_cast<int>(items.size());
+                const std::string& nextPath = items.empty() ? item.coverPath : items[idx].coverPath;
+                SDL_Texture* next = nextPath.empty() ? nullptr : texCache.getRounded(r, nextPath, 0.16f);
+                MadoraDesignEngine::drawPanel(r, x, y, 88, 42, 12, false, th);
+                if (next) { SDL_Rect d{x, y, 88, 42}; renderTextureFit(r, next, d); }
+                else drawMaterialIcon(r, iconFont, items.empty() ? "videogame_asset" : materialIconFor(items[idx]), x + 44, y + 21, th.textMuted, 1.0f, 26);
+                if (k == 1) {
+                    fillRoundedRect(r, x + 3, y + 3, 38, 15, 8, {20, 24, 35, 230});
+                    drawText(r, fontSm, "Nuevo", x + 22, y + 10, {255,255,255,255}, true, true);
                 }
             }
             const int slide = static_cast<int>((1.0f - open) * detailSlideDirection * 12.0f);
-            drawMaterialIcon(r, iconFont, "play_arrow", 22 + slide, 274, th.focusBorder, open);
+            fillRoundedRect(r, 8, 237, 30, 30, 15, {38, 196, 112, 255});
+            drawMaterialIcon(r, iconFont, "play_arrow", 23, 252, {12, 26, 19, 255}, open, 19);
             std::string type = item.kind == ItemKind::PortGame ? "Port" : item.kind == ItemKind::EmulatorSystem ? "Emulador" :
                                item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
-            drawText(r, fontMd, item.title, 48 + slide, 260, th.textPrimary, false, true, open);
-            fillRoundedRect(r, 48 + slide, 280, 68, 19, 9, th.focusGlow, open);
-            drawText(r, fontSm, type, 82 + slide, 289, th.textPrimary, true, true, open);
+            drawText(r, fontMd, item.title, 48 + slide, 244, th.textPrimary, false, true, open);
+            fillRoundedRect(r, 48 + slide, 256, 68, 19, 9, th.focusGlow, open);
+            drawText(r, fontSm, type, 82 + slide, 265, th.textPrimary, true, true, open);
             drawText(r, fontSm, item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" :
                      (thisItemSuspended ? "Partida suspendida · Continuar" : "Listo para jugar"),
-                     48 + slide, 301, th.textMuted, false, true, open);
+                     48 + slide, 285, th.textMuted, false, true, open);
         } else {
-            MadoraDesignEngine::drawPanel(r, cardX, cardY, 380, 158, 18, false, th);
-            drawText(r, fontSm, "Tus juegos aparecerán aquí", cardX + 190, cardY + 79, th.textMuted, true, true);
+            MadoraDesignEngine::drawPanel(r, cardX, cardY, 322, 142, 18, false, th);
+            drawText(r, fontSm, "Tus juegos aparecerán aquí", cardX + 161, cardY + 71, th.textMuted, true, true);
+        }
+        const char* tabLabels[] = {"Toda la librería 24", "Volver a jugar", "Apps"};
+        const int tabWidths[] = {172, 142, 76};
+        int tabX = (640 - (172 + 142 + 76 + 16)) / 2;
+        for (int i = 0; i < 3; ++i) {
+            const bool active = libraryFilterIdx == i;
+            MadoraDesignEngine::drawChip(r, tabX, 320, tabWidths[i], 27, active, th, 1.0f, filterFocus == i);
+            drawText(r, fontSm, tabLabels[i], tabX + tabWidths[i] / 2, 333,
+                     active ? th.textPrimary : th.textMuted, true, true);
+            tabX += tabWidths[i] + 8;
+        }
+        drawText(r, fontSm, "De tu biblioteca", 8, 366, th.textPrimary, false, true);
+        const int tileCount = std::min(4, static_cast<int>(allItems.size()));
+        for (int i = 0; i < tileCount; ++i) {
+            const int x = 8 + i * 156;
+            MadoraDesignEngine::drawPanel(r, x, 379, 148, 60, 16, false, th);
+            const auto& entry = allItems[i];
+            SDL_Texture* thumb = entry.coverPath.empty() ? nullptr : texCache.getRounded(r, entry.coverPath, 0.15f);
+            if (thumb) { SDL_Rect d{x + 7, 386, 46, 46}; renderTextureFit(r, thumb, d); }
+            else drawMaterialIcon(r, iconFont, materialIconFor(entry), x + 30, 409, th.focusBorder, 1.0f, 24);
+            drawText(r, fontSm, entry.title, x + 60, 397, th.textPrimary, false, true);
+            drawText(r, fontSm, entry.subtitle.empty() ? "Biblioteca" : entry.subtitle, x + 60, 418, th.textMuted, false, true);
         }
         renderBottomBar(r, fontSm, th);
     }
