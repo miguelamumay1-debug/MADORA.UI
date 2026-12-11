@@ -637,6 +637,8 @@ int main(int argc, char* argv[]) {
     int updateCheckStatus = 0; // 0 idle, 1 checking, 2 current, 3 available, 4 offline, 5 error
     int updateCheckPid = -1;
     std::string updateCheckVersion;
+    std::string updateCheckMessage;
+    float updateCheckElapsed = 0.0f;
     std::string updateCheckStatePath = cfg.romsRoot + "/madora/update-check.txt";
     std::vector<std::string> notifications = {"Madora 2 KOKONUT está lista"};
     std::string pendingLaunchCmd;
@@ -672,13 +674,15 @@ int main(int argc, char* argv[]) {
         std::error_code ec;
         fs::remove(updateCheckStatePath, ec);
         updateCheckVersion.clear();
+        updateCheckMessage.clear();
+        updateCheckElapsed = 0.0f;
         updateCheckStatus = 1;
         notifications.insert(notifications.begin(), "Buscando actualizaciones de Madora");
         if (notifications.size() > 12) notifications.resize(12);
 #ifdef __linux__
         updateCheckPid = fork();
         if (updateCheckPid == 0) {
-            execl("/bin/bash", "bash", checker.c_str(), static_cast<char*>(nullptr));
+            execl("/bin/bash", "bash", checker.c_str(), cfg.romsRoot.c_str(), static_cast<char*>(nullptr));
             _exit(127);
         }
         if (updateCheckPid < 0) {
@@ -687,6 +691,8 @@ int main(int argc, char* argv[]) {
         }
 #else
         updateCheckStatus = 4;
+        updateCheckMessage = "El buscador de actualizaciones solo está disponible en la consola Madora.";
+        showToast(updateCheckMessage);
 #endif
     };
 
@@ -695,28 +701,45 @@ int main(int argc, char* argv[]) {
         if (updateCheckPid <= 0) return;
         int childStatus = 0;
         const pid_t done = waitpid(updateCheckPid, &childStatus, WNOHANG);
-        if (done == 0) return;
+        if (done == 0) {
+            updateCheckElapsed += 1.0f / 60.0f;
+            if (updateCheckElapsed > 40.0f) {
+                kill(updateCheckPid, SIGTERM);
+                waitpid(updateCheckPid, nullptr, 0);
+                updateCheckPid = -1;
+                updateCheckStatus = 5;
+                updateCheckMessage = "GitHub tardó demasiado en responder. Comprueba Wi-Fi e inténtalo otra vez.";
+                notifications.insert(notifications.begin(), updateCheckMessage);
+                showToast(updateCheckMessage);
+            }
+            return;
+        }
         updateCheckPid = -1;
         std::ifstream result(updateCheckStatePath);
         std::string resultName;
         std::getline(result, resultName);
         std::getline(result, updateCheckVersion);
+        std::getline(result, updateCheckMessage);
         if (resultName == "available") {
             updateCheckStatus = 3;
-            notifications.insert(notifications.begin(), "Hay una actualización de Madora disponible");
-            showToast("Actualización disponible; vuelve a pulsar Buscar en Ajustes para instalar");
+            updateCheckMessage = "Hay una actualización disponible: " + updateCheckVersion;
+            notifications.insert(notifications.begin(), updateCheckMessage);
+            showToast("Actualización " + updateCheckVersion + " disponible; pulsa Y para instalar");
         } else if (resultName == "current") {
             updateCheckStatus = 2;
-            notifications.insert(notifications.begin(), "Madora está actualizada");
-            showToast("Madora ya está actualizada");
+            updateCheckMessage = "Madora ya está actualizada (" + updateCheckVersion + ").";
+            notifications.insert(notifications.begin(), updateCheckMessage);
+            showToast(updateCheckMessage);
         } else if (resultName == "offline") {
             updateCheckStatus = 4;
-            notifications.insert(notifications.begin(), "Sin conexión para buscar actualizaciones");
-            showToast("Sin conexión; inténtalo de nuevo desde Ajustes");
+            if (updateCheckMessage.empty()) updateCheckMessage = "No se pudo conectar con GitHub. Comprueba Wi-Fi.";
+            notifications.insert(notifications.begin(), updateCheckMessage);
+            showToast(updateCheckMessage);
         } else {
             updateCheckStatus = 5;
-            notifications.insert(notifications.begin(), "No se pudo comprobar la actualización");
-            showToast("No se pudo comprobar la actualización");
+            if (updateCheckMessage.empty()) updateCheckMessage = "No se pudo leer el resultado de GitHub.";
+            notifications.insert(notifications.begin(), updateCheckMessage);
+            showToast(updateCheckMessage);
         }
         if (notifications.size() > 12) notifications.resize(12);
 #endif

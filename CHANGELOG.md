@@ -2,6 +2,12 @@
 
 **Nombre de publicación: KOKONUT 2**
 
+## Buscador de actualizaciones — 11 de diciembre de 2026
+
+- El verificador recibe la ruta EASYROMS activa, tanto si la consola usa `/roms` como `/roms2`.
+- La búsqueda espera hasta 35 segundos una respuesta de GitHub y explica si hay una versión nueva, si Madora ya está actualizada o si no hubo conexión.
+- Si el servidor tarda demasiado o no se puede leer el resultado, Ajustes y Notificaciones muestran un mensaje útil en lugar de quedarse sin respuesta.
+
 ## Ajuste visual de navegación — 10 de diciembre de 2026
 
 - La barra superior ahora concentra búsqueda, ajustes, notificaciones, Wi-Fi, batería, hora y perfil en una fila compacta.
