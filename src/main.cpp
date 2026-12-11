@@ -1915,13 +1915,14 @@ int main(int argc, char* argv[]) {
                     case NavAction::Down:
                         if (home.profileFocus) {
                             home.profileFocus = 0;
-                        } else if (home.dockIdx == -1) {
-                            appsDrawerIdx = 0;
-                            subPopupIsDrawer = true;
-                            home.drawerScrollY.snap(0.0f);
-                            home.ensureDrawerVisible(appsDrawerIdx, static_cast<int>(drawerItems.size()), 1);
-                            subPopup.open();
-                            state = ScreenState::AppsDrawer;
+                        } else if (home.dockIdx == -1 && home.filterFocus >= 0) {
+                            home.filterFocus = -1;
+                            home.selectedIdx = 0;
+                        } else if (home.dockIdx == -1 && count > 0 && home.selectedIdx + 1 < count) {
+                            ++home.selectedIdx;
+                            home.ensureVisible(home.selectedIdx, count);
+                        } else if (home.dockIdx == -1 && count > 0) {
+                            home.filterFocus = 0;
                         }
                         audio.play("move");
                         break;
@@ -1931,6 +1932,9 @@ int main(int argc, char* argv[]) {
                             home.dockIdx = -1;
                         } else if (home.dockIdx != -1) {
                             home.dockIdx = -1;
+                        } else if (count > 0 && home.selectedIdx > 0) {
+                            --home.selectedIdx;
+                            home.ensureVisible(home.selectedIdx, count);
                         } else {
                             home.profileFocus = 1;
                         }

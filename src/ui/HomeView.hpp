@@ -38,6 +38,7 @@ public:
     float bgSlideProgress = 1.0f;
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
+    AnimValue rowExpansions[128];
 
     void initAnims() {
         scrollX.snap(0.0f);
@@ -53,6 +54,8 @@ public:
             cardScales[i].speed = 36.0f;
             cardLifts[i].snap(0.0f);
             cardLifts[i].speed = 34.0f;
+            rowExpansions[i].snap(0.0f);
+            rowExpansions[i].speed = 12.0f;
         }
     }
 
@@ -121,8 +124,10 @@ public:
             bool foc = (dockIdx == -1 && !profileFocus && i == selectedIdx);
             cardScales[i].target = 1.0f;
             cardLifts[i].target = 0.0f;
+            rowExpansions[i].target = foc ? 1.0f : 0.0f;
             cardScales[i].update(dt);
             cardLifts[i].update(dt);
+            rowExpansions[i].update(dt);
         }
 
         // Dynamic background crossfade when focused card changes
@@ -401,58 +406,60 @@ public:
         if (filter == HomeFilter::Home) drawText(r, fontMd, "Juegos recientes", 8, 60, th.textPrimary, false, true);
         else drawText(r, fontMd, "Emuladores", 8, 60, th.textPrimary, false, true);
         if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 612, 60, th.focusBorder);
-        const int cardX = 8, cardY = 78;
-        if (!items.empty() && selectedIdx >= 0 && selectedIdx < static_cast<int>(items.size())) {
-            const AppItem& item = items[selectedIdx];
-            const float open = easeOutCubic(detailSlideProgress);
-            const int cardW = 322, cardH = 142;
-            const std::string& artPath = item.coverPath;
-            SDL_Texture* art = artPath.empty() ? nullptr : texCache.getRounded(r, artPath, 0.10f);
-            MadoraDesignEngine::drawPanel(r, cardX, cardY, cardW, cardH, 18, false, th);
-            fillRoundedRect(r, cardX, cardY, cardW, cardH, 18, th.cardBg, 1.0f);
+        const int listX = 8, listY = 78, listW = 624;
+        const int first = std::max(0, std::min(selectedIdx - 1, static_cast<int>(items.size()) - 3));
+        const int last = std::min(static_cast<int>(items.size()), first + 3);
+        float rowY = static_cast<float>(listY);
+        if (items.empty()) {
+            MadoraDesignEngine::drawPanel(r, listX, listY, listW, 52, 16, false, th);
+            drawText(r, fontSm, "Tus juegos aparecerán aquí", listX + 18, listY + 18, th.textMuted, false, true);
+        }
+        for (int i = first; i < last; ++i) {
+            const AppItem& item = items[i];
+            const bool focused = i == selectedIdx;
+            const float expand = i < 128 ? easeOutCubic(rowExpansions[i].current) : (focused ? 1.0f : 0.0f);
+            const int rowH = 44 + static_cast<int>(74.0f * expand);
+            const int y = static_cast<int>(rowY);
+            MadoraDesignEngine::drawPanel(r, listX, y, listW, rowH, 16, focused, th);
+            const std::string& imagePath = item.coverPath;
+            SDL_Texture* art = imagePath.empty() ? nullptr : texCache.getRounded(r, imagePath, 0.16f);
+            const int artSize = 34 + static_cast<int>(50.0f * expand);
+            const int artX = 18, artY = y + (rowH - artSize) / 2;
             if (art) {
-                SDL_SetTextureAlphaMod(art, 255);
-                SDL_Rect area{cardX, cardY, cardW, cardH}; renderTextureFit(r, art, area);
-                fillRoundedRect(r, cardX + 2, cardY + 2, cardW - 4, cardH - 4, 16, {12, 16, 24, 255}, 0.08f);
+                SDL_Rect dst{artX, artY, artSize, artSize};
+                renderTextureFit(r, art, dst);
             } else {
-                MadoraDesignEngine::drawPanel(r, cardX, cardY, cardW, cardH, 16, false, th);
-                drawMaterialIcon(r, iconFont, materialIconFor(item), cardX + cardW / 2, cardY + cardH / 2,
-                                 th.focusBorder, open);
+                drawMaterialIcon(r, iconFont, materialIconFor(item), artX + artSize / 2,
+                                 artY + artSize / 2, focused ? th.focusBorder : th.textMuted, 1.0f,
+                                 focused ? 48 : 24);
             }
-            MadoraDesignEngine::drawOutline(r, cardX, cardY, cardW, cardH, 18, th.focusBorder, open * 0.96f);
-            const bool thisItemSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
-            if (thisItemSuspended && open > 0.45f) {
-                fillRoundedRect(r, 18, 87, 82, 21, 11, {18, 22, 30, 235}, open);
-                drawText(r, fontSm, "Continuar", 59, 97, {255,255,255,255}, true, true, open);
+            const int textX = 66 + static_cast<int>(52.0f * expand);
+            const int titleY = y + 13 + static_cast<int>(8.0f * expand);
+            drawText(r, expand > 0.45f ? fontMd : fontSm, item.title, textX, titleY,
+                     focused ? th.textPrimary : th.textMuted, false, true);
+            std::string type = item.kind == ItemKind::PortGame ? "Port" :
+                item.kind == ItemKind::EmulatorSystem ? "Emulador" :
+                item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
+            if (focused && expand > 0.04f) {
+                fillRoundedRect(r, textX, y + 48, 64, 20, 10, th.focusGlow);
+                drawText(r, fontSm, type, textX + 32, y + 58, th.textPrimary, true, true);
+                const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
+                const std::string status = isSuspended ? "Suspendido · listo para continuar" :
+                    (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Listo para jugar");
+                drawText(r, fontSm, status, textX, y + 88, th.textMuted, false, true);
+                const char* badge = isSuspended ? "Continuar" : (i == 0 ? "Nuevo" : "Abrir");
+                const int badgeW = isSuspended ? 84 : 58;
+                fillRoundedRect(r, listX + listW - badgeW - 12, y + 10, badgeW, 21, 11,
+                                isSuspended ? SDL_Color{31, 176, 102, 255} : th.focusGlow);
+                drawText(r, fontSm, badge, listX + listW - badgeW / 2 - 12, y + 20,
+                         th.textPrimary, true, true);
+                fillRoundedRect(r, listX + listW - 48, y + 59, 30, 30, 15, {38, 196, 112, 255});
+                drawMaterialIcon(r, iconFont, "play_arrow", listX + listW - 33, y + 74,
+                                 {12, 26, 19, 255}, expand, 19);
+            } else {
+                drawTextRight(r, fontSm, type, listX + listW - 16, y + 14, th.textMuted);
             }
-            MadoraDesignEngine::drawOutline(r, cardX, cardY, cardW, cardH, 18, th.focusBorder, 0.96f);
-            for (int k = 1; k <= 3; ++k) {
-                const int x = 344, y = 78 + (k - 1) * 48;
-                const int idx = items.empty() ? 0 : (selectedIdx + k) % static_cast<int>(items.size());
-                const std::string& nextPath = items.empty() ? item.coverPath : items[idx].coverPath;
-                SDL_Texture* next = nextPath.empty() ? nullptr : texCache.getRounded(r, nextPath, 0.16f);
-                MadoraDesignEngine::drawPanel(r, x, y, 88, 42, 12, false, th);
-                if (next) { SDL_Rect d{x, y, 88, 42}; renderTextureFit(r, next, d); }
-                else drawMaterialIcon(r, iconFont, items.empty() ? "videogame_asset" : materialIconFor(items[idx]), x + 44, y + 21, th.textMuted, 1.0f, 26);
-                if (k == 1) {
-                    fillRoundedRect(r, x + 3, y + 3, 38, 15, 8, {20, 24, 35, 230});
-                    drawText(r, fontSm, "Nuevo", x + 22, y + 10, {255,255,255,255}, true, true);
-                }
-            }
-            const int slide = static_cast<int>((1.0f - open) * detailSlideDirection * 12.0f);
-            fillRoundedRect(r, 8, 237, 30, 30, 15, {38, 196, 112, 255});
-            drawMaterialIcon(r, iconFont, "play_arrow", 23, 252, {12, 26, 19, 255}, open, 19);
-            std::string type = item.kind == ItemKind::PortGame ? "Port" : item.kind == ItemKind::EmulatorSystem ? "Emulador" :
-                               item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
-            drawText(r, fontMd, item.title, 48 + slide, 244, th.textPrimary, false, true, open);
-            fillRoundedRect(r, 48 + slide, 256, 68, 19, 9, th.focusGlow, open);
-            drawText(r, fontSm, type, 82 + slide, 265, th.textPrimary, true, true, open);
-            drawText(r, fontSm, item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" :
-                     (thisItemSuspended ? "Partida suspendida · Continuar" : "Listo para jugar"),
-                     48 + slide, 285, th.textMuted, false, true, open);
-        } else {
-            MadoraDesignEngine::drawPanel(r, cardX, cardY, 322, 142, 18, false, th);
-            drawText(r, fontSm, "Tus juegos aparecerán aquí", cardX + 161, cardY + 71, th.textMuted, true, true);
+            rowY += rowH + 5;
         }
         const char* tabLabels[] = {"Toda la librería 24", "Volver a jugar", "Apps"};
         const int tabWidths[] = {172, 142, 76};

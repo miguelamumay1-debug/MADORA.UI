@@ -1,5 +1,10 @@
 # Madora 2 KOKONUT
 
+## Biblioteca vertical con expansión — 11 de diciembre de 2026
+
+- Inicio presenta los juegos y emuladores como una lista vertical de tres filas visibles.
+- La cruceta arriba y abajo recorre la lista; al llegar al final se puede cambiar de pestaña. Ya no abre la Biblioteca al pulsar abajo.
+- La fila enfocada se expande con animación y la carátula crece junto con el panel; al cambiar de selección, la fila anterior se contrae suavemente.
 **Nombre de publicación: KOKONUT 2**
 
 ## Buscador de actualizaciones — 11 de diciembre de 2026
