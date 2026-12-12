@@ -1323,7 +1323,7 @@ int main(int argc, char* argv[]) {
 
             if (state == ScreenState::BootIntro) {
                 if ((act == NavAction::A || act == NavAction::Start) && bootTimer > 0.5f) {
-                    bootTimer = 2.6f;
+                    bootTimer = 2.0f;
                 }
                 continue;
             }
@@ -1890,7 +1890,7 @@ int main(int argc, char* argv[]) {
                             home.libraryFilterIdx = home.filterFocus;
                             home.selectedIdx = 0;
                         } else if (home.dockIdx != -1) {
-                            home.dockIdx = (home.dockIdx - 1 + 6) % 6;
+                            home.dockIdx = (home.dockIdx - 1 + 5) % 5;
                         } else if (!home.profileFocus) {
                             if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
                             home.ensureVisible(home.selectedIdx, count);
@@ -1903,7 +1903,7 @@ int main(int argc, char* argv[]) {
                             home.libraryFilterIdx = home.filterFocus;
                             home.selectedIdx = 0;
                         } else if (home.dockIdx != -1) {
-                            home.dockIdx = (home.dockIdx + 1) % 6;
+                            home.dockIdx = (home.dockIdx + 1) % 5;
                         } else if (home.profileFocus) {
                             home.profileFocus = 0;
                         } else {
@@ -1918,8 +1918,8 @@ int main(int argc, char* argv[]) {
                         } else if (home.dockIdx == -1 && home.filterFocus >= 0) {
                             home.filterFocus = -1;
                             home.selectedIdx = 0;
-                        } else if (home.dockIdx == -1 && count > 0) {
-                            home.filterFocus = 0;
+                        } else if (home.dockIdx == -1) {
+                            home.dockIdx = 0;
                         }
                         audio.play("move");
                         break;
@@ -1954,6 +1954,15 @@ int main(int argc, char* argv[]) {
                         audio.play("select");
                         enterLockscreen();
                         break;
+                    case NavAction::X:
+                        audio.play("select");
+                        appsDrawerIdx = 0;
+                        subPopupIsDrawer = true;
+                        home.drawerScrollY.snap(0.0f);
+                        home.ensureDrawerVisible(appsDrawerIdx, static_cast<int>(drawerItems.size()), 1);
+                        subPopup.open();
+                        state = ScreenState::AppsDrawer;
+                        break;
                     case NavAction::Y:
                         if (home.dockIdx == -1 && !home.profileFocus && home.selectedIdx < count && visible[home.selectedIdx].id != "apps_drawer") {
                             const auto& item = visible[home.selectedIdx];
@@ -1972,18 +1981,26 @@ int main(int argc, char* argv[]) {
                         break;
                     case NavAction::Start:
                         audio.play("select");
-                        settings.buildCategories(cfg, audio, cfg.romsRoot);
-                        settings.anim.open();
-                        state = ScreenState::Settings;
+                        appsDrawerIdx = 0;
+                        subPopupIsDrawer = true;
+                        home.drawerScrollY.snap(0.0f);
+                        home.ensureDrawerVisible(appsDrawerIdx, static_cast<int>(drawerItems.size()), 1);
+                        subPopup.open();
+                        state = ScreenState::AppsDrawer;
                         break;
                     case NavAction::SearchCombo:
-                        if (home.dockIdx == -1 && !home.profileFocus && home.selectedIdx >= 0 && home.selectedIdx < count && visible[home.selectedIdx].id != "apps_drawer") {
-                            targetIconId = visible[home.selectedIdx].id;
-                            customizeItemTitle = visible[home.selectedIdx].title;
-                            customizePickerChoice = 0;
-                            customizePickerOpen = true;
-                            audio.play("select");
-                        } else { showToast("Selecciona primero una app o emulador"); audio.play("error"); }
+                        audio.play("select");
+                        keyboard.open("Buscar juegos, ports y sistemas", home.searchQuery, false,
+                            [&](const std::string& query) {
+                                home.searchQuery = query;
+                                home.filter = HomeFilter::Home;
+                                home.libraryFilterIdx = 0;
+                                home.selectedIdx = 0;
+                                home.dockIdx = -1;
+                                home.profileFocus = 0;
+                                state = ScreenState::Home;
+                            },
+                            nullptr);
                         break;
                     case NavAction::CreateFolderCombo:
                         audio.play("select");
@@ -2020,8 +2037,9 @@ int main(int argc, char* argv[]) {
                             home.filterFocus = -1;
                             home.dockIdx = -1;
                             audio.play("select");
-                        } else if (home.profileFocus) {
+                        } else if (home.profileFocus || home.dockIdx == 0) {
                             audio.play("select");
+                            home.dockIdx = -1;
                             usersList = scanUsers(usersDir);
                             if (usersList.empty()) usersList.push_back("m");
                             userAvatarPaths = scanUserAvatars(usersDir, usersList);
@@ -2055,26 +2073,23 @@ int main(int argc, char* argv[]) {
                             state = ScreenState::Settings;
                         } else if (home.dockIdx == 3) {
                             audio.play("select");
-                            filesView.open(cfg.romsRoot);
-                            state = ScreenState::Files;
+                            settings.buildCategories(cfg, audio, cfg.romsRoot);
+                            for (int i = 0; i < static_cast<int>(settings.categories.size()); ++i)
+                                if (settings.categories[i].id == "controllers") settings.selectedCat = i;
+                            settings.anim.open();
+                            state = ScreenState::Settings;
                         } else if (home.dockIdx == 2) {
                             audio.play("select");
-                            openMusicPlayer();
-                        } else if (home.dockIdx == 5) {
-                            audio.play("select");
-                            home.editMode = !home.editMode;
-                            home.grabIdx = -1;
+                            const std::string capturesPath = cfg.romsRoot + "/madora/screenshots";
+                            std::error_code captureEc;
+                            fs::create_directories(capturesPath, captureEc);
+                            if (captureEc) showToast("No se pudo abrir el álbum de capturas");
+                            else { filesView.openGallery(capturesPath); state = ScreenState::Files; }
                         } else if (home.dockIdx == 1) {
                             audio.play("select");
                             store.refreshCatalog(cfg.portsDirectory);
                             store.anim.open();
                             state = ScreenState::Store;
-                        } else if (home.dockIdx == 0) {
-                            audio.play("select");
-                            home.filter = HomeFilter::Home;
-                            home.dockIdx = -1;
-                            home.selectedIdx = 0;
-                            home.scrollX.snap(0.0f);
                         } else if (home.dockIdx == -1 && home.selectedIdx < count) {
                             const auto& chosen = visible[home.selectedIdx];
                             if (chosen.id == "apps_drawer") {
@@ -2383,7 +2398,7 @@ int main(int argc, char* argv[]) {
 
         if (state == ScreenState::BootIntro) {
             bootTimer += dt;
-            if (bootTimer >= 3.0f) {
+            if (bootTimer >= 2.6f) {
                 audio.startBgm();
                 if (isFirstBoot) {
                     lockView.setOobeStep(0);
@@ -2529,43 +2544,22 @@ int main(int argc, char* argv[]) {
 
         // Render
         if (state == ScreenState::BootIntro) {
-            SDL_SetRenderDrawColor(renderer, 8, 12, 22, 255);
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
-            if (bootTimer < 1.12f) {
-                const float phase = clamp01(bootTimer / 1.12f);
-                const float fadeIn = clamp01(bootTimer / 0.28f);
-                const float fadeOut = 1.0f - clamp01((bootTimer - 0.78f) / 0.34f);
-                const float fade = fadeIn * fadeOut;
-                const float scale = 0.78f + 0.22f * easeOutCubic(phase);
-                SDL_Texture* r36s = texCache.get(renderer, assetsRoot + "/icons/r36s_logo.png");
-                if (r36s) {
-                    // The source includes generous negative space, so keep its
-                    // original ratio and animate it as a centered logo card.
-                    int w = static_cast<int>(360 * scale);
-                    int h = static_cast<int>(270 * scale);
-                    SDL_SetTextureAlphaMod(r36s, static_cast<Uint8>(255 * fade));
-                    SDL_Rect dst{320 - w / 2, 240 - h / 2, w, h};
-                    SDL_RenderCopy(renderer, r36s, nullptr, &dst);
-                } else {
-                    drawText(renderer, fontLg, "R36S", 320, 240, {245, 248, 255, 255}, true, true, fade);
-                }
-            } else {
-                const float t = bootTimer - 1.12f;
-                const float fadeIn = clamp01(t / 0.52f);
-                const float fadeOut = 1.0f - clamp01((bootTimer - 2.62f) / 0.35f);
-                const float scale = 0.92f + 0.08f * easeOutCubic(clamp01(t / 0.6f));
-                SDL_Texture* wm = texCache.get(renderer, assetsRoot + "/icons/madora_wordmark_light.png");
-                if (!wm) wm = texCache.get(renderer, assetsRoot + "/icons/madora_wordmark.png");
-                if (wm) {
-                    int w = static_cast<int>(248 * scale);
-                    int h = static_cast<int>(38 * scale);
-                    SDL_SetTextureAlphaMod(wm, static_cast<Uint8>(255 * fadeIn * fadeOut));
-                    SDL_Rect dst{320 - w / 2, 219 - h / 2, w, h};
-                    SDL_RenderCopy(renderer, wm, nullptr, &dst);
-                }
-                drawText(renderer, fontSm, "powered by madorA", 320, 257,
-                         {220, 228, 241, 255}, true, true, fadeIn * fadeOut);
-            }
+            const float fadeIn = clamp01(bootTimer / 0.42f);
+            const float fadeOut = 1.0f - clamp01((bootTimer - 2.08f) / 0.42f);
+            const float fade = fadeIn * fadeOut;
+            const float scale = 0.96f + 0.04f * easeOutCubic(fadeIn);
+            SDL_Texture* r36s = texCache.get(renderer, assetsRoot + "/icons/r36s_logo.png");
+            if (r36s) {
+                SDL_SetTextureAlphaMod(r36s, static_cast<Uint8>(255 * fade));
+                SDL_Rect dst{0, 0, static_cast<int>(640 * scale), static_cast<int>(480 * scale)};
+                dst.x = (640 - dst.w) / 2;
+                dst.y = (480 - dst.h) / 2;
+                SDL_RenderCopy(renderer, r36s, nullptr, &dst);
+                SDL_SetTextureAlphaMod(r36s, 255);
+            } else drawText(renderer, fontLg, "R36S", 320, 220, {245, 248, 255, 255}, true, true, fade);
+            drawText(renderer, fontSm, "Powered by", 320, 292, {220, 228, 241, 255}, true, true, fade);
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
@@ -2607,8 +2601,12 @@ int main(int argc, char* argv[]) {
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
+            if (state == ScreenState::Home || (state == ScreenState::ReturningFadeIn && returnTargetState == ScreenState::Home)) {
+                home.renderDynamicBackground(renderer, texCache, theme);
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.45f);
+            }
             if (state != ScreenState::AppsDrawer) {
-                home.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle, cfg.recentIds);
+                home.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle, cfg.recentIds, cfg.avatarPath);
             }
             if (state == ScreenState::AppsDrawer || (state == ScreenState::Home && subPopup.active && subPopupIsDrawer)) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
@@ -2687,7 +2685,7 @@ int main(int argc, char* argv[]) {
                 store.render(renderer, texCache, fontLg, fontMd, fontSm, theme, cfg.activeUser);
             }
             if (filesView.anim.active) {
-                filesView.render(renderer, fontLg, fontMd, fontSm, theme);
+                filesView.render(renderer, texCache, fontLg, fontMd, fontSm, theme);
             }
             if (musicView.anim.active) {
                 musicView.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, audio, cfg, assetsRoot);

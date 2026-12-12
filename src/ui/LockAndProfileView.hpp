@@ -35,7 +35,7 @@ public:
 
     LockAndProfileView() {
         for (auto& scale : profileScales) { scale.snap(1.0f); scale.speed = 36.0f; }
-        profileAnim.duration = 0.21f;
+        profileAnim.duration = 0.18f;
     }
 
     void setOobeStep(int step) {
@@ -51,7 +51,7 @@ public:
         oobeStep = step;
         oobeTransition.snap(0.0f);
         oobeTransition.target = 1.0f;
-        oobeTransition.speed = 9.0f;
+        oobeTransition.speed = 7.0f;
     }
 
     void updateOobe(float dt) { oobeTransition.update(dt); }

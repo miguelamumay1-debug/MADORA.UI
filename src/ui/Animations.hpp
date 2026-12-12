@@ -43,7 +43,7 @@ struct PopupTransition {
     float progress = 0.0f; // 0..1
     bool active = false;
     bool closing = false;
-    float duration = 0.19f;
+    float duration = 0.18f;
 
     void open() {
         active = true;

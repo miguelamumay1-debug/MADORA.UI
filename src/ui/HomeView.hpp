@@ -9,6 +9,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <cctype>
 
 namespace madora {
 
@@ -23,6 +24,7 @@ public:
     bool editMode = false;
     int grabIdx = -1;
     int iconSizeMode = 1; // 0=Small, 1=Normal, 2=Large
+    std::string searchQuery;
 
     AnimValue scrollX;
     AnimValue drawerScrollY;
@@ -62,6 +64,16 @@ public:
                                        const std::vector<std::string>& recentIds = {}) const {
         std::vector<AppItem> out;
         for (const auto& item : all) {
+            if (!searchQuery.empty()) {
+                auto lower = [](std::string value) {
+                    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    return value;
+                };
+                const std::string query = lower(searchQuery);
+                if (lower(item.title).find(query) == std::string::npos && lower(item.subtitle).find(query) == std::string::npos) continue;
+                out.push_back(item);
+                continue;
+            }
             if (filter == HomeFilter::Home) {
                 const bool pinned = std::find(pinnedIds.begin(), pinnedIds.end(), item.id) != pinnedIds.end() &&
                                     item.kind != ItemKind::EmulatorSystem;
@@ -117,7 +129,7 @@ public:
             }
         }
         detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 5.5f);
-        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 7.2f);
+        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 5.5f);
 
         for (int i = 0; i < 128 && i < itemCount; ++i) {
             cardScales[i].target = 1.0f;
@@ -128,7 +140,7 @@ public:
 
         // Dynamic background crossfade when focused card changes
         std::string nextBg;
-        if (dockIdx == -1 && !profileFocus && selectedIdx >= 0 && selectedIdx < (int)visibleItems.size()) {
+        if (selectedIdx >= 0 && selectedIdx < (int)visibleItems.size()) {
             if (!visibleItems[selectedIdx].bgPath.empty()) nextBg = visibleItems[selectedIdx].bgPath;
             else if (!visibleItems[selectedIdx].coverPath.empty()) nextBg = visibleItems[selectedIdx].coverPath;
         }
@@ -204,18 +216,17 @@ public:
     }
 
     void renderBottomBar(SDL_Renderer* r, TTF_Font* fontSm, const ThemeColors& th) {
-        fillRoundedRect(r, 0, 448, 640, 32, 0, th.bgTop, 0.98f);
-        fillRoundedRect(r, 0, 448, 640, 1, 0, th.cardBorder, 0.55f);
-        fillRoundedRect(r, 10, 454, 82, 22, 11, th.textPrimary, 1.0f);
-        drawText(r, fontSm, "MADORA", 51, 465, th.bgTop, true, true);
-        drawText(r, fontSm, "Menú", 100, 465, th.textMuted, false, true);
-        drawText(r, fontSm, "FN + X", 332, 465, th.textPrimary, true, true);
-        drawText(r, fontSm, "Buscar", 359, 465, th.textMuted, false, true);
-        drawText(r, fontSm, "SELECT / B", 432, 465, th.textPrimary, true, true);
-        drawText(r, fontSm, "Ajustes", 493, 465, th.textMuted, false, true);
-        fillRoundedRect(r, 548, 454, 20, 20, 10, th.focusBorder, 1.0f);
-        drawText(r, fontSm, "A", 558, 464, {255,255,255,255}, true, true);
-        drawText(r, fontSm, "Seleccionar", 575, 465, th.textMuted, false, true);
+        fillRoundedRect(r, 0, 452, 640, 28, 0, th.bgTop, 0.90f);
+        fillRoundedRect(r, 0, 452, 640, 1, 0, th.cardBorder, 0.32f);
+        fillRoundedRect(r, 10, 455, 74, 20, 10, th.textPrimary, 1.0f);
+        drawText(r, fontSm, "MADORA", 47, 465, th.bgTop, true, true);
+        drawText(r, fontSm, "Menú", 91, 465, th.textMuted, false, true);
+        fillRoundedRect(r, 265, 455, 18, 18, 9, th.focusBorder, 1.0f);
+        drawText(r, fontSm, "A", 274, 464, {255,255,255,255}, true, true);
+        drawText(r, fontSm, "Iniciar", 290, 465, th.textMuted, false, true);
+        fillRoundedRect(r, 364, 455, 26, 18, 9, th.cardBg, 1.0f);
+        drawText(r, fontSm, "+", 377, 464, th.textPrimary, true, true);
+        drawText(r, fontSm, "Opciones", 397, 465, th.textMuted, false, true);
     }
 
     void renderLibraryGrid(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontUi, TTF_Font* iconFont,
@@ -261,22 +272,21 @@ public:
                       const std::string& activeUser, const std::string& clockStr,
                       int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f,
                       int notificationCount = 0) {
-        (void)assetsRoot; (void)fontLg; (void)batteryPct;
-        fillRoundedRect(r, 0, 0, 640, 38, 0, th.bgTop, alphaMul);
-        drawMaterialIcon(r, iconFont, "search", 10, 19, th.textMuted, alphaMul, 16);
-        drawText(r, fontSm, "Buscar juegos, géneros o perfiles...", 24, 19, th.textMuted, false, true, alphaMul);
-        drawMaterialIcon(r, iconFont, "settings", 360, 19, th.textMuted, alphaMul, 16);
-        drawMaterialIcon(r, iconFont, "notifications", 396, 19, notificationCount > 0 ? th.focusBorder : th.textMuted, alphaMul, 16);
-        drawMaterialIcon(r, iconFont, "wifi", 432, 19, wifiOn ? th.textPrimary : th.textMuted, alphaMul, 16);
-        drawMaterialIcon(r, iconFont, "battery_full", 456, 19, th.textPrimary, alphaMul, 16);
-        drawText(r, fontSm, clockStr, 488, 19, th.textPrimary, false, true, alphaMul);
-        fillRoundedRect(r, 0, 37, 640, 1, 0, th.cardBorder, alphaMul * 0.55f);
-        const int headerProfileX = 610;
-        MadoraDesignEngine::drawPanel(r, headerProfileX - 13, 5, 26, 26, 13, profileFocus == 1, th, alphaMul);
+        (void)assetsRoot; (void)fontLg;
+        drawText(r, fontMd, clockStr, 18, 21, th.textPrimary, true, true, alphaMul);
+        drawText(r, fontSm, "Madora", 90, 21, th.textMuted, false, true, alphaMul);
+        drawMaterialIcon(r, iconFont, "brightness_6", 482, 20, th.textMuted, alphaMul, 16);
+        if (notificationCount > 0)
+            drawMaterialIcon(r, iconFont, "notifications", 510, 20, th.focusBorder, alphaMul, 16);
+        drawMaterialIcon(r, iconFont, "wifi", 536, 20, wifiOn ? th.textPrimary : th.textMuted, alphaMul, 16);
+        drawMaterialIcon(r, iconFont, "battery_full", 560, 20, th.focusBorder, alphaMul, 16);
+        drawText(r, fontSm, std::to_string(std::max(0, std::min(100, batteryPct))) + "%", 582, 20, th.textPrimary, false, true, alphaMul);
+        const int headerProfileX = 626;
+        MadoraDesignEngine::drawPanel(r, headerProfileX - 11, 7, 22, 22, 11, profileFocus == 1, th, alphaMul);
         SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
         if (avatar) {
             SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * alphaMul));
-            SDL_Rect avatarRect{headerProfileX - 10, 8, 20, 20};
+            SDL_Rect avatarRect{headerProfileX - 9, 9, 18, 18};
             SDL_RenderCopy(r, avatar, nullptr, &avatarRect);
         } else {
             std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
@@ -396,20 +406,22 @@ public:
                 const ThemeColors& th, const std::vector<AppItem>& allItems, const std::string& assetsRoot,
                 const std::vector<std::string>& pinnedIds,
                 const std::string& suspendedTitle = "",
-                const std::vector<std::string>& recentIds = {}) {
+                const std::vector<std::string>& recentIds = {},
+                const std::string& activeAvatarPath = "") {
         auto items = filteredItems(allItems, pinnedIds, recentIds);
         (void)fontLg; (void)assetsRoot;
-        if (filter == HomeFilter::Home) drawText(r, fontMd, "Juegos recientes", 8, 60, th.textPrimary, false, true);
-        else drawText(r, fontMd, "Emuladores", 8, 60, th.textPrimary, false, true);
-        if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 612, 60, th.focusBorder);
-        const int listX = 8, listY = 78, cardH = 158, miniW = 112, gap = 10, featuredW = 380;
+        if (!searchQuery.empty()) drawText(r, fontSm, "RESULTADOS DE BÚSQUEDA", 12, 62, th.textMuted, true, true);
+        else if (filter == HomeFilter::Home) drawText(r, fontSm, "JUEGOS RECIENTES", 12, 62, th.textMuted, true, true);
+        else drawText(r, fontSm, "EMULADORES", 12, 62, th.textMuted, true, true);
+        if (editMode) drawTextRight(r, fontSm, "A Mover   ·   B Terminar", 612, 62, th.focusBorder);
+        const int listX = 8, listY = 151, cardH = 150, miniW = 92, gap = 8, featuredW = 300;
         const int first = std::max(0, std::min(selectedIdx, static_cast<int>(items.size()) - 1));
         const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first && detailSlideProgress < 1.0f;
         const float motion = transitioning ? easeOutCubic(detailSlideProgress) : 1.0f;
         const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
         if (items.empty()) {
             MadoraDesignEngine::drawPanel(r, listX, listY, 380, cardH, 18, false, th);
-            drawText(r, fontSm, "Tus juegos aparecerán aquí", listX + 190, listY + cardH / 2, th.textMuted, true, true);
+            drawText(r, fontSm, "Tu biblioteca aparecerá aquí", listX + 190, listY + cardH / 2, th.textMuted, true, true);
         }
         const int startSlot = transitioning && direction < 0 ? -1 : 0;
         const int endSlot = transitioning ? (direction > 0 ? 4 : 3) : std::min(3, static_cast<int>(items.size()) - 1);
@@ -465,40 +477,33 @@ public:
             const AppItem& item = items[first];
             const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
             const float textAlpha = static_cast<float>(motion);
-            const int textShift = static_cast<int>((1.0f - motion) * -direction * 16.0f);
-            fillRoundedRect(r, 8, 264, 36, 36, 18, {26, 183, 102, 255}, textAlpha);
-            drawMaterialIcon(r, iconFont, "play_arrow", 26 + textShift, 282, {12, 26, 19, 255}, textAlpha, 22);
-            drawText(r, fontMd, item.title, 54 + textShift, 275, th.textPrimary, false, true, textAlpha);
+            const int textShift = static_cast<int>((1.0f - motion) * -direction * 12.0f);
             std::string type = item.kind == ItemKind::PortGame ? "Port" :
                 item.kind == ItemKind::EmulatorSystem ? "Emulador" :
                 item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
-            fillRoundedRect(r, 54 + textShift, 286, 58, 19, 10, th.focusGlow, textAlpha);
-            drawText(r, fontSm, type, 83 + textShift, 296, th.textPrimary, true, true, textAlpha);
-            drawText(r, fontSm, isSuspended ? "PortMaster · Suspendido · listo para continuar" :
-                     (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Listo para jugar"),
-                     54 + textShift, 311, th.textMuted, false, true, textAlpha);
+            const std::string systemLine = item.subtitle.empty() ? type : type + " · " + item.subtitle;
+            drawText(r, fontSm, systemLine, 14 + textShift, 91, th.focusBorder, true, true, textAlpha);
+            drawText(r, fontLg, item.title, 14 + textShift, 120, th.textPrimary, false, true, textAlpha);
+            drawText(r, fontSm, isSuspended ? "Suspendido · listo para continuar" :
+                     (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Jugado recientemente"),
+                     16 + textShift, 137, th.textMuted, false, true, textAlpha);
+            fillRoundedRect(r, 550, 103, 78, 34, 17, {26, 183, 102, 255}, textAlpha);
+            drawMaterialIcon(r, iconFont, "play_arrow", 568, 120, {10, 34, 20, 255}, textAlpha, 18);
+            drawText(r, fontSm, isSuspended ? "Continuar" : "Jugar", 600, 120, {10, 34, 20, 255}, true, true, textAlpha);
         }
-        const char* tabLabels[] = {"Toda la librería 24", "Volver a jugar", "Apps"};
-        const int tabWidths[] = {172, 142, 76};
-        int tabX = (640 - (172 + 142 + 76 + 16)) / 2;
-        for (int i = 0; i < 3; ++i) {
-            const bool active = libraryFilterIdx == i;
-            MadoraDesignEngine::drawChip(r, tabX, 320, tabWidths[i], 27, active, th, 1.0f, filterFocus == i);
-            drawText(r, fontSm, tabLabels[i], tabX + tabWidths[i] / 2, 333,
-                     active ? th.textPrimary : th.textMuted, true, true);
-            tabX += tabWidths[i] + 8;
-        }
-        drawText(r, fontSm, "De tu biblioteca", 8, 366, th.textPrimary, false, true);
-        const int tileCount = std::min(4, static_cast<int>(allItems.size()));
-        for (int i = 0; i < tileCount; ++i) {
-            const int x = 8 + i * 156;
-            MadoraDesignEngine::drawPanel(r, x, 379, 148, 60, 16, false, th);
-            const auto& entry = allItems[i];
-            SDL_Texture* thumb = entry.coverPath.empty() ? nullptr : texCache.getRounded(r, entry.coverPath, 0.15f);
-            if (thumb) { SDL_Rect d{x + 7, 386, 46, 46}; renderTextureFit(r, thumb, d); }
-            else drawMaterialIcon(r, iconFont, materialIconFor(entry), x + 30, 409, th.focusBorder, 1.0f, 24);
-            drawText(r, fontSm, entry.title, x + 60, 397, th.textPrimary, false, true);
-            drawText(r, fontSm, entry.subtitle.empty() ? "Biblioteca" : entry.subtitle, x + 60, 418, th.textMuted, false, true);
+        const char* navIcons[] = {"person", "storefront", "photo_library", "sports_esports", "settings"};
+        const char* navLabels[] = {"Perfil", "Tienda", "Capturas", "Controles", "Ajustes"};
+        const int centers[] = {182, 250, 320, 390, 458};
+        for (int i = 0; i < 5; ++i) {
+            const bool active = dockIdx == i;
+            fillRoundedRect(r, centers[i] - 17, 382, 34, 34, 17, active ? th.focusGlow : th.cardBg, 0.92f);
+            if (active) MadoraDesignEngine::drawOutline(r, centers[i] - 17, 382, 34, 34, 17, th.focusBorder, 0.85f);
+            if (i == 0 && !activeAvatarPath.empty()) {
+                SDL_Texture* profile = texCache.getRounded(r, activeAvatarPath, 0.49f);
+                if (profile) { SDL_Rect d{centers[i] - 14, 385, 28, 28}; SDL_RenderCopy(r, profile, nullptr, &d); }
+                else drawMaterialIcon(r, iconFont, navIcons[i], centers[i], 399, active ? th.textPrimary : th.textMuted, 1.0f, 21);
+            } else drawMaterialIcon(r, iconFont, navIcons[i], centers[i], 399, active ? th.textPrimary : th.textMuted, 1.0f, 21);
+            if (active) drawText(r, fontSm, navLabels[i], centers[i], 426, th.textPrimary, true, true);
         }
         renderBottomBar(r, fontSm, th);
     }

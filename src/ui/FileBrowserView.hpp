@@ -1,6 +1,7 @@
 #pragma once
 #include "DrawUtils.hpp"
 #include "Animations.hpp"
+#include "TextureCache.hpp"
 #include "../core/AudioManager.hpp"
 #include "../core/InputManager.hpp"
 #include <SDL2/SDL.h>
@@ -24,12 +25,13 @@ struct FileEntry {
 
 class FileBrowserView {
 public:
-    enum class SelectMode { Wallpaper, Avatar, AppIcon, AppBackground, LockScreenWallpaper };
+    enum class SelectMode { Wallpaper, Avatar, AppIcon, AppBackground, LockScreenWallpaper, Gallery };
     PopupTransition anim;
     std::string rootDir = "/roms";
     std::string currentDir = "/roms";
     std::vector<FileEntry> entries;
     int selected = 0;
+    bool galleryPreviewOpen = false;
     SelectMode selectMode = SelectMode::Wallpaper;
     std::string statusHint = "A: Open   Y: Set Image as Wallpaper   B: Back";
 
@@ -42,6 +44,7 @@ public:
 
     void open(const std::string& startDir) {
         selectMode = SelectMode::Wallpaper;
+        galleryPreviewOpen = false;
         statusHint = "A: Abrir   ·   Y: Usar como fondo   ·   B: Volver";
         rootDir = fs::exists(startDir) ? startDir : ".";
         currentDir = rootDir;
@@ -71,6 +74,13 @@ public:
         open(startDir);
         selectMode = SelectMode::LockScreenWallpaper;
         statusHint = "A: Abrir   ·   Y: Usar como fondo de bloqueo   ·   B: Volver";
+    }
+
+    void openGallery(const std::string& startDir) {
+        open(startDir);
+        selectMode = SelectMode::Gallery;
+        galleryPreviewOpen = false;
+        statusHint = "A: Ver captura   ·   B: Volver";
     }
 
     void loadDir() {
@@ -118,12 +128,19 @@ public:
                     } else if (fs::path(item.fullPath).extension() == ".sh") {
                         audio.play("open");
                         if (onRunScript) onRunScript(item.fullPath);
+                    } else if (selectMode == SelectMode::Gallery) {
+                        galleryPreviewOpen = true;
+                        audio.play("select");
                     } else {
                         audio.play("move");
                     }
                 }
                 return true;
             case NavAction::Y:
+                if (selectMode == SelectMode::Gallery) {
+                    audio.play("move");
+                    return true;
+                }
                 if (n > 0 && selected < n && !entries[selected].isDir) {
                     std::string ext = fs::path(entries[selected].fullPath).extension().string();
                     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
@@ -145,7 +162,9 @@ public:
                 return true;
             case NavAction::B: {
                 audio.play("back");
-                if (currentDir != rootDir) {
+                if (galleryPreviewOpen) {
+                    galleryPreviewOpen = false;
+                } else if (currentDir != rootDir) {
                     currentDir = fs::path(currentDir).parent_path().string();
                     if (currentDir.empty()) currentDir = rootDir;
                     loadDir();
@@ -160,16 +179,16 @@ public:
         return true;
     }
 
-    void render(SDL_Renderer* r, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, const ThemeColors& th) {
+    void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, const ThemeColors& th) {
         if (!anim.active) return;
         float a = anim.alpha();
         int offsetY = static_cast<int>(anim.lift());
 
         MadoraDesignEngine::drawBackground(r, th);
-        drawText(r, fontLg, "Files", 32, 58 + offsetY, th.textPrimary, false, false, a);
-        drawText(r, fontSm, currentDir, 120, 68 + offsetY, th.textMuted, false, false, a);
+        drawText(r, fontLg, selectMode == SelectMode::Gallery ? "Álbum de capturas" : "Archivos", 32, 58 + offsetY, th.textPrimary, false, false, a);
+        drawTextRight(r, fontSm, currentDir, 608, 68 + offsetY, th.textMuted, a);
 
-        int lx = 32, ly = 104 + offsetY, lw = 576, lh = 318;
+        int lx = 32, ly = 104 + offsetY, lw = selectMode == SelectMode::Gallery ? 220 : 576, lh = 318;
         MadoraDesignEngine::drawPanel(r, lx, ly, lw, lh, 22, false, th, a);
 
         bool isDark = (th.bgTop.r < 128);
@@ -196,6 +215,30 @@ public:
                     drawTextRight(r, fontSm, sz, lx + lw - 24, iy + 13, th.textMuted, a);
                 }
             }
+        }
+
+        if (selectMode == SelectMode::Gallery) {
+            const int px = 270, py = 104 + offsetY, pw = 338, ph = 318;
+            MadoraDesignEngine::drawPanel(r, px, py, pw, ph, 22, galleryPreviewOpen, th, a);
+            const FileEntry* selectedImage = selected >= 0 && selected < static_cast<int>(entries.size()) && !entries[selected].isDir
+                ? &entries[selected] : nullptr;
+            SDL_Texture* preview = (selectedImage && galleryPreviewOpen)
+                ? texCache.get(r, selectedImage->fullPath) : nullptr;
+            if (preview) {
+                SDL_Rect dst{px + 12, py + 12, pw - 24, ph - 48};
+                int sw = 0, sh = 0; SDL_QueryTexture(preview, nullptr, nullptr, &sw, &sh);
+                if (sw > 0 && sh > 0) {
+                    const float s = std::min(dst.w / static_cast<float>(sw), dst.h / static_cast<float>(sh));
+                    const int w = static_cast<int>(sw * s), h = static_cast<int>(sh * s);
+                    dst.x += (dst.w - w) / 2; dst.y += (dst.h - h) / 2; dst.w = w; dst.h = h;
+                    SDL_RenderCopy(r, preview, nullptr, &dst);
+                }
+            } else {
+                drawText(r, fontMd, "Selecciona una captura", px + pw / 2, py + ph / 2,
+                         th.textMuted, true, true, a);
+            }
+            if (selectedImage) drawText(r, fontSm, selectedImage->name, px + pw / 2, py + ph - 18,
+                                         th.textPrimary, true, true, a);
         }
 
         drawText(r, fontSm, statusHint, 320, 444 + offsetY, th.textMuted, true, true, a);

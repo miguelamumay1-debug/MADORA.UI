@@ -19,7 +19,7 @@ inline std::string materialSymbolUtf8(const std::string& name) {
         {"edit", 0xe3c9}, {"expand_more", 0xe5cf}, {"folder", 0xe2c7},
         {"home", 0xe88a}, {"image", 0xe3f4}, {"install_desktop", 0xeb71}, {"language", 0xe894}, {"library_books", 0xe02f},
         {"menu", 0xe5d2}, {"notifications", 0xe7f4}, {"perm_media", 0xe8a7},
-        {"music_note", 0xe405}, {"palette", 0xe40a}, {"person", 0xe7fd}, {"play_arrow", 0xe037},
+        {"music_note", 0xe405}, {"palette", 0xe40a}, {"person", 0xe7fd}, {"photo_library", 0xe413}, {"play_arrow", 0xe037},
         {"policy", 0xea17}, {"router", 0xe328}, {"schedule", 0xe8b5}, {"search", 0xe8b6}, {"settings", 0xe8b8},
         {"sports_esports", 0xea28}, {"storefront", 0xe8d1}, {"tune", 0xe429},
         {"system_update", 0xe62a}, {"translate", 0xe8e2}, {"update", 0xe923},

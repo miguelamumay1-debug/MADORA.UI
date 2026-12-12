@@ -1,5 +1,13 @@
 # Madora 2 KOKONUT
 
+## Rediseño Stitch de Inicio y arranque — 11 de diciembre de 2026
+
+- Inicio usa el fondo dinámico de la carátula seleccionada con una capa oscura ligera; el fundido cambia al mismo tiempo que el foco y evita efectos de desenfoque costosos.
+- La zona principal muestra sistema, nombre, estado y botón Jugar; la tira horizontal ensancha la tarjeta enfocada y mueve las carátulas vecinas en la misma transición.
+- Los accesos inferiores abren Perfil, Tienda, Capturas, Controles y Ajustes. START o X abre la Biblioteca; FN + X busca por nombre de juego o sistema; FN + R3 guarda una captura.
+- La barra superior y las indicaciones inferiores siguen el marco compacto de Stitch, y las pantallas usan transiciones breves para responder con fluidez.
+- El arranque muestra R36S y «Powered by», sin la marca Madora en el logo.
+
 ## Transición coordinada del carrusel — 11 de diciembre de 2026
 
 - Al moverse entre juegos, la carátula enfocada se contrae mientras la siguiente se expande; ambas y las demás carátulas se desplazan en la misma transición.
