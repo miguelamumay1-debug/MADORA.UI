@@ -215,7 +215,7 @@ public:
         SDL_RenderCopy(r, texture, nullptr, &dst);
     }
 
-    void renderBottomBar(SDL_Renderer* r, TTF_Font* fontSm, const ThemeColors& th) {
+    void renderBottomBar(SDL_Renderer* r, TTF_Font* fontMd, TTF_Font* fontSm, const ThemeColors& th) {
         fillRoundedRect(r, 0, 450, 640, 30, 0, th.bgTop, 0.94f);
         fillRoundedRect(r, 0, 450, 640, 1, 0, th.cardBorder, 0.42f);
         fillRoundedRect(r, 8, 454, 78, 22, 11, th.textPrimary, 1.0f);
@@ -263,7 +263,7 @@ public:
             const int thumbY = trackY + static_cast<int>((trackH - thumbH) * (drawerScrollY.current / maxScroll));
             fillRoundedRect(r, 628, thumbY, 3, thumbH, 2, th.focusBorder, alpha * 0.9f);
         }
-        renderBottomBar(r, fontUi, th);
+        renderBottomBar(r, fontUi, fontUi, th);
         (void)assetsRoot;
     }
 
@@ -524,7 +524,7 @@ public:
             } else drawMaterialIcon(r, iconFont, navIcons[i], centers[i], 392, navTints[i], 1.0f, 29);
             drawText(r, fontSm, navLabels[i], centers[i], 426, active ? th.textPrimary : th.textMuted, true, true);
         }
-        renderBottomBar(r, fontSm, th);
+        renderBottomBar(r, fontMd, fontSm, th);
     }
 };
 

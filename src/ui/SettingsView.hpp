@@ -712,13 +712,18 @@ public:
             bool sel = (i == selectedCat);
             MadoraDesignEngine::drawListRow(r, lx + 3, iy, lw - 10, 37, sel, th, a);
             const auto& id = categories[i].id;
-            const char* icon = id == "account" ? "account_circle" : id == "lockscreen" ? "lock" :
-                (id == "display" ? "brightness_6" : id == "sound" ? "music_note" :
-                (id == "network" ? "wifi" : id == "quit" ? "power_settings_new" :
-                (id == "games" || id == "emulators" || id == "controllers" ? "sports_esports" :
-                (id == "scraper" ? "image" : id == "collections" ? "library_books" :
-                (id == "portmaster" ? "storefront" :
-                (id == "tools" || id == "system" || id == "advanced" ? "settings" : "tune")))))));
+            const char* icon = "tune";
+            if (id == "account") icon = "account_circle";
+            else if (id == "lockscreen") icon = "lock";
+            else if (id == "display") icon = "brightness_6";
+            else if (id == "sound") icon = "music_note";
+            else if (id == "network") icon = "wifi";
+            else if (id == "quit") icon = "power_settings_new";
+            else if (id == "games" || id == "emulators" || id == "controllers") icon = "sports_esports";
+            else if (id == "scraper") icon = "image";
+            else if (id == "collections") icon = "library_books";
+            else if (id == "portmaster") icon = "storefront";
+            else if (id == "tools" || id == "system" || id == "advanced") icon = "settings";
             drawMaterialIcon(r, iconFont, icon, lx + 22, iy + 18, sel ? th.focusBorder : th.textMuted, a, 20);
             int labelWidth = 0, labelHeight = 0;
             TTF_SizeUTF8(fontMd, categories[i].title.c_str(), &labelWidth, &labelHeight);
