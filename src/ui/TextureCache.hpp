@@ -33,7 +33,7 @@ public:
             }
         }
 
-        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
         SDL_Texture* tex = IMG_LoadTexture(r, path.c_str());
         if (tex) {
             SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
@@ -43,10 +43,11 @@ public:
         return tex;
     }
 
-    SDL_Texture* getRounded(SDL_Renderer* r, const std::string& path, float radiusRatio) {
+    SDL_Texture* getRounded(SDL_Renderer* r, const std::string& path, float radiusRatio, int maxDimension = 0) {
         if (path.empty()) return nullptr;
         const int radiusKey = std::max(0, std::min(50, static_cast<int>(radiusRatio * 100.0f)));
-        const std::string key = path + "|rounded:" + std::to_string(radiusKey);
+        const std::string key = path + "|rounded:" + std::to_string(radiusKey) +
+                                (maxDimension > 0 ? "|preview:" + std::to_string(maxDimension) : "");
         auto found = cache_.find(key);
         if (found != cache_.end()) {
             auto pos = std::find(lruOrder_.begin(), lruOrder_.end(), key);
@@ -61,6 +62,21 @@ public:
         }
         SDL_Surface* loaded = IMG_Load(path.c_str());
         if (!loaded) return nullptr;
+        // Lock-screen covers are displayed as small previews. Downsample before
+        // corner masking so large box art does not stall the first frame or
+        // occupy megabytes in the handheld's texture cache.
+        if (maxDimension > 0 && std::max(loaded->w, loaded->h) > maxDimension) {
+            const float scale = static_cast<float>(maxDimension) / std::max(loaded->w, loaded->h);
+            const int width = std::max(1, static_cast<int>(loaded->w * scale));
+            const int height = std::max(1, static_cast<int>(loaded->h * scale));
+            SDL_Surface* preview = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32);
+            if (preview) {
+                SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
+                SDL_BlitScaled(loaded, nullptr, preview, nullptr);
+                SDL_FreeSurface(loaded);
+                loaded = preview;
+            }
+        }
         SDL_Surface* rgba = SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0);
         SDL_FreeSurface(loaded);
         if (!rgba) return nullptr;

@@ -1,5 +1,13 @@
 # Madora 2 KOKONUT
 
+## Inicio, ajustes y pantalla de bloqueo — 12 de diciembre de 2026
+
+- Inicio acerca la portada principal y el carrusel a la referencia de Stitch, y ordena los datos del juego debajo de las carátulas.
+- Añade pestañas visibles para biblioteca, volver a jugar y aplicaciones, enlazadas a la cruceta; aumenta el tamaño y el contraste de búsqueda, accesos, texto e iconos.
+- La navegación lateral de Ajustes gana espacio, etiquetas más legibles e iconos por sección.
+- La pantalla de bloqueo reorganiza reloj, perfil, sesión suspendida y recomendaciones; sus carátulas pequeñas se reducen antes de procesarse para evitar trabajo y memoria innecesarios.
+- La interfaz usa el modo de pantalla disponible cuando supera 640×480 y un filtrado de mejor calidad. La R36S conserva su resolución física nativa de 640×480.
+
 ## Rediseño Stitch de Inicio y arranque — 11 de diciembre de 2026
 
 - Inicio usa el fondo dinámico de la carátula seleccionada con una capa oscura ligera; el fundido cambia al mismo tiempo que el foco y evita efectos de desenfoque costosos.

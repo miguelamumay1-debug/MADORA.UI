@@ -328,7 +328,7 @@ static SDL_Texture* captureSoftBlur(SDL_Renderer* renderer) {
                 static_cast<Uint8>(b / 16), static_cast<Uint8>(a / 16));
         }
     }
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
     SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, small);
     SDL_FreeFormat(sourceFormat);
     SDL_FreeSurface(small);
@@ -351,11 +351,22 @@ int main(int argc, char* argv[]) {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     auto createWindowAndRenderer = [&]() {
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
+        int windowWidth = 640, windowHeight = 480;
+        Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
+        SDL_DisplayMode nativeMode{};
+        if (SDL_GetCurrentDisplayMode(0, &nativeMode) == 0 && nativeMode.w >= 720 && nativeMode.h >= 540) {
+            // Render at the display's real mode when it exceeds the R36S panel;
+            // the 640x480 handheld remains pixel-aligned at its native resolution.
+            windowWidth = nativeMode.w;
+            windowHeight = nativeMode.h;
+            windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+        }
         window = SDL_CreateWindow(
             "Madora 2 KOKONUT",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-            640, 480,
-            SDL_WINDOW_SHOWN
+            windowWidth, windowHeight,
+            windowFlags
         );
         if (!window) {
             SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Window creation failed: %s", SDL_GetError());
@@ -377,11 +388,11 @@ int main(int argc, char* argv[]) {
     std::string assetsRoot = findAssetsRoot();
     std::string boldFontPath = findFontPath(assetsRoot, true);
     std::string regularFontPath = findFontPath(assetsRoot, false);
-    TTF_Font* fontLg = TTF_OpenFont(boldFontPath.c_str(), 26);
-    TTF_Font* fontMd = TTF_OpenFont(regularFontPath.c_str(), 17);
-    TTF_Font* fontSm = TTF_OpenFont(regularFontPath.c_str(), 13);
+    TTF_Font* fontLg = TTF_OpenFont(boldFontPath.c_str(), 28);
+    TTF_Font* fontMd = TTF_OpenFont(regularFontPath.c_str(), 18);
+    TTF_Font* fontSm = TTF_OpenFont(regularFontPath.c_str(), 14);
     const std::string materialIconsPath = assetsRoot + "/fonts/MaterialIcons-Regular.ttf";
-    TTF_Font* iconFont = TTF_OpenFont(materialIconsPath.c_str(), 22);
+    TTF_Font* iconFont = TTF_OpenFont(materialIconsPath.c_str(), 24);
     if (!fontLg || !fontMd || !fontSm) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Font load failed (bold='%s', regular='%s'): %s",
                      boldFontPath.c_str(), regularFontPath.c_str(), TTF_GetError());
@@ -1889,6 +1900,7 @@ int main(int argc, char* argv[]) {
                             home.filterFocus = (home.filterFocus + 2) % 3;
                             home.libraryFilterIdx = home.filterFocus;
                             home.selectedIdx = 0;
+                            home.scrollX.snap(0.0f);
                         } else if (home.dockIdx != -1) {
                             home.dockIdx = (home.dockIdx - 1 + 5) % 5;
                         } else if (!home.profileFocus) {
@@ -1902,6 +1914,7 @@ int main(int argc, char* argv[]) {
                             home.filterFocus = (home.filterFocus + 1) % 3;
                             home.libraryFilterIdx = home.filterFocus;
                             home.selectedIdx = 0;
+                            home.scrollX.snap(0.0f);
                         } else if (home.dockIdx != -1) {
                             home.dockIdx = (home.dockIdx + 1) % 5;
                         } else if (home.profileFocus) {
@@ -1917,9 +1930,9 @@ int main(int argc, char* argv[]) {
                             home.profileFocus = 0;
                         } else if (home.dockIdx == -1 && home.filterFocus >= 0) {
                             home.filterFocus = -1;
-                            home.selectedIdx = 0;
-                        } else if (home.dockIdx == -1) {
                             home.dockIdx = 0;
+                        } else if (home.dockIdx == -1) {
+                            home.filterFocus = home.libraryFilterIdx;
                         }
                         audio.play("move");
                         break;
@@ -1929,6 +1942,7 @@ int main(int argc, char* argv[]) {
                             home.dockIdx = -1;
                         } else if (home.dockIdx != -1) {
                             home.dockIdx = -1;
+                            home.filterFocus = home.libraryFilterIdx;
                         } else {
                             home.profileFocus = 1;
                         }
@@ -2668,7 +2682,7 @@ int main(int argc, char* argv[]) {
             }
 
             if (settings.anim.active) {
-                settings.render(renderer, texCache, fontLg, fontMd, fontSm, theme, assetsRoot,
+                settings.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, assetsRoot,
                                 SystemBackend::getClockString(cfg.clock24h));
             }
             if (customizePickerOpen) {

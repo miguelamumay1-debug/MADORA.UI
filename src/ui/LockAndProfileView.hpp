@@ -246,7 +246,7 @@ public:
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
                           float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
                           int outlineStyle = 0, int continueScale = 100) {
-        (void)activeUser; (void)availableMemoryMb; (void)distortionStyle; (void)outlineStyle;
+        (void)distortionStyle; (void)outlineStyle;
         (void)continueScale;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
         if (pausedFrameTex) {
@@ -259,38 +259,40 @@ public:
         const int rise = static_cast<int>((1.0f - intro) * 10.0f);
         static const SDL_Color clockColors[] = {{234,240,248,255},{85,172,255,255},{171,151,255,255},{105,208,171,255},{248,249,252,255}};
         SDL_Color clockTint = clockColors[std::max(0, std::min(4, clockColor))];
-        drawText(r, fontSm, "MADORA  ·  BLOQUEADO", 32, 26 + rise, th.textMuted, false, true, alpha * intro);
-        drawText(r, fontLg, clockStr, 32, 94 + rise, clockTint, false, true, alpha * intro);
-        drawText(r, fontSm, "Desbloquea para continuar", 34, 122 + rise, th.textMuted, false, true, alpha * intro);
+        drawText(r, fontSm, "BLOQUEADO  ·  MADORA", 32, 24 + rise, th.textMuted, false, true, alpha * intro);
+        drawText(r, fontLg, clockStr, 32, 82 + rise, clockTint, false, true, alpha * intro);
+        drawText(r, fontMd, "Desbloquea para continuar", 34, 112 + rise, th.textMuted, false, true, alpha * intro);
 
-        MadoraDesignEngine::drawPanel(r, 32, 158 + rise, 330, 72, 14, false, th, alpha,
+        MadoraDesignEngine::drawPanel(r, 32, 140 + rise, 330, 82, 18, false, th, alpha,
                              SDL_Color{th.bgTop.r < 128 ? 28 : 242, th.bgTop.g < 128 ? 34 : 246, th.bgTop.b < 128 ? 46 : 250, 255});
         SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
-        if (avatar) { SDL_Rect a{46, 173 + rise, 42, 42}; SDL_RenderCopy(r, avatar, nullptr, &a); }
-        else drawText(r, fontMd, activeUser.empty() ? "m" : activeUser.substr(0,1), 67, 194 + rise, th.textPrimary, true, true, alpha);
-        drawText(r, fontMd, activeUser.empty() ? "Jugador 1" : activeUser, 102, 184 + rise, th.textPrimary, false, true, alpha);
-        drawText(r, fontSm, "Perfil local  ·  Cambiar perfil", 102, 207 + rise, th.textMuted, false, true, alpha);
+        if (avatar) { SDL_Rect a{46, 154 + rise, 54, 54}; SDL_RenderCopy(r, avatar, nullptr, &a); }
+        else drawText(r, fontMd, activeUser.empty() ? "m" : activeUser.substr(0,1), 73, 181 + rise, th.textPrimary, true, true, alpha);
+        drawText(r, fontMd, activeUser.empty() ? "Jugador 1" : activeUser, 116, 168 + rise, th.textPrimary, false, true, alpha);
+        drawText(r, fontSm, "Perfil local  ·  Cambiar perfil", 116, 194 + rise, th.textMuted, false, true, alpha);
 
         if (isSuspended) {
-            MadoraDesignEngine::drawPanel(r, 32, 246 + rise, 330, 88, 14, lockContinueSelected, th, alpha);
-            drawText(r, fontSm, "SESIÓN EN PAUSA", 48, 267 + rise, th.textMuted, false, true, alpha);
+            MadoraDesignEngine::drawPanel(r, 32, 236 + rise, 330, 92, 18, lockContinueSelected, th, alpha);
+            drawText(r, fontSm, "SESIÓN EN PAUSA", 50, 258 + rise, th.textMuted, false, true, alpha);
             std::string title = suspendedTitle.empty() ? "Juego suspendido" : suspendedTitle;
             if (title.size() > 28) title = title.substr(0, 26) + "…";
-            drawText(r, fontMd, title, 48, 294 + rise, th.textPrimary, false, true, alpha);
-            drawText(r, fontSm, "A  Reanudar", 48, 317 + rise, th.focusBorder, false, true, alpha);
+            drawText(r, fontMd, title, 50, 285 + rise, th.textPrimary, false, true, alpha);
+            drawText(r, fontSm, "A  Reanudar", 50, 310 + rise, th.focusBorder, false, true, alpha);
         }
 
-        drawText(r, fontSm, "RECOMENDADO", 394, 158 + rise, th.textMuted, false, true, alpha);
-        for (int i = 0; i < static_cast<int>(recommendations.size()) && i < 3; ++i) {
-            const int y = 180 + i * 62 + rise;
+        drawText(r, fontMd, "Para ti", 390, 145 + rise, th.textMuted, false, true, alpha);
+        const int maxRecommendations = availableMemoryMb >= 0 && availableMemoryMb < 192 ? 2 : 3;
+        for (int i = 0; i < static_cast<int>(recommendations.size()) && i < maxRecommendations; ++i) {
+            const int y = 172 + i * 58 + rise;
             const bool selected = (!isSuspended || !lockContinueSelected) && i == lockRecommendationIdx;
-            MadoraDesignEngine::drawPanel(r, 386, y, 222, 52, 12, selected, th, alpha);
+            MadoraDesignEngine::drawPanel(r, 384, y, 224, 50, 16, selected, th, alpha);
             const auto& item = recommendations[i];
             const std::string& path = !item.coverPath.empty() ? item.coverPath : item.iconPath;
-            SDL_Texture* cover = path.empty() ? nullptr : texCache.getRounded(r, path, 0.12f);
-            if (cover) { SDL_Rect d{394, y + 5, 42, 42}; SDL_RenderCopy(r, cover, nullptr, &d); }
-            std::string label = item.title.size() > 22 ? item.title.substr(0,20) + "…" : item.title;
-            drawText(r, fontSm, label, 446, y + 26, th.textPrimary, false, true, alpha);
+            SDL_Texture* cover = path.empty() ? nullptr : texCache.getRounded(r, path, 0.12f, 256);
+            if (cover) { SDL_Rect d{392, y + 4, 42, 42}; SDL_RenderCopy(r, cover, nullptr, &d); }
+            std::string label = item.title.size() > 20 ? item.title.substr(0,18) + "…" : item.title;
+            drawText(r, fontMd, label, 444, y + 18, th.textPrimary, false, true, alpha);
+            drawText(r, fontSm, item.kind == ItemKind::PortGame ? "Port" : "Juego", 444, y + 37, th.textMuted, false, true, alpha);
         }
 
         MadoraDesignEngine::drawPanel(r, 32, 356, 576, 54, 14, false, th, alpha);

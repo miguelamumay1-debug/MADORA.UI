@@ -665,7 +665,7 @@ public:
         return true;
     }
 
-    void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+    void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
                 const ThemeColors& th, const std::string& assetsRoot, const std::string& clockStr = "") {
         if (!anim.active) return;
         float a = anim.alpha();
@@ -678,14 +678,15 @@ public:
         const bool showLockPreview = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "lockscreen";
         const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) &&
             std::any_of(categories[selectedCat].options.begin(), categories[selectedCat].options.end(), [](const SettingOption& option) { return option.id == "account_avatar"; });
-        int sx = 202, sy = 10 + offsetY, sw = 250, sh = 32;
+        int sx = 202, sy = 8 + offsetY, sw = 250, sh = 36;
         fillRoundedRect(r, sx, sy, sw, sh, 9, th.cardBg, a);
         fillRoundedRect(r, sx, sy + sh - 1, sw, 1, 0, th.cardBorder, a);
         std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes…" : searchQuery;
-        drawText(r, fontSm, searchTxt, sx + 12, sy + sh / 2, th.textMuted, false, true, a);
-        MadoraDesignEngine::drawPanel(r, 462, sy, 34, 32, 12, false, th, a);
-        drawText(r, fontSm, th.bgTop.r < 128 ? "◐" : "◑", 479, sy + 16, th.textPrimary, true, true, a);
-        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 532, sy + 16, th.textPrimary, true, true, a);
+        drawMaterialIcon(r, iconFont, "search", sx + 16, sy + sh / 2, th.textMuted, a, 20);
+        drawText(r, fontMd, searchTxt, sx + 32, sy + sh / 2, th.textMuted, false, true, a);
+        MadoraDesignEngine::drawPanel(r, 462, sy, 36, 36, 18, false, th, a);
+        drawMaterialIcon(r, iconFont, "brightness_6", 480, sy + 18, th.textPrimary, a, 21);
+        if (!clockStr.empty()) drawText(r, fontMd, clockStr, 542, sy + 18, th.textPrimary, true, true, a);
         MadoraDesignEngine::drawPanel(r, 596, sy, 30, 32, 14, false, th, a);
         SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
         if (accountAvatar) {
@@ -696,7 +697,7 @@ public:
             drawText(r, fontSm, initial, 611, sy + 16, th.textPrimary, true, true, a);
         }
 
-        int lx = 20, ly = 112 + offsetY, lw = 190, lh = 344;
+        int lx = 12, ly = 108 + offsetY, lw = 208, lh = 348;
         fillRoundedRect(r, lx, ly, lw, lh, 10, th.bgBottom, a * 0.42f);
         fillRoundedRect(r, lx + lw - 1, ly + 8, 1, lh - 16, 0, th.cardBorder, a * 0.72f);
         bool isDark = (th.bgTop.r < 128);
@@ -707,10 +708,22 @@ public:
         catStart = std::max(0, catStart);
         for (int i = catStart; i < (int)categories.size() && i < catStart + catVisible; ++i) {
             int rowIdx = i - catStart;
-            int iy = ly + 8 + rowIdx * 40;
+            int iy = ly + 8 + rowIdx * 41;
             bool sel = (i == selectedCat);
-            MadoraDesignEngine::drawListRow(r, lx + 3, iy, lw - 10, 34, sel, th, a);
-            drawText(r, fontSm, categories[i].title, lx + 15, iy + 11, sel ? th.textPrimary : th.textMuted, false, false, a);
+            MadoraDesignEngine::drawListRow(r, lx + 3, iy, lw - 10, 37, sel, th, a);
+            const auto& id = categories[i].id;
+            const char* icon = id == "account" ? "account_circle" : id == "lockscreen" ? "lock" :
+                (id == "display" ? "brightness_6" : id == "sound" ? "music_note" :
+                (id == "network" ? "wifi" : id == "quit" ? "power_settings_new" :
+                (id == "games" || id == "emulators" || id == "controllers" ? "sports_esports" :
+                (id == "scraper" ? "image" : id == "collections" ? "library_books" :
+                (id == "portmaster" ? "storefront" :
+                (id == "tools" || id == "system" || id == "advanced" ? "settings" : "tune")))))));
+            drawMaterialIcon(r, iconFont, icon, lx + 22, iy + 18, sel ? th.focusBorder : th.textMuted, a, 20);
+            int labelWidth = 0, labelHeight = 0;
+            TTF_SizeUTF8(fontMd, categories[i].title.c_str(), &labelWidth, &labelHeight);
+            TTF_Font* labelFont = labelWidth > 158 ? fontSm : fontMd;
+            drawText(r, labelFont, categories[i].title, lx + 40, iy + 18, sel ? th.textPrimary : th.textMuted, false, true, a);
         }
         if (categories.size() > catVisible) {
             std::string catPage = std::to_string(selectedCat + 1) + "/" + std::to_string(categories.size());
