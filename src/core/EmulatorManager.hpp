@@ -297,8 +297,12 @@ public:
                     const std::string homeCore = "/home/ark/.config/retroarch/cores/" + core;
                     corePath = fs::exists(homeCore) ? homeCore : "/opt/retroarch/cores/" + core;
                 }
-                rom.launchCmd = "retroarch -L " + shellQuote(corePath) + " " +
-                                shellQuote(entry.path().string());
+                const bool heavySystem = (systemId == "n64" || systemId == "psp" || systemId == "dreamcast" || systemId == "nds");
+                const std::string raCmd = "retroarch -L " + shellQuote(corePath) + " " +
+                                          shellQuote(entry.path().string());
+                rom.launchCmd = heavySystem
+                    ? ("(sudo perfmax On >/dev/null 2>&1 || true); " + raCmd + "; (sudo perfnorm >/dev/null 2>&1 || true)")
+                    : raCmd;
             }
             roms.push_back(rom);
         }

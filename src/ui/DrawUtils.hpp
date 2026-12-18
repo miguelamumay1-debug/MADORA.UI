@@ -36,57 +36,70 @@ inline std::string materialSymbolUtf8(const std::string& name) {
 }
 
 struct ThemeColors {
-    SDL_Color bgTop       {248, 251, 255, 255};
-    SDL_Color bgBottom    {240, 246, 253, 255};
-    SDL_Color cardBg      {255, 255, 255, 218};
-    SDL_Color cardBorder  {196, 216, 238, 220};
-    SDL_Color focusBorder {88, 174, 248, 255};
-    SDL_Color focusGlow   {120, 198, 255, 110};
-    SDL_Color shadow      {115, 148, 188, 38};
-    SDL_Color textPrimary {22, 26, 34, 255};
-    SDL_Color textMuted   {102, 114, 130, 255};
-    SDL_Color tintOverlay {236, 244, 255, 255};
+    bool darkMode = false;
+    int glassStrength = 82;
+    int glassRefraction = 60;
+    SDL_Color bgTop           {250, 248, 255, 255}; // #FAF8FF
+    SDL_Color bgBottom        {242, 243, 254, 255}; // #F2F3FE
+    SDL_Color gridLine        {223, 226, 243, 255}; // #DFE2F3
+    SDL_Color cardBg          {255, 255, 255, 236}; // #FFFFFF
+    SDL_Color cardSurface     {237, 237, 248, 235}; // #EDEDF8
+    SDL_Color cardBorder      {194, 198, 215, 230}; // #C2C6D7
+    SDL_Color focusBorder     {47, 111, 237, 255};  // #2F6FED
+    SDL_Color focusGlow       {177, 197, 255, 130}; // #B1C5FF
+    SDL_Color success         {22, 163, 74, 255};   // #16A34A
+    SDL_Color warning         {217, 119, 6, 255};   // #D97706
+    SDL_Color shadow          {25, 27, 35, 34};
+    SDL_Color textPrimary     {25, 27, 35, 255};    // #191B23
+    SDL_Color textMuted       {66, 70, 84, 255};    // #424654
+    SDL_Color tintOverlay     {250, 248, 255, 255}; // #FAF8FF
 
     static ThemeColors light() { return ThemeColors{}; }
 
     static ThemeColors dark() {
         ThemeColors d;
-        d.bgTop       = {18, 22, 30, 255};
-        d.bgBottom    = {12, 15, 22, 255};
-        d.cardBg      = {30, 36, 48, 218};
-        d.cardBorder  = {66, 80, 104, 210};
-        d.focusBorder = {96, 184, 255, 255};
-        d.focusGlow   = {80, 170, 255, 115};
-        d.shadow      = {0, 0, 0, 95};
-        d.textPrimary = {240, 244, 250, 255};
-        d.textMuted   = {150, 164, 184, 255};
-        d.tintOverlay = {14, 18, 26, 255};
+        d.darkMode        = true;
+        d.bgTop           = {17, 19, 27, 255};      // #11131B
+        d.bgBottom        = {12, 14, 21, 255};      // #0C0E15
+        d.gridLine        = {39, 42, 50, 255};      // #272A32
+        d.cardBg          = {29, 31, 39, 236};      // #1D1F27
+        d.cardSurface     = {39, 42, 50, 235};      // #272A32
+        d.cardBorder      = {66, 70, 84, 230};      // #424654
+        d.focusBorder     = {177, 197, 255, 255};   // #B1C5FF
+        d.focusGlow       = {47, 111, 237, 140};    // #2F6FED
+        d.shadow          = {0, 0, 0, 110};
+        d.textPrimary     = {225, 226, 237, 255};   // #E1E2ED
+        d.textMuted       = {194, 198, 215, 255};   // #C2C6D7
+        d.tintOverlay     = {17, 19, 27, 255};      // #11131B
         return d;
     }
 
-    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx) {
+    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx,
+                                  int glassStrength = 82, int glassRefraction = 60) {
         ThemeColors t = darkMode ? dark() : light();
+        t.glassStrength = glassStrength;
+        t.glassRefraction = glassRefraction;
 
         if (!darkMode) {
-            if (bgStyleIdx == 1) { t.bgTop = {253, 254, 255, 255}; t.bgBottom = {249, 251, 254, 255}; }
+            if (bgStyleIdx == 1) { t.bgTop = {253, 254, 255, 255}; t.bgBottom = {246, 248, 254, 255}; }
             else if (bgStyleIdx == 2) { t.bgTop = {240, 252, 246, 255}; t.bgBottom = {226, 245, 237, 255}; }
             else if (bgStyleIdx == 3) { t.bgTop = {254, 244, 248, 255}; t.bgBottom = {248, 232, 242, 255}; }
         } else {
-            if (bgStyleIdx == 1) { t.bgTop = {12, 14, 18, 255}; t.bgBottom = {8, 10, 14, 255}; }
+            if (bgStyleIdx == 1) { t.bgTop = {12, 14, 21, 255}; t.bgBottom = {8, 10, 16, 255}; }
             else if (bgStyleIdx == 2) { t.bgTop = {14, 26, 24, 255}; t.bgBottom = {10, 18, 18, 255}; }
             else if (bgStyleIdx == 3) { t.bgTop = {26, 18, 28, 255}; t.bgBottom = {16, 12, 20, 255}; }
         }
 
         const SDL_Color accents[] = {
-            {88, 174, 248, 255},
-            {78, 206, 152, 255},
-            {242, 128, 168, 255},
-            {158, 138, 242, 255},
-            {242, 178, 84, 255}
+            darkMode ? SDL_Color{177, 197, 255, 255} : SDL_Color{47, 111, 237, 255}, // Stitch Blue
+            {22, 163, 74, 255},   // Stitch Emerald
+            {242, 128, 168, 255}, // Coral
+            {158, 138, 242, 255}, // Lavender
+            {217, 119, 6, 255}    // Amber
         };
         int idx = std::max(0, std::min(4, accentIdx));
         t.focusBorder = accents[idx];
-        t.focusGlow = {accents[idx].r, accents[idx].g, accents[idx].b, 115};
+        t.focusGlow = {accents[idx].r, accents[idx].g, accents[idx].b, 130};
         return t;
     }
 };

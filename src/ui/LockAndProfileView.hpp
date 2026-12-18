@@ -83,97 +83,111 @@ public:
 
         const float t = easeOutCubic(oobeTransition.current);
         const int dir = (oobeStep >= previousOobeStep) ? 1 : -1;
-        const int slideX = static_cast<int>((1.0f - t) * 28.0f * dir);
+        const int slideX = static_cast<int>((1.0f - t) * 24.0f * dir);
         const float stepAlpha = 0.25f + 0.75f * t;
 
-        const int stage = oobeStep <= 3 ? 0 : (oobeStep <= 7 ? 1 : (oobeStep == 8 ? 2 : 3));
-        const char* stageLabels[] = {"1 Perfil", "2 Sistema", "3 Wi-Fi", "4 Favoritos"};
-        drawText(r, fontSm, "CONFIGURACIÓN INICIAL", 28, 29, th.textMuted, false, true);
-        for (int s = 0; s < 4; ++s) {
-            const int x = 196 + s * 80;
-            const bool active = s == stage;
-            MadoraDesignEngine::drawChip(r, x, 46, 76, 24, active, th, stepAlpha);
-            drawText(r, fontSm, stageLabels[s], x + 38, 58, active ? th.textPrimary : th.textMuted, true, true, stepAlpha);
+        // Top bar pills matching Stitch primer_inicio_paso_*
+        MadoraDesignEngine::drawPanel(r, 24, 14, 166, 26, 13, false, th);
+        drawText(r, fontSm, "Configuración inicial", 107, 27, th.textPrimary, true, true);
+        MadoraDesignEngine::drawPanel(r, 198, 14, 72, 26, 13, false, th);
+        drawText(r, fontSm, "Madora", 234, 27, th.textMuted, true, true);
+
+        // Centered 4-group step pills matching Stitch (1 Perfil · 2 Sistema · 3 Wi-Fi · 4 Favoritos)
+        const int groupIdx = (oobeStep <= 3) ? 0 : ((oobeStep <= 7) ? 1 : ((oobeStep <= 9) ? 2 : 3));
+        const char* groupNames[4] = {"Perfil", "Sistema", "Wi-Fi", "Favoritos"};
+        const int pillW = 108, pillGap = 10, startPx = (640 - (4 * pillW + 3 * pillGap)) / 2;
+        for (int g = 0; g < 4; ++g) {
+            const int px = startPx + g * (pillW + pillGap);
+            const bool done = g < groupIdx;
+            const bool active = g == groupIdx;
+            MadoraDesignEngine::drawPanel(r, px, 56, pillW, 28, 14, active, th);
+            SDL_Color badgeCol = done ? SDL_Color{22, 163, 74, 255} : (active ? SDL_Color{47, 111, 237, 255} : th.cardBorder);
+            fillRoundedRect(r, px + 8, 61, 18, 18, 9, badgeCol);
+            drawText(r, fontSm, std::to_string(g + 1), px + 17, 70, {255, 255, 255, 255}, true, true);
+            drawText(r, fontSm, groupNames[g], px + 64, 70, active ? th.textPrimary : th.textMuted, true, true);
         }
 
-        // Left illustration rail
-        MadoraDesignEngine::drawPanel(r, 28, 76, 184, 336, 26, false, th);
-        fillRoundedRect(r, 56, 134, 128, 128, 32, th.focusGlow, 0.14f * stepAlpha);
-        MadoraDesignEngine::drawPanel(r, 62, 140, 116, 116, 28, true, th, stepAlpha);
+        // Centered floating Stitch card (544x314)
+        const int cx = 48 + slideX, cy = 98, cw = 544, ch = 314;
+        MadoraDesignEngine::drawPanel(r, cx, cy, cw, ch, 22, false, th, stepAlpha);
         if (oobeStep == OOBE_STEPS - 1) {
             SDL_Texture* wordmark = texCache.get(r, assetsRoot + "/icons/madora_wordmark.png");
-            if (wordmark) { SDL_Rect dst{76, 154, 88, 88}; SDL_RenderCopy(r, wordmark, nullptr, &dst); }
-            else drawMaterialIcon(r, iconFont, "celebration", 120, 198, th.focusBorder, stepAlpha, 76);
-        } else drawMaterialIcon(r, iconFont, art[oobeStep], 120, 198, th.focusBorder, stepAlpha, 76);
-        drawText(r, fontSm, "CONFIGURACIÓN", 120, 108, th.focusBorder, true, true);
-        MadoraDesignEngine::drawPanel(r, 64, 354, 112, 32, 16, false, th);
-        drawText(r, fontSm, "Paso " + std::to_string(stage + 1) + " de 4", 120, 370, th.textPrimary, true, true);
-
-        // Right content panel with a short slide+fade per step
-        MadoraDesignEngine::drawPanel(r, 228 + slideX, 76, 384, 336, 26, false, th, stepAlpha);
-        drawText(r, fontLg, titles[oobeStep], 252 + slideX, 118, th.textPrimary, false, true, stepAlpha);
-        drawTextWrapped(r, fontSm, details[oobeStep], 252 + slideX, 146, 336, 3, th.textMuted, stepAlpha);
+            if (wordmark) { SDL_Rect dst{cx + cw - 72, cy + 16, 48, 48}; SDL_RenderCopy(r, wordmark, nullptr, &dst); }
+            else drawMaterialIcon(r, iconFont, "celebration", cx + cw - 48, cy + 40, th.focusBorder, stepAlpha, 38);
+        } else {
+            drawMaterialIcon(r, iconFont, art[oobeStep], cx + cw - 48, cy + 40, th.focusBorder, stepAlpha, 38);
+        }
+        drawText(r, fontLg, titles[oobeStep], cx + 24, cy + 28, th.textPrimary, false, true, stepAlpha);
+        drawTextWrapped(r, fontSm, details[oobeStep], cx + 24, cy + 56, cw - 110, 3, th.textMuted, stepAlpha);
 
         if (oobeStep == 1) {
             for (int i = 0; i < 6; ++i) {
-                int x = 258 + slideX + (i % 3) * 102, y = 204 + (i / 3) * 74;
-                MadoraDesignEngine::drawPanel(r, x, y, 78, 64, 18, i == oobeAvatarIndex, th, stepAlpha);
+                int x = cx + 28 + i * 82, y = cy + 124;
+                MadoraDesignEngine::drawPanel(r, x, y, 72, 72, 18, i == oobeAvatarIndex, th, stepAlpha);
                 SDL_Texture* avatar = texCache.getRounded(r, assetsRoot + "/avatars/" + avatars[i], 0.49f);
                 if (avatar) {
                     SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * stepAlpha));
-                    SDL_Rect dst{x + 16, y + 6, 46, 46};
+                    SDL_Rect dst{x + 13, y + 13, 46, 46};
                     SDL_RenderCopy(r, avatar, nullptr, &dst);
                     SDL_SetTextureAlphaMod(avatar, 255);
                 }
             }
-            drawText(r, fontSm, "(Y) Subir foto  ·  (A) Elegir", 420 + slideX, 362, th.textMuted, true, true, stepAlpha);
+            drawText(r, fontSm, "(Y) Subir foto  ·  (A) Elegir", cx + cw / 2, cy + 220, th.textMuted, true, true, stepAlpha);
         } else if (oobeStep == 2) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 336, 54, 18, true, th, stepAlpha);
-            drawText(r, fontMd, "Nombre: " + (userName.empty() ? "Sin elegir" : userName) + "   (A) Editar", 268 + slideX, 249, th.textPrimary, false, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 54, 16, true, th, stepAlpha);
+            drawText(r, fontMd, "Nombre: " + (userName.empty() ? "Sin elegir" : userName) + "   (A) Editar", cx + 42, cy + 161, th.textPrimary, false, true, stepAlpha);
         } else if (oobeStep == 3) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 336, 54, 18, true, th, stepAlpha);
-            drawText(r, fontMd, profileAge.empty() ? "Prefiero no indicarla" : profileAge, 268 + slideX, 249, th.textPrimary, false, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 54, 16, true, th, stepAlpha);
+            drawText(r, fontMd, profileAge.empty() ? "Prefiero no indicarla" : profileAge, cx + 42, cy + 161, th.textPrimary, false, true, stepAlpha);
         } else if (oobeStep == 4) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 336, 54, 18, true, th, stepAlpha);
-            drawText(r, fontMd, favoriteTitle.empty() ? "Elige con ← / →" : "Favorito: " + favoriteTitle, 268 + slideX, 249, th.textPrimary, false, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 54, 16, true, th, stepAlpha);
+            drawText(r, fontMd, favoriteTitle.empty() ? "Elige con ◄ / ►" : "Favorito: " + favoriteTitle, cx + 42, cy + 161, th.textPrimary, false, true, stepAlpha);
         } else if (oobeStep == 5) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 160, 56, 18, oobeChoice == 0, th, stepAlpha);
-            drawText(r, fontMd, "Claro", 332 + slideX, 250, th.textPrimary, true, true, stepAlpha);
-            MadoraDesignEngine::drawPanel(r, 428 + slideX, 222, 160, 56, 18, oobeChoice == 1, th, stepAlpha);
-            drawText(r, fontMd, "Oscuro", 508 + slideX, 250, th.textPrimary, true, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, 240, 56, 16, oobeChoice == 0, th, stepAlpha);
+            drawText(r, fontMd, "Claro", cx + 144, cy + 162, th.textPrimary, true, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 280, cy + 134, 240, 56, 16, oobeChoice == 1, th, stepAlpha);
+            drawText(r, fontMd, "Oscuro", cx + 400, cy + 162, th.textPrimary, true, true, stepAlpha);
         } else if (oobeStep == 6) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 160, 56, 18, oobeChoice == 0, th, stepAlpha);
-            drawText(r, fontMd, "Español", 332 + slideX, 250, th.textPrimary, true, true, stepAlpha);
-            MadoraDesignEngine::drawPanel(r, 428 + slideX, 222, 160, 56, 18, oobeChoice == 1, th, stepAlpha);
-            drawText(r, fontMd, "English", 508 + slideX, 250, th.textPrimary, true, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, 240, 56, 16, oobeChoice == 0, th, stepAlpha);
+            drawText(r, fontMd, "Español", cx + 144, cy + 162, th.textPrimary, true, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 280, cy + 134, 240, 56, 16, oobeChoice == 1, th, stepAlpha);
+            drawText(r, fontMd, "English", cx + 400, cy + 162, th.textPrimary, true, true, stepAlpha);
         } else if (oobeStep == 7) {
             static const char* zones[] = {"America/Bogota (UTC−5)", "America/Mexico_City", "America/Argentina/Buenos_Aires", "Europe/Madrid", "UTC"};
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 336, 54, 18, true, th, stepAlpha);
-            drawText(r, fontMd, zones[oobeTimezoneIndex % 5], 268 + slideX, 249, th.textPrimary, false, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 54, 16, true, th, stepAlpha);
+            drawText(r, fontMd, zones[oobeTimezoneIndex % 5], cx + 42, cy + 161, th.textPrimary, false, true, stepAlpha);
         } else if (oobeStep == 8) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 336, 54, 18, true, th, stepAlpha);
-            drawText(r, fontMd, "Pulsa (A) para abrir Wi-Fi", 268 + slideX, 249, th.textPrimary, false, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 54, 16, true, th, stepAlpha);
+            drawText(r, fontMd, "Pulsa (A) para abrir Wi-Fi", cx + 42, cy + 161, th.textPrimary, false, true, stepAlpha);
         } else if (oobeStep == 9) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 336, 54, 18, true, th, stepAlpha);
-            drawText(r, fontMd, oobeChoice ? "Buscar actualización de Madora" : "Abrir PortMaster", 268 + slideX, 249, th.textPrimary, false, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 54, 16, true, th, stepAlpha);
+            drawText(r, fontMd, oobeChoice ? "Buscar actualización de Madora" : "Abrir PortMaster", cx + 42, cy + 161, th.textPrimary, false, true, stepAlpha);
         } else if (oobeStep == 10 || oobeStep == 11) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 228, 336, 48, 18, true, th, stepAlpha);
-            drawText(r, fontSm, "Pulsa (A) para aceptar y continuar", 420 + slideX, 252, th.focusBorder, true, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 50, 16, true, th, stepAlpha);
+            drawText(r, fontSm, "Pulsa (A) para aceptar y continuar", cx + cw / 2, cy + 159, th.focusBorder, true, true, stepAlpha);
         } else if (oobeStep == 12) {
-            MadoraDesignEngine::drawPanel(r, 252 + slideX, 222, 336, 56, 18, true, th, stepAlpha);
-            drawText(r, fontMd, "¡Bienvenido, " + (userName.empty() ? std::string("jugador") : userName) + "!", 420 + slideX, 250, th.focusBorder, true, true, stepAlpha);
+            MadoraDesignEngine::drawPanel(r, cx + 24, cy + 134, cw - 48, 56, 16, true, th, stepAlpha);
+            drawText(r, fontMd, "¡Bienvenido, " + (userName.empty() ? std::string("jugador") : userName) + "!", cx + cw / 2, cy + 162, th.focusBorder, true, true, stepAlpha);
         }
 
         if (oobeStep == 3 || oobeStep == 5 || oobeStep == 6 || oobeStep == 7)
-            drawText(r, fontSm, "◄ / ► Cambiar  ·  (A) Siguiente", 252 + slideX, 304, th.textMuted, false, false, stepAlpha);
-        else if (oobeStep == 4) drawText(r, fontSm, "◄ / ► Elegir  ·  (Y) Favorito  ·  (A) Siguiente", 252 + slideX, 304, th.textMuted, false, false, stepAlpha);
-        else if (oobeStep == 8) drawText(r, fontSm, "(A) Abrir Wi-Fi  ·  (Y) Saltar por ahora", 252 + slideX, 304, th.textMuted, false, false, stepAlpha);
-        else if (oobeStep == 9) drawText(r, fontSm, "◄ / ► Elegir  ·  (A) Abrir  ·  (Y) Continuar", 252 + slideX, 304, th.textMuted, false, false, stepAlpha);
+            drawText(r, fontSm, "◄ / ► Cambiar  ·  (A) Siguiente", cx + 24, cy + 216, th.textMuted, false, false, stepAlpha);
+        else if (oobeStep == 4) drawText(r, fontSm, "◄ / ► Elegir  ·  (Y) Favorito  ·  (A) Siguiente", cx + 24, cy + 216, th.textMuted, false, false, stepAlpha);
+        else if (oobeStep == 8) drawText(r, fontSm, "(A) Abrir Wi-Fi  ·  (Y) Omitir por ahora", cx + 24, cy + 216, th.textMuted, false, false, stepAlpha);
+        else if (oobeStep == 9) drawText(r, fontSm, "◄ / ► Elegir  ·  (A) Abrir  ·  (Y) Continuar", cx + 24, cy + 216, th.textMuted, false, false, stepAlpha);
 
-        MadoraDesignEngine::drawPanel(r, 252 + slideX, 366, 152, 32, 16, false, th, stepAlpha);
-        drawText(r, fontSm, "(B) Atrás", 328 + slideX, 382, th.textMuted, true, true, stepAlpha);
-        MadoraDesignEngine::drawPanel(r, 436 + slideX, 366, 152, 32, 16, true, th, stepAlpha);
-        drawText(r, fontSm, oobeStep == OOBE_STEPS - 1 ? "(A) Empezar" : "(A) Siguiente", 512 + slideX, 382, th.focusBorder, true, true, stepAlpha);
+        fillRoundedRect(r, cx + 24, cy + 252, cw - 48, 1, 0, th.cardBorder, 0.45f * stepAlpha);
+        MadoraDesignEngine::drawPanel(r, cx + 24, cy + 266, 128, 32, 16, false, th, stepAlpha);
+        drawText(r, fontSm, "Atrás", cx + 88, cy + 282, th.textPrimary, true, true, stepAlpha);
+        fillRoundedRect(r, cx + cw - 172, cy + 266, 148, 32, 16, {47, 111, 237, 255}, stepAlpha);
+        drawText(r, fontSm, oobeStep == OOBE_STEPS - 1 ? "(A) Empezar" : "(A) Continuar", cx + cw - 98, cy + 282, {255, 255, 255, 255}, true, true, stepAlpha);
+
+        // Unified Stitch footer
+        const int stepCount = std::max(0, std::min(OOBE_STEPS, oobeStep + 1));
+        MadoraDesignEngine::drawPanel(r, 24, 434, 80, 26, 13, false, th);
+        drawText(r, fontSm, "MADORA", 64, 447, th.textPrimary, true, true);
+        drawText(r, fontSm, "Paso " + std::to_string(stepCount) + " de " + std::to_string(OOBE_STEPS), 116, 447, th.textMuted, false, true);
+        drawTextRight(r, fontSm, "(B) Atrás   ·   (A) Confirmar", 616, 447, th.textPrimary);
     }
 
     // 14.png: Multi-user profile selector (up to 9 users + "+" button)
@@ -237,7 +251,7 @@ public:
         }
     }
 
-    // Stitch lock screen: quiet dark canvas, large clock and compact controls.
+    // Stitch lock screen (pantalla_de_bloqueo_madora_640_480)
     void renderLockscreen(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                           const ThemeColors& th, const std::vector<AppItem>& recommendations, bool isSuspended,
                           const std::string& activeUser, const std::string& avatarPath,
@@ -246,62 +260,83 @@ public:
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
                           float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
                           int outlineStyle = 0, int continueScale = 100) {
-        (void)distortionStyle; (void)outlineStyle;
-        (void)continueScale;
+        (void)distortionStyle; (void)outlineStyle; (void)continueScale; (void)availableMemoryMb; (void)assetsRoot;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
         if (pausedFrameTex) {
             SDL_SetTextureAlphaMod(pausedFrameTex, 255);
             SDL_Rect full{0, 0, 640, 480}; SDL_RenderCopy(r, pausedFrameTex, nullptr, &full);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, {12, 16, 24, 255}, 0.78f * alpha);
-        } else MadoraDesignEngine::drawBackground(r, th, wallpaperTex);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.68f * alpha);
+        } else {
+            MadoraDesignEngine::drawBackground(r, th, wallpaperTex);
+        }
         if (alpha <= 0.02f) return;
         const float intro = easeOutCubic(anim.progress);
         const int rise = static_cast<int>((1.0f - intro) * 10.0f);
-        static const SDL_Color clockColors[] = {{234,240,248,255},{85,172,255,255},{171,151,255,255},{105,208,171,255},{248,249,252,255}};
+
+        // Top bar pills: [Bloqueado] [Madora]
+        MadoraDesignEngine::drawPanel(r, 24, 14 + rise, 108, 26, 13, false, th, alpha);
+        drawText(r, fontSm, "Bloqueado", 78, 27 + rise, th.textPrimary, true, true, alpha);
+        MadoraDesignEngine::drawPanel(r, 140, 14 + rise, 74, 26, 13, false, th, alpha);
+        drawText(r, fontSm, "Madora", 177, 27 + rise, th.textMuted, true, true, alpha);
+
+        // Centered Hero Clock
+        static const SDL_Color clockColors[] = {th.textPrimary, {47,111,237,255}, {177,197,255,255}, {22,163,74,255}, {248,249,252,255}};
         SDL_Color clockTint = clockColors[std::max(0, std::min(4, clockColor))];
-        drawText(r, fontSm, "BLOQUEADO  ·  MADORA", 32, 24 + rise, th.textMuted, false, true, alpha * intro);
-        drawText(r, fontLg, clockStr, 32, 82 + rise, clockTint, false, true, alpha * intro);
-        drawText(r, fontMd, "Desbloquea para continuar", 34, 112 + rise, th.textMuted, false, true, alpha * intro);
+        drawText(r, fontLg, clockStr, 320, 74 + rise, clockTint, true, true, alpha * intro);
+        MadoraDesignEngine::drawPanel(r, 210, 98 + rise, 220, 26, 13, false, th, alpha * intro);
+        drawText(r, fontSm, "Pulsa A para desbloquear", 320, 111 + rise, th.textMuted, true, true, alpha * intro);
 
-        MadoraDesignEngine::drawPanel(r, 32, 140 + rise, 330, 82, 18, false, th, alpha,
-                             SDL_Color{th.bgTop.r < 128 ? 28 : 242, th.bgTop.g < 128 ? 34 : 246, th.bgTop.b < 128 ? 46 : 250, 255});
+        // Central Floating Card (520x166)
+        const int cx = 60, cy = 140 + rise, cw = 520, ch = 166;
+        MadoraDesignEngine::drawPanel(r, cx, cy, cw, ch, 22, false, th, alpha * intro);
+
+        // Left subcard: Active Profile
+        MadoraDesignEngine::drawPanel(r, cx + 14, cy + 14, 240, 74, 16, false, th, alpha * intro);
         SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
-        if (avatar) { SDL_Rect a{46, 154 + rise, 54, 54}; SDL_RenderCopy(r, avatar, nullptr, &a); }
-        else drawText(r, fontMd, activeUser.empty() ? "m" : activeUser.substr(0,1), 73, 181 + rise, th.textPrimary, true, true, alpha);
-        drawText(r, fontMd, activeUser.empty() ? "Jugador 1" : activeUser, 116, 168 + rise, th.textPrimary, false, true, alpha);
-        drawText(r, fontSm, "Perfil local  ·  Cambiar perfil", 116, 194 + rise, th.textMuted, false, true, alpha);
+        if (avatar) {
+            SDL_Rect a{cx + 26, cy + 29, 44, 44};
+            SDL_RenderCopy(r, avatar, nullptr, &a);
+        } else {
+            fillRoundedRect(r, cx + 26, cy + 29, 44, 44, 22, {47, 111, 237, 255}, alpha * intro);
+            drawText(r, fontMd, activeUser.empty() ? "m" : activeUser.substr(0,1), cx + 48, cy + 51, {255,255,255,255}, true, true, alpha * intro);
+        }
+        drawText(r, fontMd, activeUser.empty() ? "Jugador 1" : activeUser, cx + 80, cy + 40, th.textPrimary, false, true, alpha * intro);
+        drawText(r, fontSm, "(X) Cambiar perfil", cx + 80, cy + 62, th.textMuted, false, true, alpha * intro);
 
-        if (isSuspended) {
-            MadoraDesignEngine::drawPanel(r, 32, 236 + rise, 330, 92, 18, lockContinueSelected, th, alpha);
-            drawText(r, fontSm, "SESIÓN EN PAUSA", 50, 258 + rise, th.textMuted, false, true, alpha);
-            std::string title = suspendedTitle.empty() ? "Juego suspendido" : suspendedTitle;
-            if (title.size() > 28) title = title.substr(0, 26) + "…";
-            drawText(r, fontMd, title, 50, 285 + rise, th.textPrimary, false, true, alpha);
-            drawText(r, fontSm, "A  Reanudar", 50, 310 + rise, th.focusBorder, false, true, alpha);
+        // Right subcard: Suspended Game or Recommended
+        std::string cardTitle = isSuspended ? (suspendedTitle.empty() ? "Juego suspendido" : suspendedTitle)
+                                            : (!recommendations.empty() ? recommendations[0].title : "Listo para jugar");
+        if (cardTitle.size() > 18) cardTitle = cardTitle.substr(0, 16) + "…";
+        MadoraDesignEngine::drawPanel(r, cx + 266, cy + 14, 240, 74, 16, isSuspended && lockContinueSelected, th, alpha * intro);
+        if (pausedFrameTex) {
+            SDL_Rect thumb{cx + 278, cy + 29, 44, 44};
+            SDL_RenderCopy(r, pausedFrameTex, nullptr, &thumb);
+        } else if (!recommendations.empty() && !recommendations[0].coverPath.empty()) {
+            SDL_Texture* cov = texCache.getRounded(r, recommendations[0].coverPath, 0.14f, 128);
+            if (cov) { SDL_Rect thumb{cx + 278, cy + 29, 44, 44}; SDL_RenderCopy(r, cov, nullptr, &thumb); }
+        }
+        drawText(r, fontMd, cardTitle, cx + 332, cy + 40, th.textPrimary, false, true, alpha * intro);
+        drawText(r, fontSm, isSuspended ? "Suspendido · (A) Seguir" : "Reciente · (A) Abrir",
+                 cx + 332, cy + 62, isSuspended ? SDL_Color{22,163,74,255} : th.textMuted, false, true, alpha * intro);
+
+        // 3 Quick-action pills inside card
+        const char* quickLabels[3] = {"Vol: 100%", "Inicio: FN×2", "Ajustes: SELECT"};
+        for (int q = 0; q < 3; ++q) {
+            int qx = cx + 14 + q * 168;
+            MadoraDesignEngine::drawPanel(r, qx, cy + 104, 156, 42, 16, false, th, alpha * intro);
+            drawText(r, fontSm, quickLabels[q], qx + 78, cy + 125, th.textPrimary, true, true, alpha * intro);
         }
 
-        drawText(r, fontMd, "Para ti", 390, 145 + rise, th.textMuted, false, true, alpha);
-        const int maxRecommendations = availableMemoryMb >= 0 && availableMemoryMb < 192 ? 2 : 3;
-        for (int i = 0; i < static_cast<int>(recommendations.size()) && i < maxRecommendations; ++i) {
-            const int y = 172 + i * 58 + rise;
-            const bool selected = (!isSuspended || !lockContinueSelected) && i == lockRecommendationIdx;
-            MadoraDesignEngine::drawPanel(r, 384, y, 224, 50, 16, selected, th, alpha);
-            const auto& item = recommendations[i];
-            const std::string& path = !item.coverPath.empty() ? item.coverPath : item.iconPath;
-            SDL_Texture* cover = path.empty() ? nullptr : texCache.getRounded(r, path, 0.12f, 256);
-            if (cover) { SDL_Rect d{392, y + 4, 42, 42}; SDL_RenderCopy(r, cover, nullptr, &d); }
-            std::string label = item.title.size() > 20 ? item.title.substr(0,18) + "…" : item.title;
-            drawText(r, fontMd, label, 444, y + 18, th.textPrimary, false, true, alpha);
-            drawText(r, fontSm, item.kind == ItemKind::PortGame ? "Port" : "Juego", 444, y + 37, th.textMuted, false, true, alpha);
-        }
+        // Primary blue Unlock / Continue pill button
+        fillRoundedRect(r, 200, 330 + rise, 240, 42, 21, {47, 111, 237, 255}, alpha * intro);
+        drawText(r, fontMd, isSuspended ? "(A) Reanudar juego" : "(A) Desbloquear consola",
+                 320, 351 + rise, {255, 255, 255, 255}, true, true, alpha * intro);
 
-        MadoraDesignEngine::drawPanel(r, 32, 356, 576, 54, 14, false, th, alpha);
-        drawText(r, fontSm, "A  Desbloquear", 52, 383, th.focusBorder, false, true, alpha);
-        drawText(r, fontSm, "X  Perfil", 224, 383, th.textPrimary, false, true, alpha);
-        drawText(r, fontSm, "SELECT  Ajustes", 340, 383, th.textPrimary, false, true, alpha);
-        drawText(r, fontSm, "POWER  Suspender", 492, 383, th.textMuted, false, true, alpha);
-        if (!nowPlaying.empty()) drawText(r, fontSm, "♫  " + nowPlaying, 32, 446, th.textMuted, false, true, alpha);
-        (void)assetsRoot;
+        // Unified Stitch footer
+        MadoraDesignEngine::drawPanel(r, 24, 434, 80, 26, 13, false, th, alpha);
+        drawText(r, fontSm, "MADORA", 64, 447, th.textPrimary, true, true, alpha);
+        drawTextRight(r, fontSm, "FN×2 Inicio  ·  X Perfil  ·  SELECT Ajustes", 616, 447, th.textMuted, alpha);
+        if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 118, 447, th.textMuted, false, true, alpha);
     }
 
     // 3DS/Switch-style prompt: "¿DESEAS SALIR DE [JUEGO]?" (Si con A, No con B)

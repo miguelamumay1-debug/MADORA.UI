@@ -672,45 +672,51 @@ public:
         MadoraDesignEngine::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
-        drawText(r, fontSm, "‹  Inicio", 20, 23 + offsetY, th.textMuted, false, false, a);
-        drawText(r, fontLg, "Ajustes", 20, 62 + offsetY, th.textPrimary, false, false, a);
+        // Top bar matching Stitch ajustes_madora_640_480
+        MadoraDesignEngine::drawPanel(r, 14, 10 + offsetY, 28, 28, 14, false, th, a);
+        drawMaterialIcon(r, iconFont, "arrow_back", 28, 24 + offsetY, th.textPrimary, a, 18);
+
+        int sx = 50, sy = 10 + offsetY, sw = 382, sh = 28;
+        MadoraDesignEngine::drawPanel(r, sx, sy, sw, sh, 14, false, th, a);
+        std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes (brillo, Wi-Fi, idioma...)" : searchQuery;
+        drawMaterialIcon(r, iconFont, "search", sx + 16, sy + 14, th.textMuted, a, 17);
+        drawText(r, fontSm, searchTxt, sx + 30, sy + 14, th.textMuted, false, true, a);
+
+        MadoraDesignEngine::drawPanel(r, 442, sy, 28, 28, 14, false, th, a);
+        drawMaterialIcon(r, iconFont, "brightness_6", 456, sy + 14, th.textPrimary, a, 17);
+        drawMaterialIcon(r, iconFont, "wifi", 484, sy + 14, th.textPrimary, a, 17);
+        drawMaterialIcon(r, iconFont, "battery_full", 512, sy + 14, th.success, a, 18);
+        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 558, sy + 14, th.textPrimary, true, true, a);
+        MadoraDesignEngine::drawPanel(r, 598, sy, 28, 28, 14, false, th, a);
+        SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
+        if (accountAvatar) {
+            SDL_Rect avatarDst{601, sy + 3, 22, 22};
+            SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst);
+        } else {
+            const std::string initial = profileName.empty() ? "m" : profileName.substr(0, 1);
+            drawText(r, fontSm, initial, 612, sy + 14, th.textPrimary, true, true, a);
+        }
 
         const bool showLockPreview = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "lockscreen";
         const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) &&
             std::any_of(categories[selectedCat].options.begin(), categories[selectedCat].options.end(), [](const SettingOption& option) { return option.id == "account_avatar"; });
-        int sx = 202, sy = 8 + offsetY, sw = 250, sh = 36;
-        fillRoundedRect(r, sx, sy, sw, sh, 9, th.cardBg, a);
-        fillRoundedRect(r, sx, sy + sh - 1, sw, 1, 0, th.cardBorder, a);
-        std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes…" : searchQuery;
-        drawMaterialIcon(r, iconFont, "search", sx + 16, sy + sh / 2, th.textMuted, a, 20);
-        drawText(r, fontMd, searchTxt, sx + 32, sy + sh / 2, th.textMuted, false, true, a);
-        MadoraDesignEngine::drawPanel(r, 462, sy, 36, 36, 18, false, th, a);
-        drawMaterialIcon(r, iconFont, "brightness_6", 480, sy + 18, th.textPrimary, a, 21);
-        if (!clockStr.empty()) drawText(r, fontMd, clockStr, 542, sy + 18, th.textPrimary, true, true, a);
-        MadoraDesignEngine::drawPanel(r, 596, sy, 30, 32, 14, false, th, a);
-        SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
-        if (accountAvatar) {
-            SDL_Rect avatarDst{599, sy + 5, 24, 22};
-            SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst);
-        } else {
-            const std::string initial = profileName.empty() ? "m" : profileName.substr(0, 1);
-            drawText(r, fontSm, initial, 611, sy + 16, th.textPrimary, true, true, a);
-        }
 
-        int lx = 12, ly = 108 + offsetY, lw = 208, lh = 348;
-        fillRoundedRect(r, lx, ly, lw, lh, 10, th.bgBottom, a * 0.42f);
-        fillRoundedRect(r, lx + lw - 1, ly + 8, 1, lh - 16, 0, th.cardBorder, a * 0.72f);
-        bool isDark = (th.bgTop.r < 128);
-        SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
+        // Left category card (col-span-4)
+        int lx = 14, ly = 48 + offsetY, lw = 204, lh = 418;
+        MadoraDesignEngine::drawPanel(r, lx, ly, lw, lh, 20, false, th, a);
+        drawText(r, fontMd, "Ajustes", lx + 14, ly + 20, th.textPrimary, false, true, a);
+        drawTextRight(r, fontSm, "v2.4.1", lx + lw - 14, ly + 20, th.textMuted, a);
 
         const int catVisible = 8;
         int catStart = std::max(0, std::min(selectedCat - catVisible + 1, static_cast<int>(categories.size()) - catVisible));
         catStart = std::max(0, catStart);
         for (int i = catStart; i < (int)categories.size() && i < catStart + catVisible; ++i) {
             int rowIdx = i - catStart;
-            int iy = ly + 8 + rowIdx * 41;
+            int iy = ly + 44 + rowIdx * 40;
             bool sel = (i == selectedCat);
-            MadoraDesignEngine::drawListRow(r, lx + 3, iy, lw - 10, 37, sel, th, a);
+            if (sel) {
+                fillRoundedRect(r, lx + 10, iy, lw - 20, 34, 17, {47, 111, 237, 255}, a);
+            }
             const auto& id = categories[i].id;
             const char* icon = "tune";
             if (id == "account") icon = "account_circle";
@@ -724,15 +730,15 @@ public:
             else if (id == "collections") icon = "library_books";
             else if (id == "portmaster") icon = "storefront";
             else if (id == "tools" || id == "system" || id == "advanced") icon = "settings";
-            drawMaterialIcon(r, iconFont, icon, lx + 22, iy + 18, sel ? th.focusBorder : th.textMuted, a, 20);
-            int labelWidth = 0, labelHeight = 0;
-            TTF_SizeUTF8(fontMd, categories[i].title.c_str(), &labelWidth, &labelHeight);
-            TTF_Font* labelFont = labelWidth > 158 ? fontSm : fontMd;
-            drawText(r, labelFont, categories[i].title, lx + 40, iy + 18, sel ? th.textPrimary : th.textMuted, false, true, a);
+            SDL_Color rowFg = sel ? SDL_Color{255, 255, 255, 255} : th.textMuted;
+            drawMaterialIcon(r, iconFont, icon, lx + 26, iy + 17, rowFg, a, 18);
+            drawText(r, fontSm, categories[i].title, lx + 42, iy + 17, sel ? SDL_Color{255, 255, 255, 255} : th.textPrimary, false, true, a);
         }
+        fillRoundedRect(r, lx + 12, ly + lh - 38, lw - 24, 1, 0, th.cardBorder, a * 0.45f);
+        drawText(r, fontSm, (profileName.empty() ? std::string("Jugador 1") : profileName) + " · Madora", lx + 14, ly + lh - 20, th.textMuted, false, true, a);
         if (categories.size() > catVisible) {
             std::string catPage = std::to_string(selectedCat + 1) + "/" + std::to_string(categories.size());
-            drawTextRight(r, fontSm, catPage, lx + lw - 14, ly + lh - 18, th.textMuted, a);
+            drawTextRight(r, fontSm, catPage, lx + lw - 12, ly + lh - 20, th.textMuted, a);
         }
 
         if (categories.empty()) return;
@@ -741,53 +747,59 @@ public:
         if (category.options.empty()) return;
         selectedOpt = std::max(0, std::min(selectedOpt, static_cast<int>(category.options.size()) - 1));
         const auto& opts = category.options;
-        drawText(r, fontLg, category.title, 252, 101 + offsetY, th.textPrimary, false, false, a);
-        drawTextWrapped(r, fontSm, category.subtitle, 254, 126 + offsetY, 350, 1, th.textMuted, a);
+
+        // Right panel card (col-span-8)
+        const int rx = 228, ry = 48 + offsetY, rw = 398, rh = 418;
+        MadoraDesignEngine::drawPanel(r, rx, ry, rw, rh, 20, false, th, a);
+        drawText(r, fontLg, category.title, rx + 18, ry + 26, th.textPrimary, false, true, a);
+        drawTextWrapped(r, fontSm, category.subtitle, rx + 18, ry + 44, rw - 36, 1, th.textMuted, a);
         if (showAccount) {
-            MadoraDesignEngine::drawPanel(r, 286, 151 + offsetY, 96, 96, 48, true, th, a);
+            MadoraDesignEngine::drawPanel(r, rx + 24, ry + 70, 84, 84, 42, true, th, a);
             SDL_Texture* avatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
-            if (avatar) { SDL_Rect dst{294, 159 + offsetY, 80, 80}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
-            else drawText(r, fontLg, profileName.empty() ? "m" : profileName.substr(0, 1), 334, 200 + offsetY, th.textPrimary, true, true, a);
-            drawTextWrapped(r, fontMd, "[" + profileName + "]", 398, 176 + offsetY, 200, 1, th.textPrimary, a);
-            drawText(r, fontSm, "cuenta local", 398, 202 + offsetY, th.textMuted, false, false, a);
+            if (avatar) { SDL_Rect dst{rx + 30, ry + 76, 72, 72}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
+            else drawText(r, fontLg, profileName.empty() ? "m" : profileName.substr(0, 1), rx + 66, ry + 112, th.textPrimary, true, true, a);
+            drawTextWrapped(r, fontMd, "[" + profileName + "]", rx + 122, ry + 92, 220, 1, th.textPrimary, a);
+            drawText(r, fontSm, "cuenta local", rx + 122, ry + 118, th.textMuted, false, false, a);
         }
         if (showLockPreview) {
-            MadoraDesignEngine::drawPanel(r, 464, 53 + offsetY, 144, 72, 18, false, th, a);
-            drawText(r, fontMd, "12:30", 475, 70 + offsetY, th.textPrimary, false, false, a);
-            drawText(r, fontSm, "Continuar", 536, 103 + offsetY, th.focusBorder, true, true, a);
-            const int previewWidth = 30 + (lockContinuePreviewScale - 75) * 66 / 55;
-            fillRoundedRect(r, 475, 111 + offsetY, previewWidth, 3, 2, th.focusBorder, a);
+            MadoraDesignEngine::drawPanel(r, rx + 230, ry + 14, 148, 66, 16, false, th, a);
+            drawText(r, fontMd, "12:30", rx + 242, ry + 32, th.textPrimary, false, false, a);
+            drawText(r, fontSm, "Continuar", rx + 304, ry + 62, th.focusBorder, true, true, a);
         }
 
-        // Rows keep labels and headings aligned and readable on the handheld screen.
-        const int rowX = 230, rowY = (showAccount || showLockPreview) ? 264 + offsetY : 154 + offsetY, rowW = 380, rowH = 44, rowGap = 3, visibleRows = (showAccount || showLockPreview) ? 4 : 5;
+        // Option cards inside the right panel
+        const int rowX = rx + 16, rowY = (showAccount || showLockPreview) ? ry + 170 : ry + 74, rowW = rw - 32, rowH = 58, rowGap = 8, visibleRows = (showAccount || showLockPreview) ? 3 : 5;
         const int firstOpt = std::max(0, std::min(selectedOpt - visibleRows + 1, static_cast<int>(opts.size()) - visibleRows));
         for (int slot = 0; slot < visibleRows && firstOpt + slot < static_cast<int>(opts.size()); ++slot) {
             const int i = firstOpt + slot;
             const int x = rowX;
             const int y = rowY + slot * (rowH + rowGap);
             const bool sel = inOptionsPane && i == selectedOpt;
-            MadoraDesignEngine::drawListRow(r, x, y, rowW, rowH, sel, th, a);
-            drawTextWrapped(r, sel ? fontMd : fontSm, opts[i].label, x + 12, y + 4, 202, 1, th.textPrimary, a);
+            MadoraDesignEngine::drawPanel(r, x, y, rowW, rowH, 14, sel, th, a, th.cardSurface);
+            drawTextWrapped(r, fontMd, opts[i].label, x + 14, y + 8, 210, 1, th.textPrimary, a);
             std::string value;
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
             else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty()) value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
             else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
-            else if (opts[i].type == SettingType::Action) value = "Abrir  ›";
+            else if (opts[i].type == SettingType::Action) value = "Abrir ›";
             if (opts[i].type == SettingType::Slider) {
-                const int barX = x + 218, barY = y + 29, barW = 106;
+                const int barX = x + 216, barY = y + 34, barW = 104;
                 fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
                 const int span = std::max(1, opts[i].maxVal - opts[i].minVal);
                 const int fillW = std::max(8, barW * (opts[i].intVal - opts[i].minVal) / span);
-                fillRoundedRect(r, barX, barY, fillW, 8, 4, th.focusBorder, a);
-                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 10, y + 9, th.textPrimary, a);
+                fillRoundedRect(r, barX, barY, fillW, 6, 3, {47, 111, 237, 255}, a);
+                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 14, y + 12, th.textPrimary, a);
+            } else if (opts[i].type == SettingType::Toggle) {
+                const int px = x + rowW - 58, py = y + 17;
+                fillRoundedRect(r, px, py, 44, 24, 12, opts[i].boolVal ? SDL_Color{47, 111, 237, 255} : th.cardBorder, a);
+                fillRoundedRect(r, opts[i].boolVal ? px + 22 : px + 4, py + 4, 16, 16, 8, {255, 255, 255, 255}, a);
             } else {
-                drawTextWrapped(r, sel ? fontMd : fontSm, value, x + 218, y + 4, 126, 1, sel ? th.focusBorder : th.textPrimary, a);
+                drawTextRight(r, fontSm, value, x + rowW - 14, y + 12, sel ? th.focusBorder : th.textPrimary, a);
             }
-            drawTextWrapped(r, fontSm, opts[i].description, x + 12, y + 26, 198, 1, th.textMuted, a);
+            drawTextWrapped(r, fontSm, opts[i].description, x + 14, y + 31, 198, 1, th.textMuted, a);
         }
         if (opts.size() > visibleRows) {
-            drawTextRight(r, fontSm, std::to_string(firstOpt + 1) + "–" + std::to_string(std::min(firstOpt + visibleRows, static_cast<int>(opts.size()))) + " / " + std::to_string(opts.size()), 608, 442 + offsetY, th.textMuted, a);
+            drawTextRight(r, fontSm, std::to_string(firstOpt + 1) + "–" + std::to_string(std::min(firstOpt + visibleRows, static_cast<int>(opts.size()))) + " / " + std::to_string(opts.size()), rx + rw - 16, ry + rh - 20, th.textMuted, a);
         }
 
         if (wifiModalOpen) {
