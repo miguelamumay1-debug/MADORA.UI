@@ -32,6 +32,8 @@ public:
     int lockRecommendationIdx = 0;
     bool lockContinueSelected = true;
     int suspendBtnIdx = 0;  // 0 = Si (A), 1 = No (B)
+    std::string pinInput;
+    bool pinHelpVisible = false;
 
     LockAndProfileView() {
         for (auto& scale : profileScales) { scale.snap(1.0f); scale.speed = 36.0f; }
@@ -251,7 +253,9 @@ public:
         }
     }
 
-    // Stitch lock screen (pantalla_de_bloqueo_madora_640_480)
+    // Stitch lock screen:
+    // - When a game is suspended: clean paused backdrop + "Desbloquear consola con FN".
+    // - When console is locked: exact 6-digit controller PIN keypad + profile card.
     void renderLockscreen(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
                           const ThemeColors& th, const std::vector<AppItem>& recommendations, bool isSuspended,
                           const std::string& activeUser, const std::string& avatarPath,
@@ -259,13 +263,14 @@ public:
                           const std::string& nowPlaying, int availableMemoryMb, SDL_Texture* wallpaperTex = nullptr,
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
                           float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
-                          int outlineStyle = 0, int continueScale = 100) {
-        (void)distortionStyle; (void)outlineStyle; (void)continueScale; (void)availableMemoryMb; (void)assetsRoot;
+                          int outlineStyle = 0, int continueScale = 100, bool hasPin = false) {
+        (void)recommendations; (void)distortionStyle; (void)outlineStyle; (void)continueScale;
+        (void)availableMemoryMb; (void)assetsRoot; (void)clockColor;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
         if (pausedFrameTex) {
             SDL_SetTextureAlphaMod(pausedFrameTex, 255);
             SDL_Rect full{0, 0, 640, 480}; SDL_RenderCopy(r, pausedFrameTex, nullptr, &full);
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.68f * alpha);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, {12, 15, 22, 255}, 0.56f * alpha);
         } else {
             MadoraDesignEngine::drawBackground(r, th, wallpaperTex);
         }
@@ -273,70 +278,90 @@ public:
         const float intro = easeOutCubic(anim.progress);
         const int rise = static_cast<int>((1.0f - intro) * 10.0f);
 
-        // Top bar pills: [Bloqueado] [Madora]
-        MadoraDesignEngine::drawPanel(r, 24, 14 + rise, 108, 26, 13, false, th, alpha);
-        drawText(r, fontSm, "Bloqueado", 78, 27 + rise, th.textPrimary, true, true, alpha);
-        MadoraDesignEngine::drawPanel(r, 140, 14 + rise, 74, 26, 13, false, th, alpha);
-        drawText(r, fontSm, "Madora", 177, 27 + rise, th.textMuted, true, true, alpha);
+        // Top bar pills: [Bloqueado] [Madora] on left, status on right
+        MadoraDesignEngine::drawPanel(r, 18, 12 + rise, 98, 26, 13, false, th, alpha);
+        drawText(r, fontSm, "Bloqueado", 67, 25 + rise, th.textPrimary, true, true, alpha);
+        MadoraDesignEngine::drawPanel(r, 124, 12 + rise, 72, 26, 13, false, th, alpha);
+        drawText(r, fontSm, "Madora", 160, 25 + rise, th.textMuted, true, true, alpha);
+        drawTextRight(r, fontSm, clockStr, 622, 25 + rise, th.textPrimary, alpha);
 
-        // Centered Hero Clock
-        static const SDL_Color clockColors[] = {th.textPrimary, {47,111,237,255}, {177,197,255,255}, {22,163,74,255}, {248,249,252,255}};
-        SDL_Color clockTint = clockColors[std::max(0, std::min(4, clockColor))];
-        drawText(r, fontLg, clockStr, 320, 74 + rise, clockTint, true, true, alpha * intro);
-        MadoraDesignEngine::drawPanel(r, 210, 98 + rise, 220, 26, 13, false, th, alpha * intro);
-        drawText(r, fontSm, "Pulsa A para desbloquear", 320, 111 + rise, th.textMuted, true, true, alpha * intro);
+        if (isSuspended) {
+            // Game suspended: simple, clean screen with "Desbloquear consola con FN"
+            drawText(r, fontLg, clockStr, 320, 146 + rise, th.textPrimary, true, true, alpha * intro);
+            if (!suspendedTitle.empty()) {
+                MadoraDesignEngine::drawPanel(r, 180, 184 + rise, 280, 32, 16, false, th, alpha * intro);
+                std::string st = suspendedTitle.size() > 26 ? suspendedTitle.substr(0, 24) + "…" : suspendedTitle;
+                drawText(r, fontSm, st + " · En pausa", 320, 200 + rise, th.textMuted, true, true, alpha * intro);
+            }
+            fillRoundedRect(r, 150, 242 + rise, 340, 48, 24, {47, 111, 237, 255}, alpha * intro);
+            drawText(r, fontMd, "Desbloquear consola con FN", 320, 266 + rise, {255, 255, 255, 255}, true, true, alpha * intro);
+            if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 320, 446, th.textMuted, true, true, alpha);
+            return;
+        }
 
-        // Central Floating Card (520x166)
-        const int cx = 60, cy = 140 + rise, cw = 520, ch = 166;
-        MadoraDesignEngine::drawPanel(r, cx, cy, cw, ch, 22, false, th, alpha * intro);
+        // Console suspended / locked: exact 6-digit controller PIN keypad matching reference
+        const int cx = 24, cy = 96 + rise, cw = 592, ch = 282;
+        MadoraDesignEngine::drawPanel(r, cx, cy, cw, ch, 24, false, th, alpha * intro);
 
-        // Left subcard: Active Profile
-        MadoraDesignEngine::drawPanel(r, cx + 14, cy + 14, 240, 74, 16, false, th, alpha * intro);
+        // Left side: top status pill (clock + Madora), circular avatar, name + (X), PIN dots
+        MadoraDesignEngine::drawPanel(r, cx + 60, cy + 16, 134, 26, 13, false, th, alpha * intro);
+        drawText(r, fontSm, clockStr + " · Madora", cx + 122, cy + 29, th.textPrimary, true, true, alpha * intro);
+        fillRoundedRect(r, cx + 174, cy + 23, 12, 12, 6, {22, 163, 74, 255}, alpha * intro);
+
+        MadoraDesignEngine::drawPanel(r, cx + 82, cy + 52, 84, 84, 42, true, th, alpha * intro);
         SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
         if (avatar) {
-            SDL_Rect a{cx + 26, cy + 29, 44, 44};
+            SDL_Rect a{cx + 87, cy + 57, 74, 74};
             SDL_RenderCopy(r, avatar, nullptr, &a);
         } else {
-            fillRoundedRect(r, cx + 26, cy + 29, 44, 44, 22, {47, 111, 237, 255}, alpha * intro);
-            drawText(r, fontMd, activeUser.empty() ? "m" : activeUser.substr(0,1), cx + 48, cy + 51, {255,255,255,255}, true, true, alpha * intro);
-        }
-        drawText(r, fontMd, activeUser.empty() ? "Jugador 1" : activeUser, cx + 80, cy + 40, th.textPrimary, false, true, alpha * intro);
-        drawText(r, fontSm, "(X) Cambiar perfil", cx + 80, cy + 62, th.textMuted, false, true, alpha * intro);
-
-        // Right subcard: Suspended Game or Recommended
-        std::string cardTitle = isSuspended ? (suspendedTitle.empty() ? "Juego suspendido" : suspendedTitle)
-                                            : (!recommendations.empty() ? recommendations[0].title : "Listo para jugar");
-        if (cardTitle.size() > 18) cardTitle = cardTitle.substr(0, 16) + "…";
-        MadoraDesignEngine::drawPanel(r, cx + 266, cy + 14, 240, 74, 16, isSuspended && lockContinueSelected, th, alpha * intro);
-        if (pausedFrameTex) {
-            SDL_Rect thumb{cx + 278, cy + 29, 44, 44};
-            SDL_RenderCopy(r, pausedFrameTex, nullptr, &thumb);
-        } else if (!recommendations.empty() && !recommendations[0].coverPath.empty()) {
-            SDL_Texture* cov = texCache.getRounded(r, recommendations[0].coverPath, 0.14f, 128);
-            if (cov) { SDL_Rect thumb{cx + 278, cy + 29, 44, 44}; SDL_RenderCopy(r, cov, nullptr, &thumb); }
-        }
-        drawText(r, fontMd, cardTitle, cx + 332, cy + 40, th.textPrimary, false, true, alpha * intro);
-        drawText(r, fontSm, isSuspended ? "Suspendido · (A) Seguir" : "Reciente · (A) Abrir",
-                 cx + 332, cy + 62, isSuspended ? SDL_Color{22,163,74,255} : th.textMuted, false, true, alpha * intro);
-
-        // 3 Quick-action pills inside card
-        const char* quickLabels[3] = {"Vol: 100%", "Inicio: FN×2", "Ajustes: SELECT"};
-        for (int q = 0; q < 3; ++q) {
-            int qx = cx + 14 + q * 168;
-            MadoraDesignEngine::drawPanel(r, qx, cy + 104, 156, 42, 16, false, th, alpha * intro);
-            drawText(r, fontSm, quickLabels[q], qx + 78, cy + 125, th.textPrimary, true, true, alpha * intro);
+            fillRoundedRect(r, cx + 87, cy + 57, 74, 74, 37, {47, 111, 237, 255}, alpha * intro);
+            drawText(r, fontLg, activeUser.empty() ? "m" : activeUser.substr(0,1), cx + 124, cy + 94, {255,255,255,255}, true, true, alpha * intro);
         }
 
-        // Primary blue Unlock / Continue pill button
-        fillRoundedRect(r, 200, 330 + rise, 240, 42, 21, {47, 111, 237, 255}, alpha * intro);
-        drawText(r, fontMd, isSuspended ? "(A) Reanudar juego" : "(A) Desbloquear consola",
-                 320, 351 + rise, {255, 255, 255, 255}, true, true, alpha * intro);
+        std::string uname = activeUser.empty() ? "Jugador 1" : activeUser;
+        if (uname.size() > 14) uname = uname.substr(0, 12) + "…";
+        drawText(r, fontMd, uname, cx + 114, cy + 154, th.textPrimary, true, true, alpha * intro);
+        MadoraDesignEngine::drawPanel(r, cx + 162, cy + 143, 22, 22, 11, false, th, alpha * intro);
+        drawText(r, fontSm, "X", cx + 173, cy + 154, th.textPrimary, true, true, alpha * intro);
 
-        // Unified Stitch footer
-        MadoraDesignEngine::drawPanel(r, 24, 434, 80, 26, 13, false, th, alpha);
-        drawText(r, fontSm, "MADORA", 64, 447, th.textPrimary, true, true, alpha);
-        drawTextRight(r, fontSm, "FN×2 Inicio  ·  X Perfil  ·  SELECT Ajustes", 616, 447, th.textMuted, alpha);
-        if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 118, 447, th.textMuted, false, true, alpha);
+        drawText(r, fontSm, hasPin ? "Ingresa tu PIN" : "Sin PIN configurado", cx + 124, cy + 178, th.textPrimary, true, true, alpha * intro);
+        drawText(r, fontSm, hasPin ? "Con el mando (6 dígitos)" : "Pulsa (A) o (FN) para entrar", cx + 124, cy + 196, th.textMuted, true, true, alpha * intro);
+
+        for (int d = 0; d < 6; ++d) {
+            int dx = cx + 69 + d * 20;
+            bool filled = d < static_cast<int>(pinInput.size());
+            if (filled) fillRoundedRect(r, dx, cy + 216, 12, 12, 6, {47, 111, 237, 255}, alpha * intro);
+            else MadoraDesignEngine::drawPanel(r, dx, cy + 216, 12, 12, 6, false, th, alpha * intro);
+        }
+        drawText(r, fontSm, hasPin ? "Cuenta local · PIN activo" : "Cuenta local · Sin PIN", cx + 124, cy + 248, th.textMuted, true, true, alpha * intro);
+
+        // Right side: 3x4 controller PIN keypad
+        static const char* numLabels[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "Borrar", "0", "Ayuda"};
+        static const char* btnHints[12]  = {"↑", "←", "↓", "→", "L2", "R2", "L1", "R1", "Y", "⌫", "X", "?"};
+        const int gx = cx + 236, gy = cy + 44, bw = 104, bh = 42, gapX = 10, gapY = 10;
+        for (int k = 0; k < 12; ++k) {
+            int col = k % 3, row = k / 3;
+            int kx = gx + col * (bw + gapX), ky = gy + row * (bh + gapY);
+            MadoraDesignEngine::drawPanel(r, kx, ky, bw, bh, 21, false, th, alpha * intro, th.cardSurface);
+            if (k == 9 || k == 11) {
+                drawText(r, fontSm, std::string(btnHints[k]) + " " + numLabels[k], kx + bw / 2, ky + bh / 2, th.textPrimary, true, true, alpha * intro);
+            } else {
+                drawText(r, fontMd, numLabels[k], kx + 34, ky + bh / 2, th.textPrimary, true, true, alpha * intro);
+                MadoraDesignEngine::drawPanel(r, kx + 54, ky + 10, 26, 22, 11, false, th, alpha * intro);
+                drawText(r, fontSm, btnHints[k], kx + 67, ky + bh / 2, th.textMuted, true, true, alpha * intro);
+            }
+        }
+
+        if (pinHelpVisible) {
+            fillRoundedRect(r, cx + 236, cy + 226, 332, 34, 14, {47, 111, 237, 230}, alpha * intro);
+            drawText(r, fontSm, "Pulsa los 6 botones del PIN en orden", cx + 402, cy + 243, {255,255,255,255}, true, true, alpha * intro);
+        }
+
+        // Unified footer
+        MadoraDesignEngine::drawPanel(r, 18, 434, 80, 26, 13, false, th, alpha);
+        drawText(r, fontSm, "MADORA", 58, 447, th.textPrimary, true, true, alpha);
+        drawTextRight(r, fontSm, "(B) Borrar   ·   (X) Cambiar cuenta   ·   (SELECT) ¿Olvidaste tu PIN?", 622, 447, th.textMuted, alpha);
+        if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 110, 447, th.textMuted, false, true, alpha);
     }
 
     // 3DS/Switch-style prompt: "¿DESEAS SALIR DE [JUEGO]?" (Si con A, No con B)

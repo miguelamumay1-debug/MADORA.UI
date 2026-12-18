@@ -29,6 +29,7 @@ enum class NavAction {
     Y,
     L1,
     R1,
+    L2,
     Start,
     Select,
     VolUp,
@@ -442,6 +443,9 @@ private:
                             break;
                         case 311: // 0x137 HGPIO BTN_TR (R1)
                             if (down) out.push_back(NavAction::R1);
+                            break;
+                        case 312: // 0x138 HGPIO BTN_TL2 (L2)
+                            if (down) out.push_back(NavAction::L2);
                             break;
                         case 313: // 0x139 HGPIO BTN_TR2 (R2)
                             r2Held = down;

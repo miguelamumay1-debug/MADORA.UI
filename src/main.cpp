@@ -783,6 +783,8 @@ int main(int argc, char* argv[]) {
         rebuildLockRecommendations();
         lockView.lockContinueSelected = (suspendedPid > 0);
         lockView.lockRecommendationIdx = 0;
+        lockView.pinInput.clear();
+        lockView.pinHelpVisible = false;
         lockView.anim.open();
         subPopup.active = false;
         subPopup.closing = false;
@@ -1514,9 +1516,10 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::Lockscreen) {
-                if (act == NavAction::FunctionTap) {
-                    if (lockFnTapWindow > 0.0f) {
-                        lockFnTapWindow = 0.0f;
+                if (suspendedPid > 0) {
+                    if (act == NavAction::FunctionTap || act == NavAction::A) {
+                        resumeSuspendedGame();
+                    } else if (act == NavAction::B) {
                         subPopup.active = false;
                         subPopup.closing = false;
                         home.dockIdx = -1;
@@ -1525,43 +1528,86 @@ int main(int argc, char* argv[]) {
                         home.scrollX.snap(0.0f);
                         state = ScreenState::Home;
                         unlockFade = 1.0f;
+                        audio.play("back");
+                    }
+                    continue;
+                }
+
+                // Console lockscreen (no game suspended): 6-digit controller PIN keypad
+                auto unlockConsole = [&]() {
+                    lockView.pinInput.clear();
+                    lockView.pinHelpVisible = false;
+                    subPopup.active = false;
+                    subPopup.closing = false;
+                    home.dockIdx = -1;
+                    home.profileFocus = 0;
+                    home.selectedIdx = 0;
+                    home.scrollX.snap(0.0f);
+                    state = ScreenState::Home;
+                    unlockFade = 1.0f;
+                    audio.play("select");
+                };
+
+                if (cfg.pinCode.empty()) {
+                    if (act == NavAction::A || act == NavAction::FunctionTap || act == NavAction::Start) {
+                        unlockConsole();
+                    } else if (act == NavAction::X) {
                         audio.play("select");
-                    } else {
-                        lockFnTapWindow = 0.65f;
+                        usersList = scanUsers(usersDir);
+                        if (usersList.empty()) usersList.push_back("m");
+                        userAvatarPaths = scanUserAvatars(usersDir, usersList);
+                        lockView.selectedProfile = 0;
+                        lockView.profileAnim.open();
+                        state = ScreenState::ProfileSelect;
+                    } else if (act == NavAction::Select) {
+                        lockView.pinHelpVisible = !lockView.pinHelpVisible;
                         audio.play("move");
                     }
-                } else if (act == NavAction::Left || act == NavAction::Right) {
-                    if (suspendedPid > 0 && !lockRecommendations.empty()) {
-                        lockView.lockContinueSelected = !lockView.lockContinueSelected;
-                        audio.play("move");
-                    }
-                } else if (act == NavAction::Up || act == NavAction::Down) {
-                    int count = static_cast<int>(lockRecommendations.size());
-                    if (suspendedPid > 0 && lockView.lockContinueSelected) {
-                        if (count > 0 && act == NavAction::Down) {
-                            lockView.lockContinueSelected = false;
-                            lockView.lockRecommendationIdx = 0;
-                            audio.play("move");
+                } else {
+                    char digit = 0;
+                    if (act == NavAction::Up) digit = '1';
+                    else if (act == NavAction::Left) digit = '2';
+                    else if (act == NavAction::Down) digit = '3';
+                    else if (act == NavAction::Right) digit = '4';
+                    else if (act == NavAction::L2) digit = '5';
+                    else if (act == NavAction::NotificationTap) digit = '6';
+                    else if (act == NavAction::L1) digit = '7';
+                    else if (act == NavAction::R1) digit = '8';
+                    else if (act == NavAction::Y) digit = '9';
+                    else if (act == NavAction::X) {
+                        if (lockView.pinInput.empty()) {
+                            audio.play("select");
+                            usersList = scanUsers(usersDir);
+                            if (usersList.empty()) usersList.push_back("m");
+                            userAvatarPaths = scanUserAvatars(usersDir, usersList);
+                            lockView.selectedProfile = 0;
+                            lockView.profileAnim.open();
+                            state = ScreenState::ProfileSelect;
+                            continue;
                         }
-                    } else if (count > 0) {
-                        int step = (act == NavAction::Down) ? 1 : -1;
-                        if (suspendedPid > 0 && lockView.lockRecommendationIdx == 0 && step < 0) {
-                            lockView.lockContinueSelected = true;
-                        } else {
-                            lockView.lockRecommendationIdx = (lockView.lockRecommendationIdx + step + count) % count;
+                        digit = '0';
+                    } else if (act == NavAction::B) {
+                        if (!lockView.pinInput.empty()) {
+                            lockView.pinInput.pop_back();
+                            audio.play("back");
                         }
+                    } else if (act == NavAction::Select) {
+                        lockView.pinHelpVisible = !lockView.pinHelpVisible;
+                        showToast("Reinicia el PIN en Ajustes → Cuenta");
                         audio.play("move");
                     }
-                } else if (act == NavAction::A) {
-                    if (suspendedPid > 0 && (lockView.lockContinueSelected || lockRecommendations.empty())) {
-                        resumeSuspendedGame();
-                    } else if (!lockRecommendations.empty()) {
-                        int idx = std::max(0, std::min(lockView.lockRecommendationIdx, static_cast<int>(lockRecommendations.size()) - 1));
-                        const auto chosen = lockRecommendations[idx];
-                        requestGameLaunch(chosen, chosen.id.rfind("rom_", 0) == 0, ScreenState::Home);
-                    } else {
-                        audio.play("select");
-                        state = ScreenState::Home;
+                    if (digit != 0 && lockView.pinInput.size() < 6) {
+                        lockView.pinInput.push_back(digit);
+                        audio.play("move");
+                        if (lockView.pinInput.size() == 6) {
+                            if (lockView.pinInput == cfg.pinCode) {
+                                unlockConsole();
+                            } else {
+                                lockView.pinInput.clear();
+                                audio.play("error");
+                                showToast("PIN incorrecto");
+                            }
+                        }
                     }
                 }
                 continue;
@@ -2611,7 +2657,8 @@ int main(int argc, char* argv[]) {
                                       SystemBackend::getClockString(cfg.clock24h), assetsRoot, nowPlaying,
                                       SystemBackend::getAvailableMemoryMB(), wpTex,
                                       pausedTex, suspendedTitle, overlayAlpha, cfg.lockscreenDistortion,
-                                      cfg.lockscreenClockColor, cfg.lockscreenOutlineStyle, cfg.lockscreenContinueScale);
+                                      cfg.lockscreenClockColor, cfg.lockscreenOutlineStyle, cfg.lockscreenContinueScale,
+                                      !cfg.pinCode.empty());
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             MadoraDesignEngine::drawBackground(renderer, theme, wpTex);

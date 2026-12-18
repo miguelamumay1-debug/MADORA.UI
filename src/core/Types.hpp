@@ -165,6 +165,7 @@ struct MadoraConfig {
     std::string language = "Español";
     bool swapAB = false;
     std::string timezone = "America/Bogota";
+    std::string pinCode; // Optional 6-digit console lock PIN
 
     // Store & Paths
     std::string storeRepoUrl = "https://raw.githubusercontent.com/PortsMaster/PortMaster-New/main/ports.json";
