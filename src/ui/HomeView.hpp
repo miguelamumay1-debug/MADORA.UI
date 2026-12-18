@@ -272,27 +272,21 @@ public:
                       const std::string& activeUser, const std::string& clockStr,
                       int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f,
                       int notificationCount = 0) {
-        (void)assetsRoot; (void)fontLg;
-        drawMaterialIcon(r, iconFont, "search", 15, 21, th.textMuted, alphaMul, 20);
-        drawText(r, fontMd, "Buscar juegos, géneros o perfiles...", 34, 21, th.textMuted, false, true, alphaMul);
-        drawMaterialIcon(r, iconFont, "settings", 408, 21, th.textMuted, alphaMul, 20);
-        drawMaterialIcon(r, iconFont, "notifications", 438, 21,
-                         notificationCount > 0 ? th.focusBorder : th.textMuted, alphaMul, 20);
-        drawMaterialIcon(r, iconFont, "wifi", 468, 21, wifiOn ? th.textPrimary : th.textMuted, alphaMul, 20);
-        drawMaterialIcon(r, iconFont, "battery_full", 496, 21, th.focusBorder, alphaMul, 20);
-        drawText(r, fontSm, std::to_string(std::max(0, std::min(100, batteryPct))) + "%", 510, 21, th.textPrimary, false, true, alphaMul);
-        drawText(r, fontMd, clockStr, 559, 21, th.textPrimary, true, true, alphaMul);
-        const int headerProfileX = 620;
-        MadoraDesignEngine::drawPanel(r, headerProfileX - 15, 5, 30, 30, 15, profileFocus == 1, th, alphaMul);
-        SDL_Texture* avatar = avatarPath.empty() ? nullptr : texCache.getRounded(r, avatarPath, 0.49f);
-        if (avatar) {
-            SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * alphaMul));
-            SDL_Rect avatarRect{headerProfileX - 12, 8, 24, 24};
-            SDL_RenderCopy(r, avatar, nullptr, &avatarRect);
-        } else {
-            std::string init = activeUser.empty() ? "m" : activeUser.substr(0, 1);
-            drawText(r, fontMd, init, headerProfileX, 20, th.textPrimary, true, true, alphaMul);
-        }
+        (void)assetsRoot; (void)fontLg; (void)texCache; (void)activeUser; (void)avatarPath; (void)notificationCount;
+        // Left: Clock + [Madora] pill (matching Stitch screenshot)
+        drawText(r, fontMd, clockStr, 24, 24, th.textPrimary, false, true, alphaMul);
+        int clockW = 0, clockH = 0;
+        if (fontMd) TTF_SizeUTF8(fontMd, clockStr.c_str(), &clockW, &clockH);
+        const int pillX = 24 + std::max(48, clockW) + 12;
+        MadoraDesignEngine::drawPanel(r, pillX, 12, 68, 24, 12, false, th, alphaMul);
+        drawText(r, fontSm, "Madora", pillX + 34, 24, th.textMuted, true, true, alphaMul);
+
+        // Right: Theme contrast icon, Wi-Fi, Battery % + green battery icon
+        MadoraDesignEngine::drawPanel(r, 496, 10, 28, 28, 14, false, th, alphaMul);
+        drawMaterialIcon(r, iconFont, "brightness_6", 510, 24, th.textMuted, alphaMul, 17);
+        drawMaterialIcon(r, iconFont, "wifi", 542, 24, wifiOn ? th.textPrimary : th.textMuted, alphaMul, 18);
+        drawText(r, fontSm, std::to_string(std::max(0, std::min(100, batteryPct))) + "%", 582, 24, th.textPrimary, true, true, alphaMul);
+        drawMaterialIcon(r, iconFont, "battery_full", 610, 24, th.success, alphaMul, 20);
     }
 
     // Horizontal single-row 60 FPS carousel (matching 8.png & 9.png)
@@ -416,7 +410,7 @@ public:
         const float motion = transitioning ? easeOutCubic(detailSlideProgress) : 1.0f;
         const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
 
-        // 1. Hero info ABOVE the carousel (matching Stitch inicio_madora_din_mico_640_480)
+        // 1. Hero info ABOVE the carousel (matching Stitch screenshot y=126..182)
         if (!items.empty()) {
             const AppItem& item = items[first];
             const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
@@ -427,44 +421,41 @@ public:
                 item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
             const std::string systemLine = item.subtitle.empty() ? type : type + " · " + item.subtitle;
 
-            // Blue system pill (#2F6FED) + status text
             int pillW = std::max(84, std::min(190, static_cast<int>(systemLine.size()) * 7 + 22));
-            fillRoundedRect(r, 24 + textShift, 64, pillW, 22, 11, {47, 111, 237, 255}, textAlpha);
-            drawText(r, fontSm, systemLine, 24 + textShift + pillW / 2, 75, {255, 255, 255, 255}, true, true, textAlpha);
+            fillRoundedRect(r, 24 + textShift, 126, pillW, 22, 11, {47, 111, 237, 255}, textAlpha);
+            drawText(r, fontSm, systemLine, 24 + textShift + pillW / 2, 137, {255, 255, 255, 255}, true, true, textAlpha);
             drawText(r, fontSm, isSuspended ? "Suspendido · listo para continuar" :
                      (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Jugado recientemente"),
-                     24 + textShift + pillW + 10, 75, th.textMuted, false, true, textAlpha);
+                     24 + textShift + pillW + 10, 137, th.textMuted, false, true, textAlpha);
 
-            // Large game title
-            drawText(r, fontLg, item.title, 24 + textShift, 102, th.textPrimary, false, true, textAlpha);
+            drawText(r, fontLg, item.title, 24 + textShift, 166, th.textPrimary, false, true, textAlpha);
 
-            // Green Play / Resume pill button on right (#16A34A)
-            fillRoundedRect(r, 504, 72, 112, 38, 19, {22, 163, 74, 255}, textAlpha);
-            drawMaterialIcon(r, iconFont, "play_arrow", 525, 91, {255, 255, 255, 255}, textAlpha, 22);
-            drawText(r, fontMd, isSuspended ? "Seguir" : "Jugar", 568, 91, {255, 255, 255, 255}, true, true, textAlpha);
+            fillRoundedRect(r, 520, 136, 96, 36, 18, {22, 163, 74, 255}, textAlpha);
+            drawMaterialIcon(r, iconFont, "play_arrow", 541, 154, {10, 34, 20, 255}, textAlpha, 21);
+            drawText(r, fontMd, isSuspended ? "Seguir" : "Jugar", 580, 154, {10, 34, 20, 255}, true, true, textAlpha);
         } else {
-            drawText(r, fontLg, filter == HomeFilter::Emus ? "Emuladores" : "Madora", 24, 92, th.textPrimary, false, true);
+            drawText(r, fontLg, filter == HomeFilter::Emus ? "Emuladores" : "Madora", 24, 156, th.textPrimary, false, true);
         }
         if (editMode) drawTextRight(r, fontSm, "A Mover · B Terminar", 616, 54, th.focusBorder);
 
-        // 2. Horizontal carousel: active card 192x128, neighbor cards 96x96
-        const int listX = 24, listY = 136, activeW = 192, activeH = 128, miniSz = 96, gap = 10;
+        // 2. Horizontal carousel: 1 square left (slot -1), active 192x128 (slot 0), squares right (slots 1..3)
+        const int activeX = 128, listY = 198, activeW = 192, activeH = 128, miniSz = 96, gap = 10;
         if (items.empty()) {
-            MadoraDesignEngine::drawPanel(r, listX, listY, 360, activeH, 20, false, th);
-            drawText(r, fontSm, "Tu biblioteca aparecerá aquí", listX + 180, listY + activeH / 2, th.textMuted, true, true);
+            MadoraDesignEngine::drawPanel(r, 24, listY, 360, activeH, 20, false, th);
+            drawText(r, fontSm, "Tu biblioteca aparecerá aquí", 204, listY + activeH / 2, th.textMuted, true, true);
         }
-        const int startSlot = transitioning && direction < 0 ? -1 : 0;
-        const int endSlot = transitioning ? (direction > 0 ? 5 : 4) : std::min(4, static_cast<int>(items.size()) - 1);
+        const int startSlot = items.size() > 1 ? (transitioning && direction < 0 ? -2 : -1) : 0;
+        const int endSlot = transitioning ? (direction > 0 ? 4 : 3) : std::min(3, static_cast<int>(items.size()) - 1);
         const int slotCount = std::max(0, endSlot - startSlot + 1);
         for (int order = 0; order < slotCount && !items.empty(); ++order) {
             const int oldSlot = transitioning && direction < 0 ? endSlot - order : startSlot + order;
-            const int idx = (transitioning ? carouselFromIndex + oldSlot : first + oldSlot + startSlot) % static_cast<int>(items.size());
+            const int idx = (transitioning ? carouselFromIndex + oldSlot : first + oldSlot) % static_cast<int>(items.size());
             const int itemIndex = (idx + static_cast<int>(items.size())) % static_cast<int>(items.size());
             const int newSlot = oldSlot - direction;
             auto slotX = [&](int slot) {
-                if (slot == 0) return listX;
-                if (slot < 0) return listX + slot * (miniSz + gap);
-                return listX + activeW + gap + (slot - 1) * (miniSz + gap);
+                if (slot == 0) return activeX;
+                if (slot < 0) return activeX + slot * (miniSz + gap);
+                return activeX + activeW + gap + (slot - 1) * (miniSz + gap);
             };
             const int fromX = slotX(oldSlot);
             const int toX = transitioning ? slotX(newSlot) : fromX;
@@ -499,31 +490,12 @@ public:
             }
         }
 
-        // 3. Library filter pills
-        const char* tabLabels[] = {"Toda la biblioteca", "Volver a jugar", "Apps"};
-        const int tabWidths[] = {174, 142, 76};
-        const int tabX[] = {24, 206, 356};
-        for (int tab = 0; tab < 3; ++tab) {
-            const bool selectedTab = libraryFilterIdx == tab;
-            const bool focusedTab = filterFocus == tab;
-            const int x = tabX[tab], w = tabWidths[tab], y = 294;
-            fillRoundedRect(r, x, y, w, 30, 15,
-                            selectedTab ? SDL_Color{47, 111, 237, 255} : th.cardBg,
-                            selectedTab ? 1.0f : 0.92f);
-            if (!selectedTab || focusedTab)
-                MadoraDesignEngine::drawOutline(r, x, y, w, 30, 15, focusedTab ? th.focusBorder : th.cardBorder,
-                                                focusedTab ? 1.0f : 0.72f);
-            drawText(r, fontSm, tabLabels[tab], x + w / 2, y + 15,
-                     selectedTab ? SDL_Color{255, 255, 255, 255} : th.textMuted, true, true);
-        }
-
-        // 4. Bottom footer: 5 circular buttons on left + A Iniciar / + Opciones on right
+        // 3. Bottom footer: 5 clean circular buttons on left + A Iniciar / + Opciones on right (no labels, matching screenshot)
         const char* navIcons[] = {"person", "storefront", "photo_library", "sports_esports", "settings"};
-        const char* navLabels[] = {"Perfil", "Tienda", "Capturas", "Controles", "Ajustes"};
-        const SDL_Color navTints[] = {{47,111,237,255},{217,119,6,255},{124,92,255,255},{22,163,74,255},{100,116,139,255}};
+        const SDL_Color navTints[] = {{47,111,237,255},{217,119,6,255},{177,197,255,255},{225,226,237,255},{225,226,237,255}};
         for (int i = 0; i < 5; ++i) {
-            const int cx = 44 + i * 50;
-            const int cy = 414;
+            const int cx = 42 + i * 48;
+            const int cy = 436;
             const bool active = dockIdx == i;
             MadoraDesignEngine::drawPanel(r, cx - 20, cy - 20, 40, 40, 20, active, th);
             if (i == 0 && !activeAvatarPath.empty()) {
@@ -533,15 +505,14 @@ public:
             } else {
                 drawMaterialIcon(r, iconFont, navIcons[i], cx, cy, active ? th.focusBorder : navTints[i], 1.0f, 22);
             }
-            drawText(r, fontSm, navLabels[i], cx, 446, active ? th.textPrimary : th.textMuted, true, true);
         }
 
-        fillRoundedRect(r, 446, 404, 22, 22, 11, {47, 111, 237, 255}, 1.0f);
-        drawText(r, fontSm, "A", 457, 415, {255, 255, 255, 255}, true, true);
-        drawText(r, fontSm, "Iniciar", 474, 415, th.textPrimary, false, true);
-        MadoraDesignEngine::drawPanel(r, 526, 404, 22, 22, 11, false, th);
-        drawText(r, fontSm, "+", 537, 415, th.textPrimary, true, true);
-        drawText(r, fontSm, "Opciones", 554, 415, th.textPrimary, false, true);
+        fillRoundedRect(r, 456, 425, 22, 22, 11, {47, 111, 237, 255}, 1.0f);
+        drawText(r, fontSm, "A", 467, 436, {255, 255, 255, 255}, true, true);
+        drawText(r, fontSm, "Iniciar", 484, 436, th.textPrimary, false, true);
+        MadoraDesignEngine::drawPanel(r, 536, 425, 22, 22, 11, false, th);
+        drawText(r, fontSm, "+", 547, 436, th.textPrimary, true, true);
+        drawText(r, fontSm, "Opciones", 564, 436, th.textPrimary, false, true);
     }
 };
 
