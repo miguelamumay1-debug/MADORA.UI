@@ -6,6 +6,7 @@
 - Añade el perfil incluido R36S/RG351MP y permite seleccionar un ZIP BOOT de otra consola con `boot.ini`, `logo.bmp` y el DTB requerido; `Image` se instala cuando viene incluido.
 - Respalda `boot.ini`, `logo.bmp`, `Image` y cada DTB que vaya a reemplazar con archivos `.bak`.
 - Ajustes de pantalla de bloqueo ahora permite configurar, cambiar y quitar un PIN numérico de seis dígitos con confirmación y comprobación del PIN actual.
+- La pantalla de PIN permite recorrer el teclado numérico con la cruceta y confirmar con A; al elegir en el arranque un perfil con PIN, pide el código antes de abrir el inicio.
 - El PIN queda guardado en el archivo local del perfil; los fondos de bloqueo se seleccionan y persisten desde el explorador de imágenes.
 - Los ajustes de pantalla de bloqueo ahora aplican el color del reloj, los efectos de distorsión, el estilo de contorno y el tamaño del botón de desbloqueo.
 

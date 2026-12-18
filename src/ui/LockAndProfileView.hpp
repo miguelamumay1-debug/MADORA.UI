@@ -34,6 +34,7 @@ public:
     int suspendBtnIdx = 0;  // 0 = Si (A), 1 = No (B)
     std::string pinInput;
     bool pinHelpVisible = false;
+    int pinSelectedKey = 0;
 
     LockAndProfileView() {
         for (auto& scale : profileScales) { scale.snap(1.0f); scale.speed = 36.0f; }
@@ -364,7 +365,7 @@ public:
         drawText(r, fontSm, "X", cx + 173, cy + 154, th.textPrimary, true, true, alpha * intro);
 
         drawText(r, fontSm, hasPin ? "Ingresa tu PIN" : "Sin PIN configurado", cx + 124, cy + 178, th.textPrimary, true, true, alpha * intro);
-        drawText(r, fontSm, hasPin ? "Con el mando (6 dígitos)" : "Pulsa (A) o (FN) para entrar", cx + 124, cy + 196, th.textMuted, true, true, alpha * intro);
+        drawText(r, fontSm, hasPin ? "Cruceta: elegir · A: confirmar" : "Pulsa (A) o (FN) para entrar", cx + 124, cy + 196, th.textMuted, true, true, alpha * intro);
 
         for (int d = 0; d < 6; ++d) {
             int dx = cx + 69 + d * 20;
@@ -381,7 +382,7 @@ public:
         for (int k = 0; k < 12; ++k) {
             int col = k % 3, row = k / 3;
             int kx = gx + col * (bw + gapX), ky = gy + row * (bh + gapY);
-            MadoraDesignEngine::drawPanel(r, kx, ky, bw, bh, 21, false, th, alpha * intro, th.cardSurface);
+            MadoraDesignEngine::drawPanel(r, kx, ky, bw, bh, 21, k == pinSelectedKey, th, alpha * intro, th.cardSurface);
             if (k == 9 || k == 11) {
                 drawText(r, fontSm, std::string(btnHints[k]) + " " + numLabels[k], kx + bw / 2, ky + bh / 2, th.textPrimary, true, true, alpha * intro);
             } else {

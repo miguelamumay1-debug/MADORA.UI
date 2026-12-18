@@ -788,6 +788,7 @@ int main(int argc, char* argv[]) {
         lockView.lockRecommendationIdx = 0;
         lockView.pinInput.clear();
         lockView.pinHelpVisible = false;
+        lockView.pinSelectedKey = 0;
         lockView.anim.open();
         subPopup.active = false;
         subPopup.closing = false;
@@ -1549,7 +1550,8 @@ int main(int argc, char* argv[]) {
                     if (lockView.selectedProfile < (int)usersList.size()) {
                         const std::string selectedUser = usersList[lockView.selectedProfile];
                         switchToProfile(selectedUser);
-                        animateProfileHome(selectedUser);
+                        if (!cfg.pinCode.empty()) enterLockscreen();
+                        else animateProfileHome(selectedUser);
                     } else if (canAdd) {
                         keyboard.open("Nuevo Usuario (Max 9)", "", false,
                             [&](const std::string& uname) {
@@ -1619,48 +1621,53 @@ int main(int argc, char* argv[]) {
                         audio.play("move");
                     }
                 } else {
-                    char digit = 0;
-                    if (act == NavAction::Up) digit = '1';
-                    else if (act == NavAction::Left) digit = '2';
-                    else if (act == NavAction::Down) digit = '3';
-                    else if (act == NavAction::Right) digit = '4';
-                    else if (act == NavAction::L2) digit = '5';
-                    else if (act == NavAction::NotificationTap) digit = '6';
-                    else if (act == NavAction::L1) digit = '7';
-                    else if (act == NavAction::R1) digit = '8';
-                    else if (act == NavAction::Y) digit = '9';
-                    else if (act == NavAction::X) {
-                        if (lockView.pinInput.empty()) {
-                            audio.play("select");
-                            usersList = scanUsers(usersDir);
-                            if (usersList.empty()) usersList.push_back("m");
-                            userAvatarPaths = scanUserAvatars(usersDir, usersList);
-                            lockView.selectedProfile = 0;
-                            lockView.profileAnim.open();
-                            state = ScreenState::ProfileSelect;
-                            continue;
-                        }
-                        digit = '0';
-                    } else if (act == NavAction::B) {
+                    auto movePinCursor = [&](int dx, int dy) {
+                        const int col = lockView.pinSelectedKey % 3;
+                        const int row = lockView.pinSelectedKey / 3;
+                        const int nextCol = (col + dx + 3) % 3;
+                        const int nextRow = (row + dy + 4) % 4;
+                        lockView.pinSelectedKey = nextRow * 3 + nextCol;
+                        audio.play("move");
+                    };
+                    if (act == NavAction::Up) movePinCursor(0, -1);
+                    else if (act == NavAction::Down) movePinCursor(0, 1);
+                    else if (act == NavAction::Left) movePinCursor(-1, 0);
+                    else if (act == NavAction::Right) movePinCursor(1, 0);
+                    else if (act == NavAction::B) {
                         if (!lockView.pinInput.empty()) {
                             lockView.pinInput.pop_back();
                             audio.play("back");
                         }
+                    } else if (act == NavAction::X && lockView.pinInput.empty()) {
+                        audio.play("select");
+                        usersList = scanUsers(usersDir);
+                        if (usersList.empty()) usersList.push_back("m");
+                        userAvatarPaths = scanUserAvatars(usersDir, usersList);
+                        lockView.selectedProfile = 0;
+                        lockView.profileAnim.open();
+                        state = ScreenState::ProfileSelect;
                     } else if (act == NavAction::Select) {
                         lockView.pinHelpVisible = !lockView.pinHelpVisible;
-                        showToast("Cambia el PIN en Ajustes → Pantalla de bloqueo");
                         audio.play("move");
-                    }
-                    if (digit != 0 && lockView.pinInput.size() < 6) {
-                        lockView.pinInput.push_back(digit);
-                        audio.play("move");
-                        if (lockView.pinInput.size() == 6) {
-                            if (lockView.pinInput == cfg.pinCode) {
-                                unlockConsole();
-                            } else {
-                                lockView.pinInput.clear();
-                                audio.play("error");
-                                showToast("PIN incorrecto");
+                    } else if (act == NavAction::A) {
+                        static const char* pinKeys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "BACK", "0", "HELP"};
+                        const int key = std::max(0, std::min(11, lockView.pinSelectedKey));
+                        if (key == 9) {
+                            if (!lockView.pinInput.empty()) lockView.pinInput.pop_back();
+                            audio.play("back");
+                        } else if (key == 11) {
+                            lockView.pinHelpVisible = !lockView.pinHelpVisible;
+                            audio.play("move");
+                        } else if (lockView.pinInput.size() < 6) {
+                            lockView.pinInput.push_back(pinKeys[key][0]);
+                            audio.play("select");
+                            if (lockView.pinInput.size() == 6) {
+                                if (lockView.pinInput == cfg.pinCode) unlockConsole();
+                                else {
+                                    lockView.pinInput.clear();
+                                    audio.play("error");
+                                    showToast("PIN incorrecto");
+                                }
                             }
                         }
                     }
