@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace MadoraInstaller
@@ -24,6 +25,9 @@ namespace MadoraInstaller
         private RadioButton rbModeRestoreEs;
         private CheckBox chkBootFiles;
         private CheckBox chkPrepEasyRoms;
+        private ComboBox cmbConsoleProfile;
+        private TextBox txtCustomBootPackage;
+        private Button btnBrowseBootPackage;
 
         // Step 3
         private ProgressBar progBar;
@@ -216,17 +220,69 @@ namespace MadoraInstaller
             rbModeRestoreEs = new RadioButton
             {
                 Text = "Restaurar EmulationStation original y arranque clásico (.bak)",
-                Location = new Point(24, 94),
+                Location = new Point(24, 91),
                 Size = new Size(530, 26),
                 Font = new Font("Segoe UI", 9.5f)
             };
             p.Controls.Add(rbModeRestoreEs);
 
+            p.Controls.Add(new Label
+            {
+                Text = "Modelo de consola:",
+                Location = new Point(24, 122),
+                Size = new Size(130, 24),
+                TextAlign = ContentAlignment.MiddleLeft
+            });
+            cmbConsoleProfile = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(155, 120),
+                Size = new Size(400, 26),
+                Font = new Font("Segoe UI", 9f)
+            };
+            cmbConsoleProfile.Items.AddRange(new object[] {
+                "Detectar automáticamente (recomendado)",
+                "R36S / RG351MP compatible (perfil oficial RK3326)",
+                "Paquete BOOT personalizado de otra consola"
+            });
+            cmbConsoleProfile.SelectedIndex = 0;
+            cmbConsoleProfile.SelectedIndexChanged += delegate
+            {
+                bool custom = cmbConsoleProfile.SelectedIndex == 2;
+                txtCustomBootPackage.Enabled = custom;
+                btnBrowseBootPackage.Enabled = custom;
+            };
+            p.Controls.Add(cmbConsoleProfile);
+
+            txtCustomBootPackage = new TextBox
+            {
+                Location = new Point(24, 153),
+                Size = new Size(432, 24),
+                ReadOnly = true,
+                Enabled = false,
+                PlaceholderText = "ZIP con boot.ini, logo.bmp y los DTB de esa consola"
+            };
+            p.Controls.Add(txtCustomBootPackage);
+            btnBrowseBootPackage = new Button
+            {
+                Text = "Elegir ZIP…",
+                Location = new Point(464, 151),
+                Size = new Size(91, 27),
+                Enabled = false,
+                FlatStyle = FlatStyle.Flat
+            };
+            btnBrowseBootPackage.Click += delegate
+            {
+                using (var dialog = new OpenFileDialog { Filter = "Paquete BOOT (*.zip)|*.zip", Title = "Elige el paquete BOOT de tu consola" })
+                    if (dialog.ShowDialog(this) == DialogResult.OK) txtCustomBootPackage.Text = dialog.FileName;
+            };
+            p.Controls.Add(btnBrowseBootPackage);
+
             chkBootFiles = new CheckBox
             {
-                Text = "Actualizar BOOT limpio (boot.ini LF + logo xifan/madora + DTBs + Image)",
+                Text = "Instalar BOOT del perfil (boot.ini, logo.bmp, DTB e Image si está incluido)",
                 Checked = true,
-                Location = new Point(24, 144),
+                Location = new Point(24, 187),
                 Size = new Size(530, 26)
             };
             p.Controls.Add(chkBootFiles);
@@ -235,18 +291,18 @@ namespace MadoraInstaller
             {
                 Text = "Preparar carpetas en EASYROMS (ports, widgets, portadas de emuladores)",
                 Checked = true,
-                Location = new Point(24, 178),
+                Location = new Point(24, 215),
                 Size = new Size(530, 26)
             };
             p.Controls.Add(chkPrepEasyRoms);
 
             p.Controls.Add(new Label
             {
-                Text = "Nota: Si ya activaste Madora una vez, las actualizaciones y restauraciones se aplican\nautomáticamente al encender la consola sin usar Tools.",
-                Location = new Point(24, 222),
-                Size = new Size(530, 44),
+                Text = "En detección automática, el BOOT solo se reemplaza si coincide el DTB del dispositivo.\nPara otro modelo, selecciona un ZIP BOOT propio; si no coincide, se conserva el BOOT original.",
+                Location = new Point(24, 248),
+                Size = new Size(530, 34),
                 ForeColor = Color.FromArgb(100, 116, 134),
-                Font = new Font("Segoe UI", 8.5f)
+                Font = new Font("Segoe UI", 8f)
             });
         }
 
@@ -333,6 +389,11 @@ namespace MadoraInstaller
             lblDetectStatus.Text = string.Format("BOOT: {0}   |   EASYROMS: {1}",
                 string.IsNullOrEmpty(txtBoot.Text) ? "No detectado" : txtBoot.Text,
                 string.IsNullOrEmpty(txtRoms.Text) ? "No detectado" : txtRoms.Text);
+            if (!string.IsNullOrEmpty(txtBoot.Text))
+            {
+                string detectedDtb = ReferencedDtbName(Path.Combine(txtBoot.Text, "boot.ini"));
+                if (!string.IsNullOrEmpty(detectedDtb)) lblDetectStatus.Text += "   |   DTB: " + detectedDtb;
+            }
         }
 
         private void ShowStep(int step)
@@ -399,6 +460,69 @@ namespace MadoraInstaller
                 CopyDir(d, Path.Combine(dst, Path.GetFileName(d)));
         }
 
+        private static string FindBootPackageRoot(string packageDirectory)
+        {
+            Func<string, bool> isBootRoot = delegate(string dir)
+            {
+                return File.Exists(Path.Combine(dir, "boot.ini")) && File.Exists(Path.Combine(dir, "logo.bmp"));
+            };
+            if (isBootRoot(packageDirectory)) return packageDirectory;
+            string directBoot = Path.Combine(packageDirectory, "boot");
+            if (Directory.Exists(directBoot) && isBootRoot(directBoot)) return directBoot;
+
+            string match = null;
+            foreach (string ini in Directory.GetFiles(packageDirectory, "boot.ini", SearchOption.AllDirectories))
+            {
+                string dir = Path.GetDirectoryName(ini);
+                if (!isBootRoot(dir)) continue;
+                if (match != null) throw new InvalidDataException("el ZIP contiene varios perfiles BOOT; incluye solo el de una consola por paquete");
+                match = dir;
+            }
+            if (match == null) throw new InvalidDataException("el ZIP necesita boot.ini y logo.bmp en la raíz o dentro de una carpeta boot");
+            return match;
+        }
+
+        private static string ReferencedDtbName(string bootIniPath)
+        {
+            if (!File.Exists(bootIniPath)) return "";
+            string content = File.ReadAllText(bootIniPath);
+            Match match = Regex.Match(content, @"[A-Za-z0-9_.-]+\.dtb", RegexOptions.IgnoreCase);
+            return match.Success ? Path.GetFileName(match.Value) : "";
+        }
+
+        private static void ValidateBootPackage(string bootRoot)
+        {
+            if (!File.Exists(Path.Combine(bootRoot, "boot.ini")) || !File.Exists(Path.Combine(bootRoot, "logo.bmp")))
+                throw new InvalidDataException("faltan boot.ini o logo.bmp en el perfil BOOT");
+            string dtb = ReferencedDtbName(Path.Combine(bootRoot, "boot.ini"));
+            if (string.IsNullOrEmpty(dtb) || !File.Exists(Path.Combine(bootRoot, dtb)))
+                throw new InvalidDataException("el boot.ini debe apuntar a un archivo DTB incluido en el mismo paquete");
+        }
+
+        private static void ValidateCustomBootPackage(string bootRoot)
+        {
+            ValidateBootPackage(bootRoot);
+            string ini = File.ReadAllText(Path.Combine(bootRoot, "boot.ini"));
+            if (Regex.IsMatch(ini, @"\bImage\b", RegexOptions.IgnoreCase) && !File.Exists(Path.Combine(bootRoot, "Image")))
+                throw new InvalidDataException("el boot.ini carga Image, pero el ZIP no lo incluye");
+            if (Regex.IsMatch(ini, @"\buInitrd\b", RegexOptions.IgnoreCase) && !File.Exists(Path.Combine(bootRoot, "uInitrd")))
+                throw new InvalidDataException("el boot.ini carga uInitrd, pero el ZIP no lo incluye");
+            using (var stream = File.OpenRead(Path.Combine(bootRoot, "logo.bmp")))
+            {
+                if (stream.Length < 2 || stream.ReadByte() != 'B' || stream.ReadByte() != 'M')
+                    throw new InvalidDataException("logo.bmp no es una imagen BMP válida");
+            }
+        }
+
+        private static bool MatchesCurrentBoot(string currentBoot, string profileBoot)
+        {
+            string currentDtb = ReferencedDtbName(Path.Combine(currentBoot, "boot.ini"));
+            string profileDtb = ReferencedDtbName(Path.Combine(profileBoot, "boot.ini"));
+            return !string.IsNullOrEmpty(currentDtb) &&
+                   string.Equals(currentDtb, profileDtb, StringComparison.OrdinalIgnoreCase) &&
+                   File.Exists(Path.Combine(profileBoot, currentDtb));
+        }
+
         private void RunInstall()
         {
             txtLog.Clear();
@@ -406,6 +530,8 @@ namespace MadoraInstaller
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
             string bootSrc = Path.Combine(appDir, "boot");
             string bootUpdateTemp = "";
+            string customBootTemp = "";
+            bool bootApplied = false;
             string boot = txtBoot.Text.Trim();
             string roms = txtRoms.Text.Trim();
 
@@ -447,43 +573,67 @@ namespace MadoraInstaller
                 }
 
                 // Install / Update Madora
+                bool useCustomBoot = chkBootFiles.Checked && cmbConsoleProfile.SelectedIndex == 2;
+                if (useCustomBoot)
+                {
+                    if (string.IsNullOrWhiteSpace(txtCustomBootPackage.Text) || !File.Exists(txtCustomBootPackage.Text))
+                        throw new InvalidDataException("elige el ZIP BOOT de la consola seleccionada");
+                    customBootTemp = Path.Combine(Path.GetTempPath(), "madora-console-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(customBootTemp);
+                    ZipFile.ExtractToDirectory(txtCustomBootPackage.Text, customBootTemp);
+                    bootSrc = FindBootPackageRoot(customBootTemp);
+                    ValidateCustomBootPackage(bootSrc);
+                    Log("  OK: Perfil BOOT personalizado validado.");
+                }
+
                 if (chkBootFiles.Checked && Directory.Exists(boot) && Directory.Exists(roms))
                 {
-                    string bootZip = Path.Combine(Path.GetTempPath(), "madora-boot-" + Guid.NewGuid().ToString("N") + ".zip");
-                    string extractDir = Path.Combine(Path.GetTempPath(), "madora-boot-" + Guid.NewGuid().ToString("N"));
-                    try
+                    if (!useCustomBoot)
                     {
-                        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
-                        using (var wc = new WebClient())
+                        string bootZip = Path.Combine(Path.GetTempPath(), "madora-boot-" + Guid.NewGuid().ToString("N") + ".zip");
+                        string extractDir = Path.Combine(Path.GetTempPath(), "madora-boot-" + Guid.NewGuid().ToString("N"));
+                        try
                         {
-                            wc.Headers.Add("User-Agent", "MadoraInstaller/2.0");
-                            wc.DownloadFile("https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/madora-boot.zip", bootZip);
+                            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                            using (var wc = new WebClient())
+                            {
+                                wc.Headers.Add("User-Agent", "MadoraInstaller/2.0");
+                                wc.DownloadFile("https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/madora-boot.zip", bootZip);
+                            }
+                            if (!File.Exists(bootZip) || new FileInfo(bootZip).Length < 1000)
+                                throw new InvalidDataException("el paquete BOOT llegó vacío");
+                            Directory.CreateDirectory(extractDir);
+                            ZipFile.ExtractToDirectory(bootZip, extractDir);
+                            bootSrc = FindBootPackageRoot(extractDir);
+                            ValidateBootPackage(bootSrc);
+                            bootUpdateTemp = extractDir;
+                            Log("  OK: Perfiles BOOT descargados desde GitHub.");
                         }
-                        if (!File.Exists(bootZip) || new FileInfo(bootZip).Length < 1000)
-                            throw new InvalidDataException("el paquete BOOT llegó vacío");
-                        Directory.CreateDirectory(extractDir);
-                        ZipFile.ExtractToDirectory(bootZip, extractDir);
-                        string downloadedBoot = Path.Combine(extractDir, "boot");
-                        if (!File.Exists(Path.Combine(downloadedBoot, "boot.ini")) || !File.Exists(Path.Combine(downloadedBoot, "logo.bmp")))
-                            throw new InvalidDataException("el paquete no contiene boot.ini y logo.bmp");
-                        bootSrc = downloadedBoot;
-                        bootUpdateTemp = extractDir;
-                        Log("  OK: Paquete BOOT KOKONUT 2 descargado desde GitHub.");
-                    }
-                    catch (Exception bootEx)
-                    {
-                        if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
-                        Log("  [AVISO] Se usarán los archivos BOOT locales (" + bootEx.Message + ").");
-                    }
-                    finally
-                    {
-                        if (File.Exists(bootZip)) File.Delete(bootZip);
+                        catch (Exception bootEx)
+                        {
+                            if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
+                            Log("  [AVISO] Se usarán los archivos BOOT locales (" + bootEx.Message + ").");
+                        }
+                        finally
+                        {
+                            if (File.Exists(bootZip)) File.Delete(bootZip);
+                        }
                     }
                 }
 
                 if (chkBootFiles.Checked && Directory.Exists(boot))
                 {
-                    Log("[1/4] Actualizando BOOT (boot.ini LF + logo.bmp + Image + DTBs)...");
+                    bool profileValid = false;
+                    try { ValidateBootPackage(bootSrc); profileValid = true; }
+                    catch (Exception) { profileValid = false; }
+                    bool applyBoot = profileValid && (useCustomBoot || cmbConsoleProfile.SelectedIndex == 1 || MatchesCurrentBoot(boot, bootSrc));
+                    if (!applyBoot)
+                    {
+                        Log("[1/4] Perfil no disponible o consola no identificada; se conserva su BOOT original.");
+                    }
+                    else
+                    {
+                    Log("[1/4] Instalando perfil BOOT (boot.ini + logo.bmp + Image + DTB)...");
                     string dstIni = Path.Combine(boot, "boot.ini");
                     if (File.Exists(dstIni) && !File.Exists(dstIni + ".bak")) File.Copy(dstIni, dstIni + ".bak", false);
                     if (File.Exists(Path.Combine(bootSrc, "boot.ini"))) WriteUnixLf(Path.Combine(bootSrc, "boot.ini"), dstIni);
@@ -495,7 +645,10 @@ namespace MadoraInstaller
                     string srcImg = Path.Combine(bootSrc, "Image");
                     string dstImg = Path.Combine(boot, "Image");
                     if (File.Exists(srcImg) && (!File.Exists(dstImg) || new FileInfo(srcImg).Length != new FileInfo(dstImg).Length))
+                    {
+                        if (File.Exists(dstImg) && !File.Exists(dstImg + ".bak")) File.Copy(dstImg, dstImg + ".bak", false);
                         File.Copy(srcImg, dstImg, true);
+                    }
 
                     foreach (var f in Directory.GetFiles(bootSrc, "*.dtb"))
                     {
@@ -503,12 +656,14 @@ namespace MadoraInstaller
                         if (File.Exists(dstDtb) && !File.Exists(dstDtb + ".bak")) File.Copy(dstDtb, dstDtb + ".bak", false);
                         File.Copy(f, dstDtb, true);
                     }
+                    bootApplied = true;
                     if (!string.IsNullOrEmpty(bootUpdateTemp) && Directory.Exists(bootUpdateTemp))
                     {
                         Directory.Delete(bootUpdateTemp, true);
                         bootUpdateTemp = "";
                     }
-                    Log("  OK: BOOT actualizado.");
+                    Log("  OK: BOOT del perfil aplicado; archivos originales respaldados como .bak.");
+                    }
                 }
                 progBar.Value = 35;
 
@@ -661,7 +816,8 @@ namespace MadoraInstaller
                 progBar.Value = 100;
 
                 lblDoneSummary.Text =
-                    "Madora UI y tu DTB quedaron listos en la tarjeta SD.\n\n" +
+                    "Madora UI quedó instalada en la tarjeta SD. " +
+                    (bootApplied ? "El perfil BOOT/DTB elegido también se aplicó." : "Se conservó el BOOT original de la consola.") + "\n\n" +
                     "• Si es la PRIMERA VEZ: enciende la consola y entra una sola vez a\n" +
                     "  Options → Tools → Activar Madora UI.\n\n" +
                     "• A partir de ahí, todas las actualizaciones futuras o restauraciones\n" +
@@ -671,6 +827,11 @@ namespace MadoraInstaller
             {
                 Log("[ERROR] " + ex.Message);
                 lblDoneSummary.Text = "Ocurrió un error: " + ex.Message;
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(bootUpdateTemp) && Directory.Exists(bootUpdateTemp)) Directory.Delete(bootUpdateTemp, true);
+                if (!string.IsNullOrEmpty(customBootTemp) && Directory.Exists(customBootTemp)) Directory.Delete(customBootTemp, true);
             }
         }
 

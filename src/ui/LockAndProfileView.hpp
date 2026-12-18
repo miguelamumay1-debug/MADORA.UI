@@ -264,8 +264,8 @@ public:
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
                           float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
                           int outlineStyle = 0, int continueScale = 100, bool hasPin = false) {
-        (void)recommendations; (void)distortionStyle; (void)outlineStyle; (void)continueScale;
-        (void)availableMemoryMb; (void)assetsRoot; (void)clockColor;
+        (void)recommendations;
+        (void)availableMemoryMb; (void)assetsRoot;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
         if (pausedFrameTex) {
             SDL_SetTextureAlphaMod(pausedFrameTex, 255);
@@ -278,22 +278,60 @@ public:
         const float intro = easeOutCubic(anim.progress);
         const int rise = static_cast<int>((1.0f - intro) * 10.0f);
 
+        const SDL_Color clockPalette[] = {
+            th.textPrimary, {75, 151, 255, 255}, {174, 143, 255, 255},
+            {91, 210, 166, 255}, {255, 255, 255, 255}
+        };
+        const SDL_Color clockTint = clockPalette[std::max(0, std::min(4, clockColor))];
+        auto drawLockClock = [&](const std::string& text, int centerX, int centerY, float alphaMul, int distortion) {
+            CachedTextTexture base = TextTextureCache::get(r, fontLg, text, clockTint);
+            if (!base.texture) { drawText(r, fontLg, text, centerX, centerY, clockTint, true, true, alphaMul); return; }
+            const int w = std::min(600, base.width);
+            SDL_Rect dst{centerX - w / 2, centerY - base.height / 2, w, base.height};
+            if (distortion == 1) {
+                CachedTextTexture ghost = TextTextureCache::get(r, fontLg, text, {clockTint.r, clockTint.g, clockTint.b, 70});
+                if (ghost.texture) { SDL_SetTextureAlphaMod(ghost.texture, 90); SDL_Rect g{dst.x + 2, dst.y + 2, dst.w, dst.h}; SDL_RenderCopy(r, ghost.texture, nullptr, &g); SDL_SetTextureAlphaMod(ghost.texture, 255); }
+            } else if (distortion == 2) {
+                dst.w = std::max(1, dst.w * 88 / 100);
+                dst.x = centerX - dst.w / 2;
+            } else if (distortion == 3) {
+                CachedTextTexture cyan = TextTextureCache::get(r, fontLg, text, {87, 205, 255, 100});
+                CachedTextTexture violet = TextTextureCache::get(r, fontLg, text, {199, 139, 255, 100});
+                if (cyan.texture) { SDL_SetTextureAlphaMod(cyan.texture, 125); SDL_Rect g{dst.x - 2, dst.y, dst.w, dst.h}; SDL_RenderCopy(r, cyan.texture, nullptr, &g); SDL_SetTextureAlphaMod(cyan.texture, 255); }
+                if (violet.texture) { SDL_SetTextureAlphaMod(violet.texture, 125); SDL_Rect g{dst.x + 2, dst.y, dst.w, dst.h}; SDL_RenderCopy(r, violet.texture, nullptr, &g); SDL_SetTextureAlphaMod(violet.texture, 255); }
+            }
+            SDL_SetTextureAlphaMod(base.texture, static_cast<Uint8>(255 * std::max(0.0f, std::min(1.0f, alphaMul))));
+            SDL_RenderCopy(r, base.texture, nullptr, &dst);
+            SDL_SetTextureAlphaMod(base.texture, 255);
+        };
+        auto drawLockContour = [&](int x, int y, int w, int h, int radius, float alphaMul) {
+            if (outlineStyle > 0) {
+                SDL_Color contour = outlineStyle == 2 ? th.focusBorder : th.cardBorder;
+                MadoraDesignEngine::drawOutline(r, x, y, w, h, radius, contour,
+                    alphaMul * (outlineStyle == 2 ? 0.92f : 0.68f));
+            }
+        };
+
         // Top bar pills: [Bloqueado] [Madora] on left, status on right
         MadoraDesignEngine::drawPanel(r, 18, 12 + rise, 98, 26, 13, false, th, alpha);
         drawText(r, fontSm, "Bloqueado", 67, 25 + rise, th.textPrimary, true, true, alpha);
         MadoraDesignEngine::drawPanel(r, 124, 12 + rise, 72, 26, 13, false, th, alpha);
         drawText(r, fontSm, "Madora", 160, 25 + rise, th.textMuted, true, true, alpha);
-        drawTextRight(r, fontSm, clockStr, 622, 25 + rise, th.textPrimary, alpha);
+        drawLockClock(clockStr, 566, 25 + rise, alpha, distortionStyle);
 
         if (isSuspended) {
             // Game suspended: simple, clean screen with "Desbloquear consola con FN"
-            drawText(r, fontLg, clockStr, 320, 146 + rise, th.textPrimary, true, true, alpha * intro);
+            drawLockClock(clockStr, 320, 146 + rise, alpha * intro, distortionStyle);
             if (!suspendedTitle.empty()) {
                 MadoraDesignEngine::drawPanel(r, 180, 184 + rise, 280, 32, 16, false, th, alpha * intro);
                 std::string st = suspendedTitle.size() > 26 ? suspendedTitle.substr(0, 24) + "…" : suspendedTitle;
                 drawText(r, fontSm, st + " · En pausa", 320, 200 + rise, th.textMuted, true, true, alpha * intro);
             }
-            fillRoundedRect(r, 150, 242 + rise, 340, 48, 24, {47, 111, 237, 255}, alpha * intro);
+            const int continueW = 340 * std::max(75, std::min(130, continueScale)) / 100;
+            const int continueH = 48 * std::max(75, std::min(130, continueScale)) / 100;
+            const int continueX = 320 - continueW / 2, continueY = 266 + rise - continueH / 2;
+            fillRoundedRect(r, continueX, continueY, continueW, continueH, continueH / 2, {47, 111, 237, 255}, alpha * intro);
+            drawLockContour(continueX, continueY, continueW, continueH, continueH / 2, alpha * intro);
             drawText(r, fontMd, "Desbloquear consola con FN", 320, 266 + rise, {255, 255, 255, 255}, true, true, alpha * intro);
             if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 320, 446, th.textMuted, true, true, alpha);
             return;
@@ -302,6 +340,7 @@ public:
         // Console suspended / locked: exact 6-digit controller PIN keypad matching reference
         const int cx = 24, cy = 96 + rise, cw = 592, ch = 282;
         MadoraDesignEngine::drawPanel(r, cx, cy, cw, ch, 24, false, th, alpha * intro);
+        drawLockContour(cx, cy, cw, ch, 24, alpha * intro);
 
         // Left side: top status pill (clock + Madora), circular avatar, name + (X), PIN dots
         MadoraDesignEngine::drawPanel(r, cx + 60, cy + 16, 134, 26, 13, false, th, alpha * intro);

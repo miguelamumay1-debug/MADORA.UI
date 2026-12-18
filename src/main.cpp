@@ -135,6 +135,7 @@ static std::unordered_map<std::string, std::string> scanUserAvatars(
 }
 
 static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path) {
+    cfg.pinCode.clear();
     std::ifstream f(path);
     if (!f.is_open()) return;
     cfg.pinnedIds.clear();
@@ -160,6 +161,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "lockscreenClockColor") cfg.lockscreenClockColor = std::max(0, std::min(4, std::stoi(v)));
             else if (k == "lockscreenOutlineStyle") cfg.lockscreenOutlineStyle = std::max(0, std::min(2, std::stoi(v)));
             else if (k == "lockscreenContinueScale") cfg.lockscreenContinueScale = std::max(75, std::min(130, std::stoi(v)));
+            else if (k == "pinCode" && v.size() == 6 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) cfg.pinCode = v;
             else if (k == "avatar") cfg.avatarPath = v;
             else if (k == "timezone") cfg.timezone = v;
             else if (k == "profileAge") cfg.profileAge = v;
@@ -212,6 +214,7 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "lockscreenClockColor=" << cfg.lockscreenClockColor << "\n";
     f << "lockscreenOutlineStyle=" << cfg.lockscreenOutlineStyle << "\n";
     f << "lockscreenContinueScale=" << cfg.lockscreenContinueScale << "\n";
+    f << "pinCode=" << cfg.pinCode << "\n";
     f << "avatar=" << cfg.avatarPath << "\n";
     f << "timezone=" << cfg.timezone << "\n";
     f << "profileAge=" << cfg.profileAge << "\n";
@@ -1070,6 +1073,58 @@ int main(int argc, char* argv[]) {
         persistNow();
     };
     settings.onSettingsChanged = [&]() { persistNow(); };
+    auto refreshLockSettings = [&]() {
+        settings.buildCategories(cfg, audio, cfg.romsRoot);
+        for (int cat = 0; cat < static_cast<int>(settings.categories.size()); ++cat) {
+            if (settings.categories[cat].id != "lockscreen") continue;
+            settings.selectedCat = cat;
+            settings.selectedOpt = 0;
+            for (int opt = 0; opt < static_cast<int>(settings.categories[cat].options.size()); ++opt) {
+                if (settings.categories[cat].options[opt].id == "lock_pin_setup") {
+                    settings.selectedOpt = opt;
+                    break;
+                }
+            }
+            break;
+        }
+        settings.inOptionsPane = false;
+        settings.editingOption = false;
+    };
+    auto openPinSetup = [&]() {
+        keyboard.open("Nuevo PIN de 6 dígitos", "", true,
+            [&](const std::string& pin) {
+                const bool validPin = pin.size() == 6 && std::all_of(pin.begin(), pin.end(),
+                    [](unsigned char c) { return c >= '0' && c <= '9'; });
+                if (!validPin) { showToast("El PIN debe tener exactamente 6 números"); return; }
+                keyboard.open("Confirma el PIN", "", true,
+                    [&, pin](const std::string& confirmation) {
+                        if (confirmation != pin) { showToast("Los PIN no coinciden; vuelve a intentarlo"); return; }
+                        cfg.pinCode = pin;
+                        persistNow();
+                        refreshLockSettings();
+                        showToast("PIN de bloqueo guardado");
+                    }, nullptr);
+            }, nullptr);
+    };
+    settings.onConfigureLockPin = [&]() {
+        if (cfg.pinCode.empty()) { openPinSetup(); return; }
+        keyboard.open("PIN actual", "", true,
+            [&](const std::string& currentPin) {
+                if (currentPin != cfg.pinCode) { showToast("PIN incorrecto"); return; }
+                openPinSetup();
+            }, nullptr);
+    };
+    settings.onRemoveLockPin = [&]() {
+        if (cfg.pinCode.empty()) { showToast("No hay un PIN configurado"); return; }
+        keyboard.open("Confirma el PIN actual", "", true,
+            [&](const std::string& currentPin) {
+                if (currentPin != cfg.pinCode) { showToast("PIN incorrecto"); return; }
+                cfg.pinCode.clear();
+                persistNow();
+                refreshLockSettings();
+                showToast("PIN de bloqueo eliminado");
+            }, nullptr);
+    };
     settings.onRetroArchApplyResult = [&](bool applied) {
         if (!applied) showToast("No se aplicó: no se encontró una configuración de RetroArch editable");
     };
@@ -1593,7 +1648,7 @@ int main(int argc, char* argv[]) {
                         }
                     } else if (act == NavAction::Select) {
                         lockView.pinHelpVisible = !lockView.pinHelpVisible;
-                        showToast("Reinicia el PIN en Ajustes → Cuenta");
+                        showToast("Cambia el PIN en Ajustes → Pantalla de bloqueo");
                         audio.play("move");
                     }
                     if (digit != 0 && lockView.pinInput.size() < 6) {

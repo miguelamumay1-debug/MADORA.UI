@@ -1,5 +1,14 @@
 # Madora 2 KOKONUT
 
+## Instalador multi consola y ajustes de bloqueo — 18 de diciembre de 2026
+
+- El instalador detecta el DTB referido por el `boot.ini` actual y solo aplica el perfil oficial cuando coincide; conserva el BOOT original si no puede identificarlo.
+- Añade el perfil incluido R36S/RG351MP y permite seleccionar un ZIP BOOT de otra consola con `boot.ini`, `logo.bmp` y el DTB requerido; `Image` se instala cuando viene incluido.
+- Respalda `boot.ini`, `logo.bmp`, `Image` y cada DTB que vaya a reemplazar con archivos `.bak`.
+- Ajustes de pantalla de bloqueo ahora permite configurar, cambiar y quitar un PIN numérico de seis dígitos con confirmación y comprobación del PIN actual.
+- El PIN queda guardado en el archivo local del perfil; los fondos de bloqueo se seleccionan y persisten desde el explorador de imágenes.
+- Los ajustes de pantalla de bloqueo ahora aplican el color del reloj, los efectos de distorsión, el estilo de contorno y el tamaño del botón de desbloqueo.
+
 ## Inicio, ajustes y pantalla de bloqueo — 12 de diciembre de 2026
 
 - Inicio acerca la portada principal y el carrusel a la referencia de Stitch, y ordena los datos del juego debajo de las carátulas.

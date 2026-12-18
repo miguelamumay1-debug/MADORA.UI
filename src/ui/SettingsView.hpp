@@ -59,6 +59,8 @@ public:
     std::function<void()> onOpenSetAvatar;
     std::function<void()> onOpenRenameProfile;
     std::function<void()> onOpenLockScreenWallpaper;
+    std::function<void()> onConfigureLockPin;
+    std::function<void()> onRemoveLockPin;
     std::function<void()> onOpenSetIcon;
     std::function<void()> onRefreshPorts;
     std::function<void()> onLaunchPortMaster;
@@ -130,13 +132,16 @@ public:
         SettingCategory lockscreen{"lockscreen", "Pantalla de bloqueo", "Ajusta y previsualiza la apariencia", {}};
         lockscreen.options.push_back({"lock_distortion", "Efecto de distorsión", "Forma visual del reloj y la pantalla", SettingType::Cycle, false, cfg.lockscreenDistortion, 0, 0,
             {"Ninguno", "Ondulado", "Perspectiva", "Prisma"}, "", [&cfg, this]() { cfg.lockscreenDistortion = optionIntValue("lock_distortion"); if (onSettingsChanged) onSettingsChanged(); }});
-        lockscreen.options.push_back({"lock_wallpaper", "Fondo de pantalla", "Elegir imagen para la pantalla de bloqueo", SettingType::Action, false, 0, 0, 0, {}, "", [this]() { if (onOpenLockScreenWallpaper) onOpenLockScreenWallpaper(); }});
+        lockscreen.options.push_back({"lock_wallpaper", "Fondo de pantalla", "Elegir imagen para la pantalla de bloqueo", SettingType::Action, false, 0, 0, 0, {}, cfg.lockscreenWallpaperPath.empty() ? "Predeterminado" : "Personalizado", [this]() { if (onOpenLockScreenWallpaper) onOpenLockScreenWallpaper(); }});
         lockscreen.options.push_back({"lock_clock_color", "Color del reloj", "Color principal de la hora", SettingType::Cycle, false, cfg.lockscreenClockColor, 0, 0,
             {"Grafito", "Azul", "Lavanda", "Menta", "Blanco"}, "", [&cfg, this]() { cfg.lockscreenClockColor = optionIntValue("lock_clock_color"); if (onSettingsChanged) onSettingsChanged(); }});
         lockscreen.options.push_back({"lock_outline", "Estilo de contorno", "Contorno claro, fino o marcado", SettingType::Cycle, false, cfg.lockscreenOutlineStyle, 0, 0,
             {"Suave", "Fino", "Marcado"}, "", [&cfg, this]() { cfg.lockscreenOutlineStyle = optionIntValue("lock_outline"); if (onSettingsChanged) onSettingsChanged(); }});
         lockscreen.options.push_back({"lock_continue_size", "Tamaño de Continuar", "Ajusta el acceso al juego suspendido", SettingType::Slider, false, cfg.lockscreenContinueScale, 75, 130, {}, "",
             [&cfg, this]() { cfg.lockscreenContinueScale = optionIntValue("lock_continue_size"); lockContinuePreviewScale = cfg.lockscreenContinueScale; if (onSettingsChanged) onSettingsChanged(); }});
+        lockscreen.options.push_back({"lock_pin_setup", cfg.pinCode.empty() ? "Configurar PIN" : "Cambiar PIN", "Usa un PIN numérico de seis dígitos para desbloquear", SettingType::Action, false, 0, 0, 0, {}, cfg.pinCode.empty() ? "Sin configurar" : "PIN activo", [this]() { if (onConfigureLockPin) onConfigureLockPin(); }});
+        if (!cfg.pinCode.empty())
+            lockscreen.options.push_back({"lock_pin_remove", "Quitar PIN", "Solicita el PIN actual antes de quitarlo", SettingType::Action, false, 0, 0, 0, {}, "PIN activo", [this]() { if (onRemoveLockPin) onRemoveLockPin(); }});
         categories.push_back(std::move(lockscreen));
 
         SettingCategory disp{"display", "Pantalla y energía", "Brillo, bloqueo y batería", {}};
@@ -781,7 +786,7 @@ public:
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
             else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty()) value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
             else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
-            else if (opts[i].type == SettingType::Action) value = "Abrir ›";
+            else if (opts[i].type == SettingType::Action) value = opts[i].infoText.empty() ? "Abrir ›" : opts[i].infoText;
             if (opts[i].type == SettingType::Slider) {
                 const int barX = x + 216, barY = y + 34, barW = 104;
                 fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
