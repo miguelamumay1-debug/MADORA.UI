@@ -38,8 +38,6 @@ inline std::string materialSymbolUtf8(const std::string& name) {
 
 struct ThemeColors {
     bool darkMode = false;
-    int glassStrength = 82;
-    int glassRefraction = 60;
     SDL_Color bgTop           {250, 248, 255, 255}; // #FAF8FF
     SDL_Color bgBottom        {242, 243, 254, 255}; // #F2F3FE
     SDL_Color gridLine        {223, 226, 243, 255}; // #DFE2F3
@@ -47,10 +45,8 @@ struct ThemeColors {
     SDL_Color cardSurface     {237, 237, 248, 235}; // #EDEDF8
     SDL_Color cardBorder      {194, 198, 215, 230}; // #C2C6D7
     SDL_Color focusBorder     {47, 111, 237, 255};  // #2F6FED
-    SDL_Color focusGlow       {177, 197, 255, 130}; // #B1C5FF
     SDL_Color success         {22, 163, 74, 255};   // #16A34A
     SDL_Color warning         {217, 119, 6, 255};   // #D97706
-    SDL_Color shadow          {25, 27, 35, 34};
     SDL_Color textPrimary     {25, 27, 35, 255};    // #191B23
     SDL_Color textMuted       {66, 70, 84, 255};    // #424654
     SDL_Color tintOverlay     {250, 248, 255, 255}; // #FAF8FF
@@ -67,19 +63,14 @@ struct ThemeColors {
         d.cardSurface     = {39, 42, 50, 235};      // #272A32
         d.cardBorder      = {66, 70, 84, 230};      // #424654
         d.focusBorder     = {177, 197, 255, 255};   // #B1C5FF
-        d.focusGlow       = {47, 111, 237, 140};    // #2F6FED
-        d.shadow          = {0, 0, 0, 110};
         d.textPrimary     = {225, 226, 237, 255};   // #E1E2ED
         d.textMuted       = {194, 198, 215, 255};   // #C2C6D7
         d.tintOverlay     = {17, 19, 27, 255};      // #11131B
         return d;
     }
 
-    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx,
-                                  int glassStrength = 82, int glassRefraction = 60) {
+    static ThemeColors fromConfig(bool darkMode, int accentIdx, int bgStyleIdx) {
         ThemeColors t = darkMode ? dark() : light();
-        t.glassStrength = glassStrength;
-        t.glassRefraction = glassRefraction;
 
         if (!darkMode) {
             if (bgStyleIdx == 1) { t.bgTop = {253, 254, 255, 255}; t.bgBottom = {246, 248, 254, 255}; }
@@ -100,7 +91,6 @@ struct ThemeColors {
         };
         int idx = std::max(0, std::min(4, accentIdx));
         t.focusBorder = accents[idx];
-        t.focusGlow = {accents[idx].r, accents[idx].g, accents[idx].b, 130};
         return t;
     }
 };
@@ -133,28 +123,20 @@ inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad
     }
 }
 
-// Madora's native visual system. All views route their surfaces through this
-// engine so cards, selections, backgrounds and popups keep one coherent style.
+// Madora's SDL visual system. All views share flat fills and a single focus
+// outline, keeping rendering inexpensive and consistent on embedded hardware.
 class MadoraDesignEngine {
 public:
     static void drawPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
                           const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {0, 0, 0, 0}) {
         if (w <= 0 || h <= 0) return;
-        if (tintFill.a == 0) tintFill = th.cardBg;
-        SDL_Color shadow = th.shadow;
-        shadow.a = static_cast<Uint8>(std::min(30, std::max(0, static_cast<int>(shadow.a))));
-        fillRoundedRect(r, x + 1, y + 2, w - 2, h - 2, normalizedRadius(w, h, rad), shadow, alphaMul);
-        SDL_Color body = tintFill;
+        const bool customFill = tintFill.a != 0;
+        SDL_Color body = customFill ? tintFill : (focused ? th.cardSurface : th.cardBg);
         body.a = 255;
         const int radius = normalizedRadius(w, h, rad);
         fillRoundedRect(r, x, y, w, h, radius, body, alphaMul);
-        if (focused) {
-            SDL_Color activeFill = th.focusBorder;
-            activeFill.a = 24;
-            fillRoundedRect(r, x + 1, y + 1, w - 2, h - 2, std::max(0, radius - 1), activeFill, alphaMul);
-        }
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
-        drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 0.94f : 0.56f));
+        drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 1.0f : 0.44f));
     }
 
     static void drawGridPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
@@ -168,21 +150,18 @@ public:
         if (!r) return;
         if (wallpaperTex) {
             SDL_RenderCopy(r, wallpaperTex, nullptr, nullptr);
-            // A solid color veil preserves wallpaper identity and text contrast.
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.58f);
+            // A single matte veil keeps wallpaper visible and text readable.
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.48f);
             return;
         }
         setColor(r, th.bgTop);
         SDL_RenderClear(r);
-        // Quiet vertical field with a restrained theme color shift.
-        fillRoundedRect(r, 0, 306, 640, 174, 0, th.bgBottom, 0.42f);
-        fillRoundedRect(r, 0, 305, 640, 1, 0, th.cardBorder, 0.12f);
     }
 
     static void drawButton(SDL_Renderer* r, int x, int y, int w, int h, bool active,
                            const ThemeColors& th, float alpha = 1.0f) {
         drawPanel(r, x, y, w, h, std::min(12, h / 2), active, th, alpha,
-                  active ? th.focusGlow : th.cardBg);
+                  active ? th.cardSurface : th.cardBg);
     }
 
     static void drawOutline(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color color, float alpha = 1.0f) {
