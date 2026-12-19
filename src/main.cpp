@@ -25,6 +25,7 @@
 #include "core/SystemBackend.hpp"
 #include "core/PortManager.hpp"
 #include "core/EmulatorManager.hpp"
+#include "core/ScraperWorker.hpp"
 #include "core/InputManager.hpp"
 #include "core/SessionManager.hpp"
 #include "ui/Animations.hpp"
@@ -32,7 +33,6 @@
 #include "ui/TextureCache.hpp"
 #include "ui/HomeView.hpp"
 #include "ui/SettingsView.hpp"
-#include "ui/StoreView.hpp"
 #include "ui/FileBrowserView.hpp"
 #include "ui/MusicPlayerView.hpp"
 #include "ui/LockAndProfileView.hpp"
@@ -455,8 +455,7 @@ int main(int argc, char* argv[]) {
     home.initAnims();
     home.iconSizeMode = cfg.iconSize;
     SettingsView settings;
-    StoreView store;
-    store.loadCatalog(assetsRoot);
+    ScraperWorker scraperWorker;
     FileBrowserView filesView;
     MusicPlayerView musicView;
     LockAndProfileView lockView;
@@ -543,7 +542,6 @@ int main(int argc, char* argv[]) {
             drawerItems.push_back(item);
         };
         addUtility("drawer_home", "Inicio", "glyph_home.png", ItemKind::SystemApp);
-        addUtility("drawer_store", "Tienda", "glyph_store.png", ItemKind::StoreApp);
         AppItem portMaster;
         portMaster.id = "drawer_portmaster";
         portMaster.title = "PortMaster";
@@ -820,20 +818,24 @@ int main(int argc, char* argv[]) {
             transitionBlurTexture = nullptr;
         }
         transitionItem = item;
-        const int size = (home.iconSizeMode == 0) ? 112 : (home.iconSizeMode == 2 ? 164 : 136);
+        const int size = (home.iconSizeMode == 0) ? 112 : (home.iconSizeMode == 2 ? 160 : 136);
         transitionFromX = 320.0f;
         transitionFromY = 218.0f;
         if (state == ScreenState::AppsDrawer) {
             transitionFromX = 42.0f;
             transitionFromY = static_cast<float>(129 + appsDrawerIdx * 50 - home.drawerScrollY.current);
+        } else if (state == ScreenState::Home) {
+            // The selected library cover is always the featured 192x128 tile at (16,72).
+            transitionFromX = 112.0f;
+            transitionFromY = 136.0f;
         } else {
             const auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
             auto it = std::find_if(visible.begin(), visible.end(), [&](const AppItem& candidate) { return candidate.id == item.id; });
             if (it != visible.end()) {
                 const int idx = static_cast<int>(it - visible.begin());
-                transitionFromX = static_cast<float>(50 + idx * (size + 18) - home.scrollX.current + size / 2);
+                transitionFromX = static_cast<float>(16 + idx * (size + 16) - home.scrollX.current + size / 2);
             } else if ((state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) && home.selectedIdx >= 0) {
-                transitionFromX = static_cast<float>(50 + home.selectedIdx * (size + 18) - home.scrollX.current + size / 2);
+                transitionFromX = static_cast<float>(16 + home.selectedIdx * (size + 16) - home.scrollX.current + size / 2);
             }
             transitionFromY = 150.0f + size / 2.0f;
         }
@@ -1049,11 +1051,13 @@ int main(int argc, char* argv[]) {
             [&](const std::string& q) { settings.searchQuery = q; },
             nullptr);
     };
-    store.onOpenSearch = [&]() {
-        keyboard.open("Search PortMaster Store", store.searchQuery, false,
-            [&](const std::string& q) { store.searchQuery = q; },
-            nullptr);
+    settings.onStartScraper = [&]() {
+        const bool started = scraperWorker.start(cfg.romsRoot, cfg.romsRoot + "/madora/cache");
+        if (started) showToast("Importación de metadatos iniciada");
+        else showToast("La importación ya está en curso");
     };
+    settings.onPauseScraper = [&]() { scraperWorker.togglePause(); };
+    settings.onCancelScraper = [&]() { scraperWorker.cancel(); };
     settings.onConnectWifiPrompt = [&](const std::string& ssid) {
         keyboard.open("Password for " + ssid, "", true,
             [&, ssid](const std::string& pass) {
@@ -1332,11 +1336,6 @@ int main(int argc, char* argv[]) {
         showToast("Fondo de bloqueo actualizado");
     };
 
-    store.onPortInstalled = [&]() {
-        rebuildItems();
-        notifications.insert(notifications.begin(), "Se instaló una nueva app o port");
-        if (notifications.size() > 12) notifications.resize(12);
-    };
     settings.buildCategories(cfg, audio, cfg.romsRoot);
 
     Uint64 lastTick = SDL_GetPerformanceCounter();
@@ -1735,9 +1734,6 @@ int main(int argc, char* argv[]) {
                     settings.anim.close();
                     persistNow();
                     state = ScreenState::Home;
-                } else if (state == ScreenState::Store && store.anim.active) {
-                    store.anim.close();
-                    state = ScreenState::Home;
                 } else {
                     persistNow();
                     audio.pauseBgm();
@@ -1771,13 +1767,6 @@ int main(int argc, char* argv[]) {
                 }
                 continue;
             }
-            if (state == ScreenState::Store && store.anim.active) {
-                if (!store.handleAction(act, audio, cfg.portsDirectory)) {
-                    state = ScreenState::Home;
-                }
-                continue;
-            }
-
             if (state == ScreenState::FolderPicker) {
                 int n = static_cast<int>(allItems.size());
                 if (n > 0 && activeFolderIdx >= 0 && activeFolderIdx < (int)cfg.folders.size()) {
@@ -1860,7 +1849,6 @@ int main(int argc, char* argv[]) {
                     audio.play("select");
                     const auto item = drawerItems[appsDrawerIdx];
                     if (item.id == "drawer_home") { subPopup.close(); state = ScreenState::Home; }
-                    else if (item.id == "drawer_store") { subPopup.close(); store.refreshCatalog(cfg.portsDirectory); store.anim.open(); state = ScreenState::Store; }
                     else if (item.id == "drawer_portmaster") {
                         if (!item.launchCmd.empty()) { subPopup.close(); requestGameLaunch(item, false, ScreenState::Home); }
                         else showToast("No se encontró PortMaster");
@@ -2010,7 +1998,7 @@ int main(int argc, char* argv[]) {
                             home.selectedIdx = 0;
                             home.scrollX.snap(0.0f);
                         } else if (home.dockIdx != -1) {
-                            home.dockIdx = (home.dockIdx - 1 + 5) % 5;
+                            home.dockIdx = (home.dockIdx - 1 + 4) % 4;
                         } else if (!home.profileFocus) {
                             if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
                             home.ensureVisible(home.selectedIdx, count);
@@ -2024,7 +2012,7 @@ int main(int argc, char* argv[]) {
                             home.selectedIdx = 0;
                             home.scrollX.snap(0.0f);
                         } else if (home.dockIdx != -1) {
-                            home.dockIdx = (home.dockIdx + 1) % 5;
+                            home.dockIdx = (home.dockIdx + 1) % 4;
                         } else if (home.profileFocus) {
                             home.profileFocus = 0;
                         } else {
@@ -2064,7 +2052,9 @@ int main(int argc, char* argv[]) {
                             home.scrollX.snap(0.0f);
                             persistNow();
                         } else {
-                            home.filter = (home.filter == HomeFilter::Home) ? HomeFilter::Emus : HomeFilter::Home;
+                            int tab = static_cast<int>(home.filter);
+                            tab = (tab + (act == NavAction::R1 ? 1 : 2)) % 3;
+                            home.filter = static_cast<HomeFilter>(tab);
                             home.libraryFilterIdx = 0;
                             home.filterFocus = -1;
                             home.selectedIdx = 0;
@@ -2072,9 +2062,11 @@ int main(int argc, char* argv[]) {
                         }
                         audio.play("move");
                         break;
-                    case NavAction::Select: // Quick Lockscreen (11.png)
+                    case NavAction::Select:
                         audio.play("select");
-                        enterLockscreen();
+                        settings.buildCategories(cfg, audio, cfg.romsRoot);
+                        settings.anim.open();
+                        state = ScreenState::Settings;
                         break;
                     case NavAction::X:
                         audio.play("select");
@@ -2159,7 +2151,7 @@ int main(int argc, char* argv[]) {
                             home.filterFocus = -1;
                             home.dockIdx = -1;
                             audio.play("select");
-                        } else if (home.profileFocus || home.dockIdx == 0) {
+                        } else if (home.profileFocus) {
                             audio.play("select");
                             home.dockIdx = -1;
                             usersList = scanUsers(usersDir);
@@ -2168,6 +2160,13 @@ int main(int argc, char* argv[]) {
                             lockView.selectedProfile = 0;
                             lockView.profileAnim.open();
                             state = ScreenState::ProfileSelect;
+                        } else if (home.dockIdx != -1) {
+                            if (count > 0) {
+                                home.selectedIdx = (home.selectedIdx + home.dockIdx) % count;
+                                home.ensureVisible(home.selectedIdx, count);
+                            }
+                            home.dockIdx = -1;
+                            audio.play("select");
                         } else if (home.editMode && home.dockIdx == -1 && home.selectedIdx < count) {
                             if (home.grabIdx == -1) {
                                 home.grabIdx = home.selectedIdx;
@@ -2188,30 +2187,6 @@ int main(int argc, char* argv[]) {
                                 showToast("Order saved!");
                                 audio.play("select");
                             }
-                        } else if (home.dockIdx == 4) {
-                            audio.play("select");
-                            settings.buildCategories(cfg, audio, cfg.romsRoot);
-                            settings.anim.open();
-                            state = ScreenState::Settings;
-                        } else if (home.dockIdx == 3) {
-                            audio.play("select");
-                            settings.buildCategories(cfg, audio, cfg.romsRoot);
-                            for (int i = 0; i < static_cast<int>(settings.categories.size()); ++i)
-                                if (settings.categories[i].id == "controllers") settings.selectedCat = i;
-                            settings.anim.open();
-                            state = ScreenState::Settings;
-                        } else if (home.dockIdx == 2) {
-                            audio.play("select");
-                            const std::string capturesPath = cfg.romsRoot + "/madora/screenshots";
-                            std::error_code captureEc;
-                            fs::create_directories(capturesPath, captureEc);
-                            if (captureEc) showToast("No se pudo abrir el álbum de capturas");
-                            else { filesView.openGallery(capturesPath); state = ScreenState::Files; }
-                        } else if (home.dockIdx == 1) {
-                            audio.play("select");
-                            store.refreshCatalog(cfg.portsDirectory);
-                            store.anim.open();
-                            state = ScreenState::Store;
                         } else if (home.dockIdx == -1 && home.selectedIdx < count) {
                             const auto& chosen = visible[home.selectedIdx];
                             if (chosen.id == "apps_drawer") {
@@ -2225,11 +2200,6 @@ int main(int argc, char* argv[]) {
                             } else if (chosen.id == "music_player") {
                                 audio.play("select");
                                 openMusicPlayer();
-                            } else if (chosen.kind == ItemKind::StoreApp) {
-                                audio.play("select");
-                                store.refreshCatalog(cfg.portsDirectory);
-                                store.anim.open();
-                                state = ScreenState::Store;
                             } else if (chosen.kind == ItemKind::UserFolder) {
                                 audio.play("select");
                                 int fIdx = std::stoi(chosen.id.substr(7));
@@ -2283,6 +2253,11 @@ int main(int argc, char* argv[]) {
                         } else if (home.profileFocus) {
                             home.profileFocus = 0;
                             audio.play("back");
+                        } else {
+                            settings.buildCategories(cfg, audio, cfg.romsRoot);
+                            settings.anim.open();
+                            state = ScreenState::Settings;
+                            audio.play("select");
                         }
                         break;
                     default: break;
@@ -2656,10 +2631,18 @@ int main(int argc, char* argv[]) {
             ? currentRoms
             : (state == ScreenState::FolderGames ? currentFolderItems : visibleHome);
         home.update(dt, static_cast<int>(activeList.size()), activeList);
+        const ScraperProgress scraperProgress = scraperWorker.progress();
+        settings.scraperRunning = scraperProgress.running;
+        settings.scraperProgressPercent = scraperProgress.total > 0
+            ? scraperProgress.completed * 100 / scraperProgress.total : 0;
+        settings.scraperProgressText = scraperProgress.paused ? "Pausado · " + scraperProgress.message :
+            (scraperProgress.cancelled && scraperProgress.running ? "Cancelando…" : scraperProgress.message);
+        if (scraperProgress.running && scraperProgress.total > 0)
+            settings.scraperProgressText += " " + std::to_string(scraperProgress.completed) + "/" + std::to_string(scraperProgress.total);
+        home.scraperRunning = scraperProgress.running;
+        home.scraperProgressPercent = settings.scraperProgressPercent;
         subPopup.update(dt);
         settings.anim.update(dt);
-        store.update();
-        store.anim.update(dt);
         filesView.anim.update(dt);
         musicView.anim.update(dt);
         keyboard.anim.update(dt);
@@ -2698,7 +2681,7 @@ int main(int argc, char* argv[]) {
                                 cfg.profileAge, oobeFavoriteTitle);
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::ProfileSelect) {
-            lockView.renderProfiles(renderer, texCache, fontLg, fontMd, fontSm, theme, usersList, userAvatarPaths,
+            lockView.renderProfiles(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, usersList, userAvatarPaths,
                                     SystemBackend::getClockString(cfg.clock24h));
             if (keyboard.anim.active) keyboard.render(renderer, fontMd, fontSm, theme);
         } else if (state == ScreenState::Lockscreen || state == ScreenState::ResumingFadeOut) {
@@ -2803,9 +2786,6 @@ int main(int argc, char* argv[]) {
                 drawText(renderer, fontSm, "Cambiar icono", 223, 239, theme.textPrimary, true, true);
                 drawText(renderer, fontSm, "Cambiar carátula", 417, 239, theme.textPrimary, true, true);
                 drawText(renderer, fontSm, "← / → elegir   ·   A abrir archivos   ·   B volver", 320, 304, theme.textMuted, true, true);
-            }
-            if (store.anim.active) {
-                store.render(renderer, texCache, fontLg, fontMd, fontSm, theme, cfg.activeUser);
             }
             if (filesView.anim.active) {
                 filesView.render(renderer, texCache, fontLg, fontMd, fontSm, theme);

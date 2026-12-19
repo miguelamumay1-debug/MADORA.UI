@@ -17,7 +17,6 @@ enum class ScreenState {
     FolderPicker,
     MusicPlayer,
     Settings,      // 10.png
-    Store,         // 12.png
     Files,
     SuspendPrompt, // 3DS/Switch-style: "¿DESEAS SALIR DE [JUEGO]?"
     ScreenAsleep,  // Backlight off until wake -> Lockscreen
@@ -34,11 +33,11 @@ enum class ScreenState {
 
 enum class HomeFilter {
     Home = 0,
-    Emus = 1
+    Emus = 1,
+    Favorites = 2
 };
 
 enum class ItemKind {
-    StoreApp,
     PortsHub,
     PortGame,
     EmulatorSystem,
@@ -105,18 +104,6 @@ struct WifiNetwork {
     bool connected = false;
 };
 
-struct StoreEntry {
-    std::string id;
-    std::string name;
-    std::string author;
-    std::string version;
-    std::string description;
-    std::string downloadUrl;
-    std::string iconPath;
-    std::string category; // "games" or "apps"
-    bool installed = false;
-};
-
 struct MadoraConfig {
     std::string activeUser = "m";
 
@@ -167,8 +154,7 @@ struct MadoraConfig {
     std::string timezone = "America/Bogota";
     std::string pinCode; // Optional 6-digit console lock PIN
 
-    // Store & Paths
-    std::string storeRepoUrl = "https://raw.githubusercontent.com/PortsMaster/PortMaster-New/main/ports.json";
+    // System paths
     std::string romsRoot = "/roms";
     std::string portsDirectory = "/roms/ports";
     std::string widgetsDirectory = "/roms/madora/widgets";
