@@ -1,16 +1,16 @@
-// GLSL ES 1.00 fragment shader for a single-pass progress/volume/battery bar.
-// Vertex contract: varying vec2 vUv in [0,1]. CPU fallback: two SDL solid rects.
+// Madora flat progress shader — GLSL ES 1.00 fragment stage.
+// UV contract: vUv.x runs left-to-right in [0, 1].
+// Draw the outer track and snapped geometry in the UI; this shader only fills it.
+// Fallback: SDL_RenderFillRect for track and fill, using the same colors.
 precision mediump float;
+
 varying vec2 vUv;
 uniform float uProgress;
-uniform vec4 uFillStart;
-uniform vec4 uFillEnd;
+uniform vec4 uFillColor;
 uniform vec4 uTrackColor;
 
 void main() {
     float progress = clamp(uProgress, 0.0, 1.0);
-    float filled = step(vUv.x, progress);
-    float gradient = clamp(vUv.x / max(progress, 0.001), 0.0, 1.0);
-    vec4 fillColor = mix(uFillStart, uFillEnd, gradient);
-    gl_FragColor = mix(uTrackColor, fillColor, filled);
+    float filled = 1.0 - step(progress, vUv.x);
+    gl_FragColor = mix(uTrackColor, uFillColor, filled);
 }

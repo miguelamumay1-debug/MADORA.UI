@@ -1,5 +1,11 @@
 # Madora 2 KOKONUT
 
+## Shaders planos y transiciones coordinadas
+
+- Reemplaza los shaders de barras con una versión plana de dos colores, sin gradientes ni efectos añadidos.
+- Simplifica las transiciones a un fundido de entrada o salida con progreso compartido para mantener sincronizados paneles, tarjetas y etiquetas.
+- Documenta que el orden y el movimiento pertenecen al layout 640×480; los shaders solo dibujan el relleno plano y el fundido, con fallback SDL.
+
 ## Cuadrícula 640×480 y biblioteca — 18 de diciembre de 2026
 
 - Reordena la pantalla de inicio, las tarjetas de biblioteca, los cuadros de perfil, el teclado y los paneles de Ajustes sobre una cuadrícula de 8 px con márgenes seguros de 16 px, encabezado de 32 px y pie de 32 px.

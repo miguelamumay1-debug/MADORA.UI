@@ -31,8 +31,9 @@ When at least four items are available, the idle carousel shows one 96×96 neigh
 
 - Use flat fills and a single frame/outline pass per card. Do not stack a second rounded panel behind artwork.
 - Keep image geometry inside the same snapped rectangle as its frame; cap cached artwork at 256 px on its longest side.
-- `assets/shaders/bar_progress.glsl` and `assets/shaders/view_transition.glsl` are GLSL ES source examples. They are not compiled or attached to the current SDL_Renderer. The current renderer uses SDL primitives and alpha copies as the fallback.
-- A future GLES renderer can compile those sources only after it provides the documented UV and uniform contract. No shader should be enabled on a renderer without a GLES context.
+- `assets/shaders/bar_progress.glsl` and `assets/shaders/view_transition.glsl` are flat GLSL ES source examples. They contain no gradients, blur, glow, or wipe effects. They are not compiled or attached to the current SDL_Renderer; the current renderer uses SDL primitives and alpha copies as the fallback.
+- Keep ordering, grid snapping, and movement in the UI layout: all elements in a view transition share the same normalized progress so cards, labels, and controls enter or leave together. The progress shader only paints a solid track/fill, while the transition shader only fades texture alpha.
+- A future GLES renderer must provide UV coordinates in `[0, 1]` and the uniforms documented in each shader. Do not enable shaders without a GLES context; use the SDL fallback otherwise.
 
 ## Scraper worker
 
