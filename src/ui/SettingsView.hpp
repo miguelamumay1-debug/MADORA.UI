@@ -43,6 +43,9 @@ public:
     std::string profileName;
     std::string profileAvatarPath;
     int lockContinuePreviewScale = 100;
+    std::string scraperProgressText = "Listo para importar metadatos de EmulationStation";
+    int scraperProgressPercent = 0;
+    bool scraperRunning = false;
     std::thread changelogWorker;
     std::mutex changelogMutex;
     std::vector<std::string> remoteChangelogLines;
@@ -64,6 +67,9 @@ public:
     std::function<void()> onOpenSetIcon;
     std::function<void()> onRefreshPorts;
     std::function<void()> onLaunchPortMaster;
+    std::function<void()> onStartScraper;
+    std::function<void()> onPauseScraper;
+    std::function<void()> onCancelScraper;
     std::function<void()> onQuitApp;
     std::function<void()> onRebootAnim;
     std::function<void()> onShutdownAnim;
@@ -431,12 +437,14 @@ public:
         categories.push_back(controllers);
 
         SettingCategory scraper{"scraper", "Scraper", "Metadatos y material gráfico de EASYROMS", {}};
-        scraper.options.push_back({"scraper_source", "Fuente", "Proveedor que se usa al ejecutar EmulationStation", SettingType::Info, false, 0, 0, 0, {}, "EmulationStation / dArkOS", nullptr});
+        scraper.options.push_back({"scraper_source", "Fuente", "Importa metadatos locales ya consultados por EmulationStation", SettingType::Info, false, 0, 0, 0, {}, "EmulationStation", nullptr});
         scraper.options.push_back({"scraper_media", "Tipos de medios", "Carátulas, capturas, logos y vídeos guardados por EmulationStation", SettingType::Info, false, 0, 0, 0, {}, "Estructura EASYROMS", nullptr});
         scraper.options.push_back({"scraper_region", "Región e idioma", "Preferencias de búsqueda", SettingType::Info, false, 0, 0, 0, {}, cfg.language, nullptr});
-        scraper.options.push_back({"scraper_mode", "Modo de actualización", "Actualizar todo o solo faltantes", SettingType::Info, false, 0, 0, 0, {}, "No configurado", nullptr});
-        scraper.options.push_back({"scraper_game", "Buscar por juego", "Abre EmulationStation para usar su scraper integrado", SettingType::Info, false, 0, 0, 0, {}, "Usar menú de EmulationStation", nullptr});
-        scraper.options.push_back({"scraper_folder", "Ubicación de medios", "Se leen desde gamelist.xml y las rutas EASYROMS", SettingType::Info, false, 0, 0, 0, {}, "Actualización de biblioteca", nullptr});
+        scraper.options.push_back({"scraper_mode", "Modo", "Construye un índice local sin descargar ni bloquear la interfaz", SettingType::Info, false, 0, 0, 0, {}, "Solo datos existentes", nullptr});
+        scraper.options.push_back({"scraper_start", "Importar metadatos", "Lee gamelist.xml y guarda un índice en la caché de Madora", SettingType::Action, false, 0, 0, 0, {}, "Iniciar", [this]() { if (onStartScraper) onStartScraper(); }});
+        scraper.options.push_back({"scraper_pause", "Pausar / reanudar", "Detiene o continúa el indexado sin afectar la imagen", SettingType::Action, false, 0, 0, 0, {}, "Cambiar estado", [this]() { if (onPauseScraper) onPauseScraper(); }});
+        scraper.options.push_back({"scraper_cancel", "Cancelar importación", "Descarta el índice temporal si se cancela", SettingType::Action, false, 0, 0, 0, {}, "Cancelar", [this]() { if (onCancelScraper) onCancelScraper(); }});
+        scraper.options.push_back({"scraper_folder", "Ubicación del índice", "Metadatos guardados en EASYROMS/madora/cache", SettingType::Info, false, 0, 0, 0, {}, "scraper-index.json", nullptr});
         categories.push_back(scraper);
 
         SettingCategory advanced{"advanced", "Sistema y opciones avanzadas", "Consola, herramientas, actualizaciones y mantenimiento", {}};
@@ -677,50 +685,47 @@ public:
         MadoraDesignEngine::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
-        // Top bar matching Stitch ajustes_madora_640_480
-        MadoraDesignEngine::drawPanel(r, 14, 10 + offsetY, 28, 28, 14, false, th, a);
-        drawMaterialIcon(r, iconFont, "arrow_back", 28, 24 + offsetY, th.textPrimary, a, 18);
+        // Header is exactly one 32 px grid row.
+        drawMaterialIcon(r, iconFont, "arrow_back", 32, 16 + offsetY, th.textPrimary, a, 18);
 
-        int sx = 50, sy = 10 + offsetY, sw = 382, sh = 28;
-        MadoraDesignEngine::drawPanel(r, sx, sy, sw, sh, 14, false, th, a);
+        int sx = 56, sy = offsetY, sw = 304;
+        MadoraDesignEngine::drawGridPanel(r, sx, sy, sw, sh, 16, false, th, a);
         std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes (brillo, Wi-Fi, idioma...)" : searchQuery;
-        drawMaterialIcon(r, iconFont, "search", sx + 16, sy + 14, th.textMuted, a, 17);
-        drawText(r, fontSm, searchTxt, sx + 30, sy + 14, th.textMuted, false, true, a);
+        drawMaterialIcon(r, iconFont, "search", sx + 16, sy + 16, th.textMuted, a, 17);
+        drawText(r, fontSm, searchTxt, sx + 32, sy + 9, th.textMuted, false, false, a);
 
-        MadoraDesignEngine::drawPanel(r, 442, sy, 28, 28, 14, false, th, a);
-        drawMaterialIcon(r, iconFont, "brightness_6", 456, sy + 14, th.textPrimary, a, 17);
-        drawMaterialIcon(r, iconFont, "wifi", 484, sy + 14, th.textPrimary, a, 17);
-        drawMaterialIcon(r, iconFont, "battery_full", 512, sy + 14, th.success, a, 18);
-        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 558, sy + 14, th.textPrimary, true, true, a);
-        MadoraDesignEngine::drawPanel(r, 598, sy, 28, 28, 14, false, th, a);
+        drawMaterialIcon(r, iconFont, "brightness_6", 392, sy + 16, th.textPrimary, a, 17);
+        drawMaterialIcon(r, iconFont, "wifi", 424, sy + 16, th.textPrimary, a, 17);
+        drawMaterialIcon(r, iconFont, "battery_full", 456, sy + 16, th.success, a, 18);
+        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 488, sy + 9, th.textPrimary, false, false, a);
         SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
         if (accountAvatar) {
-            SDL_Rect avatarDst{601, sy + 3, 22, 22};
+            SDL_Rect avatarDst{592, sy, 32, 32};
             SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst);
         } else {
-            const std::string initial = profileName.empty() ? "m" : profileName.substr(0, 1);
-            drawText(r, fontSm, initial, 612, sy + 14, th.textPrimary, true, true, a);
+            drawMaterialIcon(r, iconFont, "account_circle", 608, sy + 16, th.textMuted, a, 24);
         }
 
         const bool showLockPreview = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "lockscreen";
         const bool showAccount = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) &&
             std::any_of(categories[selectedCat].options.begin(), categories[selectedCat].options.end(), [](const SettingOption& option) { return option.id == "account_avatar"; });
+        const bool showScraper = !categories.empty() && selectedCat >= 0 && selectedCat < static_cast<int>(categories.size()) && categories[selectedCat].id == "scraper";
 
         // Left category card (col-span-4)
-        int lx = 14, ly = 48 + offsetY, lw = 204, lh = 418;
-        MadoraDesignEngine::drawPanel(r, lx, ly, lw, lh, 20, false, th, a);
-        drawText(r, fontMd, "Ajustes", lx + 14, ly + 20, th.textPrimary, false, true, a);
-        drawTextRight(r, fontSm, "v2.4.1", lx + lw - 14, ly + 20, th.textMuted, a);
+        int lx = 16, ly = 40 + offsetY, lw = 192, lh = 392;
+        MadoraDesignEngine::drawGridPanel(r, lx, ly, lw, lh, 16, false, th, a);
+        drawText(r, fontMd, "Ajustes", lx + 16, ly + 16, th.textPrimary, false, false, a);
+        drawTextRight(r, fontSm, "v2.4.1", lx + lw - 16, ly + 16, th.textMuted, a);
 
-        const int catVisible = 8;
+        const int catVisible = 7;
         int catStart = std::max(0, std::min(selectedCat - catVisible + 1, static_cast<int>(categories.size()) - catVisible));
         catStart = std::max(0, catStart);
         for (int i = catStart; i < (int)categories.size() && i < catStart + catVisible; ++i) {
             int rowIdx = i - catStart;
-            int iy = ly + 44 + rowIdx * 40;
+            int iy = ly + 56 + rowIdx * 40;
             bool sel = (i == selectedCat);
             if (sel) {
-                fillRoundedRect(r, lx + 10, iy, lw - 20, 34, 17, {47, 111, 237, 255}, a);
+                fillRoundedRect(r, lx + 8, iy + 4, lw - 16, 32, 16, {47, 111, 237, 255}, a);
             }
             const auto& id = categories[i].id;
             const char* icon = "tune";
@@ -733,17 +738,17 @@ public:
             else if (id == "games" || id == "emulators" || id == "controllers") icon = "sports_esports";
             else if (id == "scraper") icon = "image";
             else if (id == "collections") icon = "library_books";
-            else if (id == "portmaster") icon = "storefront";
+            else if (id == "portmaster") icon = "sports_esports";
             else if (id == "tools" || id == "system" || id == "advanced") icon = "settings";
             SDL_Color rowFg = sel ? SDL_Color{255, 255, 255, 255} : th.textMuted;
-            drawMaterialIcon(r, iconFont, icon, lx + 26, iy + 17, rowFg, a, 18);
-            drawText(r, fontSm, categories[i].title, lx + 42, iy + 17, sel ? SDL_Color{255, 255, 255, 255} : th.textPrimary, false, true, a);
+            drawMaterialIcon(r, iconFont, icon, lx + 24, iy + 20, rowFg, a, 16);
+            drawText(r, fontSm, categories[i].title, lx + 40, iy + 12, sel ? SDL_Color{255, 255, 255, 255} : th.textPrimary, false, false, a);
         }
-        fillRoundedRect(r, lx + 12, ly + lh - 38, lw - 24, 1, 0, th.cardBorder, a * 0.45f);
-        drawText(r, fontSm, (profileName.empty() ? std::string("Jugador 1") : profileName) + " · Madora", lx + 14, ly + lh - 20, th.textMuted, false, true, a);
+        fillRoundedRect(r, lx + 16, ly + lh - 40, lw - 32, 1, 0, th.cardBorder, a * 0.45f);
+        drawText(r, fontSm, (profileName.empty() ? std::string("Jugador 1") : profileName) + " · Madora", lx + 16, ly + lh - 28, th.textMuted, false, false, a);
         if (categories.size() > catVisible) {
             std::string catPage = std::to_string(selectedCat + 1) + "/" + std::to_string(categories.size());
-            drawTextRight(r, fontSm, catPage, lx + lw - 12, ly + lh - 20, th.textMuted, a);
+            drawTextRight(r, fontSm, catPage, lx + lw - 16, ly + lh - 28, th.textMuted, a);
         }
 
         if (categories.empty()) return;
@@ -754,58 +759,65 @@ public:
         const auto& opts = category.options;
 
         // Right panel card (col-span-8)
-        const int rx = 228, ry = 48 + offsetY, rw = 398, rh = 418;
-        MadoraDesignEngine::drawPanel(r, rx, ry, rw, rh, 20, false, th, a);
-        drawText(r, fontLg, category.title, rx + 18, ry + 26, th.textPrimary, false, true, a);
-        drawTextWrapped(r, fontSm, category.subtitle, rx + 18, ry + 44, rw - 36, 1, th.textMuted, a);
+        const int rx = 216, ry = 40 + offsetY, rw = 408, rh = 392;
+        MadoraDesignEngine::drawGridPanel(r, rx, ry, rw, rh, 16, false, th, a);
+        drawText(r, fontLg, category.title, rx + 16, ry + 16, th.textPrimary, false, false, a);
+        drawTextWrapped(r, fontSm, category.subtitle, rx + 16, ry + 48, rw - 32, 1, th.textMuted, a);
         if (showAccount) {
-            MadoraDesignEngine::drawPanel(r, rx + 24, ry + 70, 84, 84, 42, true, th, a);
+            MadoraDesignEngine::drawGridPanel(r, rx + 24, ry + 72, 80, 80, 40, true, th, a);
             SDL_Texture* avatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
-            if (avatar) { SDL_Rect dst{rx + 30, ry + 76, 72, 72}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
-            else drawText(r, fontLg, profileName.empty() ? "m" : profileName.substr(0, 1), rx + 66, ry + 112, th.textPrimary, true, true, a);
-            drawTextWrapped(r, fontMd, "[" + profileName + "]", rx + 122, ry + 92, 220, 1, th.textPrimary, a);
-            drawText(r, fontSm, "cuenta local", rx + 122, ry + 118, th.textMuted, false, false, a);
+            if (avatar) { SDL_Rect dst{rx + 32, ry + 80, 64, 64}; SDL_RenderCopy(r, avatar, nullptr, &dst); }
+            else drawText(r, fontLg, profileName.empty() ? "m" : profileName.substr(0, 1), rx + 64, ry + 104, th.textPrimary, true, true, a);
+            drawTextWrapped(r, fontMd, "[" + profileName + "]", rx + 120, ry + 88, 216, 1, th.textPrimary, a);
+            drawText(r, fontSm, "cuenta local", rx + 120, ry + 120, th.textMuted, false, false, a);
         }
         if (showLockPreview) {
-            MadoraDesignEngine::drawPanel(r, rx + 230, ry + 14, 148, 66, 16, false, th, a);
-            drawText(r, fontMd, "12:30", rx + 242, ry + 32, th.textPrimary, false, false, a);
-            drawText(r, fontSm, "Continuar", rx + 304, ry + 62, th.focusBorder, true, true, a);
+            MadoraDesignEngine::drawGridPanel(r, rx + 232, ry + 8, 144, 64, 16, false, th, a);
+            drawText(r, fontMd, "12:30", rx + 248, ry + 20, th.textPrimary, false, false, a);
+            drawText(r, fontSm, "Continuar", rx + 304, ry + 44, th.focusBorder, true, false, a);
+        }
+        if (showScraper) {
+            drawTextWrapped(r, fontSm, scraperProgressText, rx + 16, ry + 72, rw - 32, 1,
+                            scraperRunning ? th.focusBorder : th.textMuted, a);
+            const int trackX = rx + 16, trackY = ry + 88, trackW = rw - 32;
+            fillRoundedRect(r, trackX, trackY, trackW, 8, 4, th.cardBorder, a);
+            const int fillW = scraperRunning ? trackW * std::max(0, std::min(100, scraperProgressPercent)) / 100 : 0;
+            if (fillW > 0) fillRoundedRect(r, trackX, trackY, fillW, 8, 4, th.focusBorder, a);
         }
 
         // Option cards inside the right panel
-        const int rowX = rx + 16, rowY = (showAccount || showLockPreview) ? ry + 170 : ry + 74, rowW = rw - 32, rowH = 58, rowGap = 8, visibleRows = (showAccount || showLockPreview) ? 3 : 5;
+        const int rowX = rx + 16, rowY = (showAccount || showLockPreview) ? ry + 160 : (showScraper ? ry + 104 : ry + 80), rowW = rw - 32, rowH = 56, rowGap = 8, visibleRows = (showAccount || showLockPreview) ? 3 : (showScraper ? 4 : 5);
         const int firstOpt = std::max(0, std::min(selectedOpt - visibleRows + 1, static_cast<int>(opts.size()) - visibleRows));
         for (int slot = 0; slot < visibleRows && firstOpt + slot < static_cast<int>(opts.size()); ++slot) {
             const int i = firstOpt + slot;
             const int x = rowX;
             const int y = rowY + slot * (rowH + rowGap);
             const bool sel = inOptionsPane && i == selectedOpt;
-            MadoraDesignEngine::drawPanel(r, x, y, rowW, rowH, 14, sel, th, a, th.cardSurface);
-            drawTextWrapped(r, fontMd, opts[i].label, x + 14, y + 8, 210, 1, th.textPrimary, a);
+            MadoraDesignEngine::drawGridPanel(r, x, y, rowW, rowH, 12, sel, th, a, th.cardSurface);
+            drawTextWrapped(r, fontMd, opts[i].label, x + 16, y + 8, 208, 1, th.textPrimary, a);
             std::string value;
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Activado" : "Desactivado";
             else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty()) value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
             else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
             else if (opts[i].type == SettingType::Action) value = opts[i].infoText.empty() ? "Abrir ›" : opts[i].infoText;
             if (opts[i].type == SettingType::Slider) {
-                const int barX = x + 216, barY = y + 34, barW = 104;
-                fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
+                const int barX = x + 224, barY = y + 40, barW = 104;
+                fillRoundedRect(r, barX, barY, barW, 8, 4, th.cardBorder, a);
                 const int span = std::max(1, opts[i].maxVal - opts[i].minVal);
                 const int fillW = std::max(8, barW * (opts[i].intVal - opts[i].minVal) / span);
-                fillRoundedRect(r, barX, barY, fillW, 6, 3, {47, 111, 237, 255}, a);
-                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 14, y + 12, th.textPrimary, a);
+                fillRoundedRect(r, barX, barY, fillW, 8, 4, {47, 111, 237, 255}, a);
+                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + rowW - 16, y + 8, th.textPrimary, a);
             } else if (opts[i].type == SettingType::Toggle) {
-                const int px = x + rowW - 58, py = y + 17;
-                fillRoundedRect(r, px, py, 44, 24, 12, opts[i].boolVal ? SDL_Color{47, 111, 237, 255} : th.cardBorder, a);
-                fillRoundedRect(r, opts[i].boolVal ? px + 22 : px + 4, py + 4, 16, 16, 8, {255, 255, 255, 255}, a);
+                const int px = x + rowW - 64, py = y + 16;
+                fillRoundedRect(r, px, py, 48, 24, 12, opts[i].boolVal ? SDL_Color{47, 111, 237, 255} : th.cardBorder, a);
+                fillRoundedRect(r, opts[i].boolVal ? px + 24 : px + 4, py + 4, 16, 16, 8, {255, 255, 255, 255}, a);
             } else {
-                drawTextRight(r, fontSm, value, x + rowW - 14, y + 12, sel ? th.focusBorder : th.textPrimary, a);
+                drawTextRight(r, fontSm, value, x + rowW - 16, y + 8, sel ? th.focusBorder : th.textPrimary, a);
             }
-            drawTextWrapped(r, fontSm, opts[i].description, x + 14, y + 31, 198, 1, th.textMuted, a);
+            drawTextWrapped(r, fontSm, opts[i].description, x + 16, y + 32, 208, 1, th.textMuted, a);
         }
-        if (opts.size() > visibleRows) {
-            drawTextRight(r, fontSm, std::to_string(firstOpt + 1) + "–" + std::to_string(std::min(firstOpt + visibleRows, static_cast<int>(opts.size()))) + " / " + std::to_string(opts.size()), rx + rw - 16, ry + rh - 20, th.textMuted, a);
-        }
+        if (opts.size() > visibleRows)
+            drawTextRight(r, fontSm, std::to_string(firstOpt + 1) + "–" + std::to_string(std::min(firstOpt + visibleRows, static_cast<int>(opts.size()))) + " / " + std::to_string(opts.size()), rx + rw - 16, rowY - 16, th.textMuted, a);
 
         if (wifiModalOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);

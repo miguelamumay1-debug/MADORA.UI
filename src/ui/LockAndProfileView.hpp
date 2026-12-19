@@ -17,7 +17,6 @@ public:
     static constexpr int MAX_USERS = 9;
     PopupTransition anim;
     PopupTransition profileAnim;
-    AnimValue profileScales[MAX_USERS + 1];
     static constexpr int OOBE_STEPS = 13;
     int oobeStep = 0;       // 0..12
     int previousOobeStep = 0;
@@ -37,7 +36,6 @@ public:
     int pinSelectedKey = 0;
 
     LockAndProfileView() {
-        for (auto& scale : profileScales) { scale.snap(1.0f); scale.speed = 36.0f; }
         profileAnim.duration = 0.18f;
     }
 
@@ -61,16 +59,11 @@ public:
 
     void updateProfile(float dt) {
         profileAnim.update(dt);
-        for (int i = 0; i <= MAX_USERS; ++i) {
-            profileScales[i].target = i == selectedProfile ? 1.055f : 1.0f;
-            profileScales[i].update(dt);
-        }
     }
 
     static void renderClockPill(SDL_Renderer* r, TTF_Font* fontSm, const ThemeColors& th,
                                 const std::string& clockStr, float alpha = 1.0f) {
-        MadoraDesignEngine::drawPanel(r, 526, 12, 98, 34, 17, false, th, alpha);
-        drawText(r, fontSm, clockStr, 575, 29, th.textPrimary, true, true, alpha);
+        drawTextRight(r, fontSm, clockStr, 624, 9, th.textPrimary, alpha);
     }
 
     // Guided first-run setup with compact matte panels and shared fade timing.
@@ -194,7 +187,7 @@ public:
     }
 
     // 14.png: Multi-user profile selector (up to 9 users + "+" button)
-    void renderProfiles(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm,
+    void renderProfiles(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
                         const ThemeColors& th, const std::vector<std::string>& users,
                         const std::unordered_map<std::string, std::string>& avatarPaths,
                         const std::string& clockStr) {
@@ -210,33 +203,33 @@ public:
         int total = static_cast<int>(users.size()) + (canAdd ? 1 : 0);
         int cols = std::min(5, total);
         int circleSz = (total <= 4) ? 112 : 96;
-        int gapX = (total <= 4) ? 28 : 16;
-        int gapY = 28;
+        const int gapX = 16;
+        const int gapY = 24;
         int rows = (total + cols - 1) / cols;
-        int startY = (rows == 1) ? 180 : 142;
+        int startY = (rows == 1) ? 168 : 136;
 
         for (int i = 0; i < total; ++i) {
             int row = i / cols;
             int col = i % cols;
             int rowCount = (row == rows - 1) ? (total - row * cols) : cols;
             int rowW = rowCount * circleSz + (rowCount - 1) * gapX;
-            int startX = (640 - rowW) / 2;
+            int startX = Grid640x480::snap((640 - rowW) / 2);
             int baseX = startX + col * (circleSz + gapX);
             int baseY = startY + row * (circleSz + gapY);
-            const float scale = i < MAX_USERS + 1 ? profileScales[i].current : 1.0f;
-            const int drawSz = static_cast<int>(circleSz * scale);
-            int cx = baseX - (drawSz - circleSz) / 2;
-            int cy = baseY - (drawSz - circleSz) / 2;
+            const int drawSz = circleSz;
+            const int cx = baseX;
+            const int cy = baseY;
 
             bool sel = (i == selectedProfile);
-            MadoraDesignEngine::drawPanel(r, cx, cy, drawSz, drawSz, drawSz / 2, sel, th, intro);
+            const bool isNewProfile = i >= static_cast<int>(users.size());
+            MadoraDesignEngine::drawGridPanel(r, cx, cy, drawSz, drawSz, isNewProfile ? 24 : drawSz / 2, sel, th, intro);
             if (i < (int)users.size()) {
                 SDL_Texture* avatar = nullptr;
                 auto avatarIt = avatarPaths.find(users[i]);
                 if (avatarIt != avatarPaths.end()) avatar = texCache.getRounded(r, avatarIt->second, 0.49f);
                 if (avatar) {
                     SDL_SetTextureAlphaMod(avatar, static_cast<Uint8>(255 * intro));
-                    int inset = drawSz / 7;
+                    int inset = 8;
                     SDL_Rect dst{cx + inset, cy + inset, drawSz - inset * 2, drawSz - inset * 2};
                     SDL_RenderCopy(r, avatar, nullptr, &dst);
                     SDL_SetTextureAlphaMod(avatar, 255);
@@ -244,11 +237,12 @@ public:
                     std::string initial = users[i].empty() ? "m" : users[i].substr(0, 1);
                     drawText(r, fontLg, initial, cx + drawSz / 2, cy + drawSz / 2, th.textPrimary, true, true, intro);
                 }
-                drawText(r, fontSm, users[i], cx + drawSz / 2, cy + drawSz + 15,
+                drawText(r, fontSm, users[i], cx + drawSz / 2, cy + drawSz + 16,
                          sel ? th.textPrimary : th.textMuted, true, true, intro);
             } else {
-                drawText(r, fontLg, "+", cx + drawSz / 2, cy + drawSz / 2, th.textPrimary, true, true, intro);
-                drawText(r, fontSm, "Nuevo", cx + drawSz / 2, cy + drawSz + 15,
+                drawMaterialIcon(r, iconFont, "sports_esports", cx + drawSz / 2, cy + drawSz / 2 - 8,
+                                 sel ? th.focusBorder : th.textMuted, intro, 36);
+                drawText(r, fontSm, "Nuevo usuario", cx + drawSz / 2, cy + drawSz + 16,
                          sel ? th.textPrimary : th.textMuted, true, true, intro);
             }
         }

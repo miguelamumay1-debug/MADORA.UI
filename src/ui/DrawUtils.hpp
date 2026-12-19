@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <vector>
 #include <unordered_map>
+#include "GridLayout.hpp"
 
 namespace madora {
 
@@ -21,7 +22,7 @@ inline std::string materialSymbolUtf8(const std::string& name) {
         {"menu", 0xe5d2}, {"notifications", 0xe7f4}, {"perm_media", 0xe8a7},
         {"music_note", 0xe405}, {"palette", 0xe40a}, {"person", 0xe7fd}, {"photo_library", 0xe413}, {"play_arrow", 0xe037}, {"power_settings_new", 0xe8ac},
         {"policy", 0xea17}, {"router", 0xe328}, {"schedule", 0xe8b5}, {"search", 0xe8b6}, {"settings", 0xe8b8},
-        {"sports_esports", 0xea28}, {"storefront", 0xe8d1}, {"tune", 0xe429},
+        {"sports_esports", 0xea28}, {"tune", 0xe429},
         {"system_update", 0xe62a}, {"translate", 0xe8e2}, {"update", 0xe923},
         {"videogame_asset", 0xe338}, {"wifi", 0xe63e}
     };
@@ -154,6 +155,13 @@ public:
         }
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
         drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 0.94f : 0.56f));
+    }
+
+    static void drawGridPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
+                              const ThemeColors& th, float alphaMul = 1.0f,
+                              SDL_Color tintFill = {0, 0, 0, 0}) {
+        const SDL_Rect box = Grid640x480::rect(x, y, w, h);
+        drawPanel(r, box.x, box.y, box.w, box.h, rad, focused, th, alphaMul, tintFill);
     }
 
     static void drawBackground(SDL_Renderer* r, const ThemeColors& th, SDL_Texture* wallpaperTex = nullptr) {

@@ -1,5 +1,13 @@
 # Madora 2 KOKONUT
 
+## Cuadrícula 640×480 y biblioteca — 18 de diciembre de 2026
+
+- Reordena la pantalla de inicio, las tarjetas de biblioteca, los cuadros de perfil, el teclado y los paneles de Ajustes sobre una cuadrícula de 8 px con márgenes seguros de 16 px, encabezado de 32 px y pie de 32 px.
+- Unifica el recorte de las portadas y reduce los radios desiguales que hacían que las imágenes parecieran flotantes dentro de sus marcos.
+- Retira el catálogo propio de Madora y sus pantallas e iconos; PortMaster instalado sigue disponible como utilidad del sistema.
+- Añade un trabajador asíncrono para importar `gamelist.xml` de EmulationStation, mostrar progreso, pausar o cancelar, guardar un índice JSON y limitar miniaturas de caché a 256 px.
+- Añade shaders GLES pequeños para barras y transiciones, con la especificación del fallback de primitivas SDL y las coordenadas de la interfaz en `docs/ui-grid-640x480.md`.
+
 ## Instalador multi consola y ajustes de bloqueo — 18 de diciembre de 2026
 
 - El instalador detecta el DTB referido por el `boot.ini` actual y solo aplica el perfil oficial cuando coincide; conserva el BOOT original si no puede identificarlo.

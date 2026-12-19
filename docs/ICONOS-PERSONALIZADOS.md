@@ -13,7 +13,6 @@ Usa el identificador del elemento como nombre y formato PNG, JPG o JPEG. Para co
 Ejemplos:
 
 ```text
-drawer_store.png
 drawer_portmaster.png
 drawer_settings.png
 emu_gba.png

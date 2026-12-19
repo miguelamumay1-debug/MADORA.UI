@@ -91,32 +91,37 @@ public:
 
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);
 
-        int mw = static_cast<int>(540 * s);
+        int mw = static_cast<int>(544 * s);
         int mh = static_cast<int>(320 * s);
-        int mx = (640 - mw) / 2;
-        int my = (480 - mh) / 2;
+        int mx = Grid640x480::snap((640 - mw) / 2);
+        int my = Grid640x480::snap((480 - mh) / 2);
 
-        MadoraDesignEngine::drawPanel(r, mx, my, mw, mh, 24, false, th, a);
-        drawText(r, fontMd, title, mx + 24, my + 18, th.textPrimary, false, false, a);
+        MadoraDesignEngine::drawGridPanel(r, mx, my, mw, mh, 16, false, th, a);
+        drawText(r, fontMd, title, mx + 24, my + 24, th.textPrimary, false, false, a);
 
-        MadoraDesignEngine::drawPanel(r, mx + 24, my + 54, mw - 48, 38, 12, true, th, a, {244, 249, 255, 245});
+        MadoraDesignEngine::drawGridPanel(r, mx + 24, my + 56, mw - 48, 40, 8, true, th, a, {244, 249, 255, 245});
         std::string shown = maskInput ? std::string(text.size(), '*') : text;
         if (shown.empty()) shown = "_";
-        drawText(r, fontSm, shown, mx + 36, my + 64, th.textPrimary, false, false, a);
+        drawText(r, fontSm, shown, mx + 40, my + 68, th.textPrimary, false, false, a);
 
         const auto& rows = layout();
-        int startY = my + 108;
-        int rowH = 42;
+        const int startY = my + 112;
+        const int rowH = 32;
+        const int keyW = 40;
+        const int gap = 8;
+        const int rowWidth = static_cast<int>(rows[0].size()) * keyW + (static_cast<int>(rows[0].size()) - 1) * gap;
+        const int startX = Grid640x480::snap(mx + (mw - rowWidth) / 2);
         for (int row = 0; row < (int)rows.size(); ++row) {
             int cols = (int)rows[row].size();
-            int keyW = (mw - 48 - (cols - 1) * 6) / cols;
             for (int col = 0; col < cols; ++col) {
-                int kx = mx + 24 + col * (keyW + 6);
-                int ky = startY + row * (rowH + 6);
+                int kx = startX + col * (keyW + gap);
+                int ky = startY + row * (rowH + gap);
                 bool sel = (row == cursorRow && col == cursorCol);
-                MadoraDesignEngine::drawPanel(r, kx, ky, keyW, rowH, 10, sel, th, a,
+                MadoraDesignEngine::drawGridPanel(r, kx, ky, keyW, rowH, 8, sel, th, a,
                                       sel ? SDL_Color{225, 242, 255, 255} : SDL_Color{252, 254, 255, 235});
-                drawText(r, fontSm, rows[row][col], kx + keyW / 2, ky + rowH / 2, th.textPrimary, true, true, a);
+                const std::string& key = rows[row][col];
+                const std::string label = key == "SPACE" ? "ESP" : (key == "DEL" ? "BORR" : key);
+                drawText(r, fontSm, label, kx + keyW / 2, ky + rowH / 2, th.textPrimary, true, true, a);
             }
         }
     }
