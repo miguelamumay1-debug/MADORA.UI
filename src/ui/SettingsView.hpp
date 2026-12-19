@@ -688,7 +688,7 @@ public:
         // Header is exactly one 32 px grid row.
         drawMaterialIcon(r, iconFont, "arrow_back", 32, 16 + offsetY, th.textPrimary, a, 18);
 
-        int sx = 56, sy = offsetY, sw = 304;
+        int sx = 56, sy = offsetY, sw = 304, sh = Grid640x480::HeaderHeight;
         MadoraDesignEngine::drawGridPanel(r, sx, sy, sw, sh, 16, false, th, a);
         std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes (brillo, Wi-Fi, idioma...)" : searchQuery;
         drawMaterialIcon(r, iconFont, "search", sx + 16, sy + 16, th.textMuted, a, 17);

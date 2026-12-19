@@ -13,6 +13,7 @@
 - Ajusta el carrusel para que las carátulas visibles queden dentro del área segura; el marco y la imagen usan la misma geometría alineada a 8 px y un solo panel.
 - El importador ahora respeta pausa/cancelación entre sistemas y juegos, e informa mientras lee los `gamelist.xml`.
 - Corrige la especificación de cuadrícula para que describa las posiciones reales del inicio y deja explícito que los shaders son fuentes de referencia sin conexión al `SDL_Renderer` actual.
+- Corrige la altura faltante del panel de búsqueda en Ajustes que detenía la compilación ARM64.
 
 ## Instalador multi consola y ajustes de bloqueo — 18 de diciembre de 2026
 
