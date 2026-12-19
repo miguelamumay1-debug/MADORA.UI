@@ -11,6 +11,13 @@
 - Actualiza el motor SDL usado por las vistas para dibujar superficies mates de un solo relleno, contorno de foco y fondo uniforme; elimina sombras y capas superpuestas.
 - Quita parámetros de cristal que no intervenían en el renderizado para evitar controles visuales sin efecto.
 
+## Carátulas de emuladores y selección activa
+
+- Incorpora las seis carátulas 192×128 y sus seis fondos 640×480 para PSP, GBA, PS1, NDS, N64 y SNES; PS1 se asigna al sistema interno `psx`.
+- Usa las carátulas y fondos del sistema en la biblioteca, el carrusel y la vista de juegos de cada emulador.
+- Al iniciar una ROM, vuelve a resolver el comando con la preferencia de emulador guardada para evitar usar un comando anterior en caché.
+- Unifica el redondeado de rellenos, contornos e imágenes con una misma curva y radios alineados a la cuadrícula de 8 px.
+
 ## Cuadrícula 640×480 y biblioteca — 18 de diciembre de 2026
 
 - Reordena la pantalla de inicio, las tarjetas de biblioteca, los cuadros de perfil, el teclado y los paneles de Ajustes sobre una cuadrícula de 8 px con márgenes seguros de 16 px, encabezado de 32 px y pie de 32 px.

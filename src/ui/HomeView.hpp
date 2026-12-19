@@ -336,7 +336,8 @@ public:
             const std::string& imgPath = items[i].coverPath;
             const bool hasArtwork = !items[i].coverPath.empty();
             MadoraDesignEngine::drawGridPanel(r, cx, cy, cw, ch, 16, focused || grabbed, th);
-            SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.125f, 256);
+            // Match the art mask to the 8 px inset of the 16 px card frame.
+            SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.0625f, 256);
             if (tex) {
                 SDL_SetTextureAlphaMod(tex, 255);
                 if (hasArtwork || items[i].kind == ItemKind::CustomWidget) {
@@ -503,8 +504,10 @@ public:
                 const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
 
                 MadoraDesignEngine::drawGridPanel(r, card.x, card.y, card.w, card.h, 16, featured, th);
-                SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.125f, 256);
-                if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.125f, 256);
+                // The card frame rounds at 16 px; inset artwork uses the
+                // corresponding 8 px radius so both silhouettes stay parallel.
+                SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 256);
+                if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 256);
                 if (art) {
                     SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
                     renderTextureFit(r, art, dst);

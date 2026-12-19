@@ -991,14 +991,31 @@ int main(int argc, char* argv[]) {
     };
 
     auto requestGameLaunch = [&](const AppItem& item, bool isRom, ScreenState retState) {
+        AppItem launchItem = item;
+        // ROM rows may have been cached before the user changed the selected
+        // emulator. Resolve the command from the current saved setting at the
+        // last possible moment, so every launch uses the choice shown in Settings.
+        if (isRom && !item.systemId.empty()) {
+            const auto freshRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, item.systemId, assetsRoot, cfg.preferences);
+            const auto fresh = std::find_if(freshRoms.begin(), freshRoms.end(), [&](const AppItem& rom) {
+                return rom.id == item.id;
+            });
+            if (fresh == freshRoms.end() || fresh->launchCmd.empty()) {
+                showToast("No se pudo preparar el emulador seleccionado para este juego");
+                audio.play("error");
+                return;
+            }
+            launchItem.launchCmd = fresh->launchCmd;
+            launchItem.subtitle = fresh->subtitle;
+        }
 #ifdef __linux__
         if (suspendedPid > 0) {
             if (SessionManager::isSessionAlive(suspendedPid)) {
-                if (!item.id.empty() && item.id == suspendedId) {
+                if (!launchItem.id.empty() && launchItem.id == suspendedId) {
                     resumeSuspendedGame();
                     return;
                 }
-                queuedLaunchItem = item;
+                queuedLaunchItem = launchItem;
                 queuedIsRom = isRom;
                 queuedReturnState = retState;
                 lockView.suspendBtnIdx = 0;
@@ -1010,14 +1027,14 @@ int main(int argc, char* argv[]) {
             clearSuspendedState();
         }
 #endif
-        prepareAppTransition(item);
+        prepareAppTransition(launchItem);
         audio.play("open");
-        recordRecent(item.id);
-        suspendedItem = item;
+        recordRecent(launchItem.id);
+        suspendedItem = launchItem;
         suspendedIsRom = isRom;
-        pendingLaunchId = item.id;
-        pendingLaunchTitle = item.title;
-        pendingLaunchCmd = item.launchCmd;
+        pendingLaunchId = launchItem.id;
+        pendingLaunchTitle = launchItem.title;
+        pendingLaunchCmd = launchItem.launchCmd;
         pendingIsRom = isRom;
         returnTargetState = retState;
         tintFadeAlpha = 0.0f;

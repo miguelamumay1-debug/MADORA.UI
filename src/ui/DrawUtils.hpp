@@ -100,6 +100,14 @@ inline void setColor(SDL_Renderer* r, SDL_Color c, float alphaMul = 1.0f) {
     SDL_SetRenderDrawColor(r, c.r, c.g, c.b, a);
 }
 
+inline int consistentCornerRadius(int w, int h, int requested) {
+    if (w <= 0 || h <= 0 || requested <= 0) return 0;
+    const int limit = std::min(w, h) / 2;
+    if (requested >= limit) return limit;
+    const int snapped = ((requested + Grid640x480::Unit / 2) / Grid640x480::Unit) * Grid640x480::Unit;
+    return std::min(limit, snapped);
+}
+
 inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad, SDL_Color c, float alphaMul = 1.0f) {
     if (w <= 0 || h <= 0) return;
     if (rad <= 0) {
@@ -108,7 +116,7 @@ inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad
         SDL_RenderFillRect(r, &rect);
         return;
     }
-    rad = std::min(rad, std::min(w, h) / 2);
+    rad = consistentCornerRadius(w, h, rad);
     setColor(r, c, alphaMul);
     SDL_Rect mid{x + rad, y, w - 2 * rad, h};
     SDL_RenderFillRect(r, &mid);
@@ -133,7 +141,7 @@ public:
         const bool customFill = tintFill.a != 0;
         SDL_Color body = customFill ? tintFill : (focused ? th.cardSurface : th.cardBg);
         body.a = 255;
-        const int radius = normalizedRadius(w, h, rad);
+        const int radius = consistentCornerRadius(w, h, rad);
         fillRoundedRect(r, x, y, w, h, radius, body, alphaMul);
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
         drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 1.0f : 0.44f));
@@ -210,28 +218,29 @@ private:
     }
 
     static int normalizedRadius(int w, int h, int requested) {
-        if (w == h && requested >= w / 2) return std::min(w, h) / 2;
-        return std::min(std::max(0, requested), std::min(14, std::min(w, h) / 2));
+        return consistentCornerRadius(w, h, requested);
     }
 
     static void drawRoundedOutline(SDL_Renderer* r, int x, int y, int w, int h, int radius,
                                    SDL_Color color, float alphaMul) {
         if (!r || w <= 1 || h <= 1) return;
-        const int rad = std::max(1, std::min(radius, std::min(w, h) / 2));
+        const int rad = consistentCornerRadius(w, h, radius);
         SDL_BlendMode previous = SDL_BLENDMODE_NONE;
         SDL_GetRenderDrawBlendMode(r, &previous);
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         setColor(r, color, alphaMul);
-        SDL_RenderDrawLine(r, x + rad, y, x + w - rad - 1, y);
-        SDL_RenderDrawLine(r, x + rad, y + h - 1, x + w - rad - 1, y + h - 1);
-        SDL_RenderDrawLine(r, x, y + rad, x, y + h - rad - 1);
-        SDL_RenderDrawLine(r, x + w - 1, y + rad, x + w - 1, y + h - rad - 1);
-        for (int i = 0; i <= rad; ++i) {
-            const int d = rad - static_cast<int>(std::sqrt(static_cast<double>(rad * rad - i * i)));
-            SDL_RenderDrawPoint(r, x + rad - i, y + d);
-            SDL_RenderDrawPoint(r, x + w - rad - 1 + i, y + d);
-            SDL_RenderDrawPoint(r, x + rad - i, y + h - 1 - d);
-            SDL_RenderDrawPoint(r, x + w - rad - 1 + i, y + h - 1 - d);
+        for (int row = 0; row < h; ++row) {
+            const int fromEdge = std::min(row, h - 1 - row);
+            const int inset = fromEdge < rad
+                ? rad - static_cast<int>(std::floor(std::sqrt(static_cast<double>(rad * rad - (rad - fromEdge) * (rad - fromEdge)))))
+                : 0;
+            const int left = x + inset;
+            const int right = x + w - inset - 1;
+            if (row == 0 || row == h - 1) SDL_RenderDrawLine(r, left, y + row, right, y + row);
+            else {
+                SDL_RenderDrawPoint(r, left, y + row);
+                SDL_RenderDrawPoint(r, right, y + row);
+            }
         }
         SDL_SetRenderDrawBlendMode(r, previous);
     }

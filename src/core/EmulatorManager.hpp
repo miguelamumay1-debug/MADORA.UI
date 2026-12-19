@@ -75,6 +75,11 @@ public:
         return defs;
     }
 
+    static std::string artworkKeyForSystem(const std::string& systemId) {
+        if (systemId == "psx") return "ps1";
+        return systemId;
+    }
+
     static std::vector<EmulatorDef> systemDefinitions(const std::string& romsRoot) {
         std::vector<EmulatorDef> defs = knownSystems();
         const char* configPaths[] = {
@@ -169,8 +174,17 @@ public:
             item.subtitle = "Emulator";
             item.systemId = def.folder;
             item.kind = ItemKind::EmulatorSystem;
-            std::string sysIcon = assetsRoot + "/icons/emu_" + def.folder + ".png";
-            item.iconPath = fs::exists(sysIcon) ? sysIcon : (assetsRoot + "/icons/glyph_emulators.png");
+            const std::string artKey = artworkKeyForSystem(def.folder);
+            const std::string userCover = assetsRoot + "/emulators/covers/" + artKey + ".png";
+            const std::string sysIcon = assetsRoot + "/icons/emu_" + def.folder + ".png";
+            if (fs::exists(userCover)) {
+                item.coverPath = userCover;
+                item.iconPath = userCover;
+            } else {
+                item.iconPath = fs::exists(sysIcon) ? sysIcon : (assetsRoot + "/icons/glyph_emulators.png");
+            }
+            const std::string bundledBackground = assetsRoot + "/emulators/backgrounds/" + artKey + ".png";
+            if (fs::exists(bundledBackground)) item.bgPath = bundledBackground;
             for (const std::string& base : {"/roms/madora", "/roms2/madora"}) {
                 if (fs::exists(base + "/backgrounds/" + def.folder + ".png")) item.bgPath = base + "/backgrounds/" + def.folder + ".png";
                 if (fs::exists(base + "/logos/" + def.folder + ".png")) item.logoPath = base + "/logos/" + def.folder + ".png";
@@ -208,6 +222,8 @@ public:
             rom.subtitle = matched.displayName;
             rom.systemId = systemId;
             rom.kind = ItemKind::RomGame;
+            const std::string bundledBackground = assetsRoot + "/emulators/backgrounds/" + artworkKeyForSystem(systemId) + ".png";
+            if (fs::exists(bundledBackground)) rom.bgPath = bundledBackground;
 
             std::string coverCandidates[] = {
                 sysDir + "/images/" + stem + "-image.png",
