@@ -469,10 +469,13 @@ public:
             drawText(r, fontSm, filter == HomeFilter::Favorites ? "Marca juegos con Y para verlos aquí" : "Tu biblioteca aparecerá aquí",
                      196, listY + activeH / 2, th.textMuted, true, true);
         } else {
-            const int startSlot = items.size() > 1 ? (carouselFromIndex >= 0 && carouselFromIndex != first && detailSlideProgress < 1.0f && direction < 0 ? -2 : -1) : 0;
             const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first && detailSlideProgress < 1.0f;
-            const int endSlot = transitioning ? (direction > 0 ? 4 : 3) : std::min(3, static_cast<int>(items.size()) - 1);
+            const int visibleCards = std::min(4, static_cast<int>(items.size()));
+            const int startSlot = transitioning ? (direction < 0 ? -2 : -1) : (visibleCards == 4 ? -1 : 0);
+            const int endSlot = transitioning ? (direction > 0 ? 3 : 2) : startSlot + visibleCards - 1;
             const int slotCount = std::max(0, endSlot - startSlot + 1);
+            const SDL_Rect carouselClip{16, listY, 608, activeH};
+            SDL_RenderSetClipRect(r, &carouselClip);
             for (int order = 0; order < slotCount; ++order) {
                 const int oldSlot = transitioning && direction < 0 ? endSlot - order : startSlot + order;
                 const int idx = (transitioning ? carouselFromIndex + oldSlot : first + oldSlot) % static_cast<int>(items.size());
@@ -494,29 +497,27 @@ public:
                                   (transitioning ? static_cast<float>(miniSz) : fromH);
                 const int cardW = static_cast<int>(fromW + (toW - fromW) * motion);
                 const int cardH = static_cast<int>(fromH + (toH - fromH) * motion);
-                const int cardY = listY + (activeH - cardH) / 2;
+                const SDL_Rect card = Grid640x480::rect(x, listY + (activeH - cardH) / 2, cardW, cardH);
                 const AppItem& item = items[itemIndex];
                 const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
                 const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
 
-                fillRoundedRect(r, x, cardY, std::max(1, cardW), cardH, 16,
-                                featured ? th.focusBorder : th.cardBg, 1.0f);
-                fillRoundedRect(r, x + 2, cardY + 2, std::max(1, cardW - 4), std::max(1, cardH - 4), 14,
-                                featured ? th.bgTop : th.cardSurface, 1.0f);
+                MadoraDesignEngine::drawGridPanel(r, card.x, card.y, card.w, card.h, 16, featured, th);
                 SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.125f, 256);
                 if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.125f, 256);
                 if (art) {
-                    SDL_Rect dst{x + 4, cardY + 4, std::max(1, cardW - 8), std::max(1, cardH - 8)};
+                    SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
                     renderTextureFit(r, art, dst);
                 } else {
-                    drawMaterialIcon(r, iconFont, materialIconFor(item), x + std::max(1, cardW) / 2,
-                                     cardY + cardH / 2, featured ? th.focusBorder : th.textMuted, 1.0f, featured ? 48 : 32);
+                    drawMaterialIcon(r, iconFont, materialIconFor(item), card.x + card.w / 2,
+                                     card.y + card.h / 2, featured ? th.focusBorder : th.textMuted, 1.0f, featured ? 48 : 32);
                 }
-                if (featured && isSuspended && cardW > 130) {
-                    fillRoundedRect(r, x + 8, cardY + 8, 88, 24, 12, {22, 163, 74, 240});
-                    drawText(r, fontSm, "Suspendido", x + 52, cardY + 20, {255, 255, 255, 255}, true, true);
+                if (featured && isSuspended && card.w > 130) {
+                    fillRoundedRect(r, card.x + 8, card.y + 8, 88, 24, 12, {22, 163, 74, 240});
+                    drawText(r, fontSm, "Suspendido", card.x + 52, card.y + 20, {255, 255, 255, 255}, true, true);
                 }
             }
+            SDL_RenderSetClipRect(r, nullptr);
         }
 
         // 3. Centered Switcher Pill (strict 8px grid: y = 336, h = 32, x = 156, w = 328)

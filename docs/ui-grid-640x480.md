@@ -1,38 +1,39 @@
 # Madora UI grid — 640×480
 
-All logical coordinates are integer pixels on a 640×480 canvas. The base layout unit is 8 px; card and list geometry snaps to this grid. Animation progress may be fractional, but its rendered rectangles are rounded to integer pixels. SDL's logical renderer scales the canvas to the panel without changing the layout.
+The renderer uses a 640×480 logical canvas. The base unit is 8 px and the safe horizontal area is x=16..624. Panels, card frames, image insets, and controls snap to integer multiples of the grid; text baselines may use sub-grid coordinates to remain legible. The home carousel is clipped to its safe viewport while it animates.
 
-## Fixed regions
+## Fixed screen regions
 
 | Region | x | y | width | height |
 |---|---:|---:|---:|---:|
-| Safe area | 16 | 0 | 608 | 480 |
-| Header | 16 | 0 | 608 | 32 |
-| Main content | 16 | 32 | 608 | 416 |
-| Footer | 16 | 448 | 608 | 32 |
-
-The outer safe margin is 16 px on every side. The content area excludes the fixed header and footer. Card padding is 8 or 16 px; component gaps are 8 or 16 px. Text baselines may sit between grid lines for legibility, while their containing geometry stays grid-aligned.
+| Canvas | 0 | 0 | 640 | 480 |
+| Safe area | 16 | 16 | 608 | 448 |
+| Top bar | 0 | 0 | 640 | 32 |
+| Main view | 16 | 32 | 608 | 392 |
+| Home controls | 16 | 424 | 608 | 40 |
 
 ## Home view
 
 | Component | x | y | width | height |
 |---|---:|---:|---:|---:|
-| Recent games label | 16 | 40 | 608 | 24 |
-| Featured cover | 16 | 72 | 192 | 128 |
-| Recent cover 1 | 216 | 72 | 128 | 128 |
-| Recent cover 2 | 352 | 72 | 128 | 128 |
-| Recent cover 3 | 488 | 72 | 128 | 128 |
-| Selected game title/details | 16 | 208 | 496 | 48 |
-| Play/continue action | 520 | 216 | 96 | 32 |
-| Library filters | 16 | 272 | 608 | 32 |
-| Library heading | 16 | 320 | 608 | 24 |
-| Four library tiles | 16 | 352 | 600 | 64 |
+| Selected item type/status | 16 | 112 | 88–192 | 24 |
+| Selected item title | 16 | 152 | 488 | text line |
+| Play/continue action | 528 | 128 | 96 | 32 |
+| Carousel viewport | 16 | 184 | 608 | 128 |
+| Featured cover | 128 | 184 | 192 | 128 |
+| Neighbor cover size | — | 200 | 96 | 96 |
+| Library switcher | 156 | 336 | 328 | 32 |
+| Home controls | 16 | 424 | 608 | 40 |
 
-The four library tiles are each 144×64 px with 8 px gaps. Continue the list vertically in 64 px rows with an 8 px gap and clip it to the main content viewport.
+When at least four items are available, the idle carousel shows one 96×96 neighbor on the left, the 192×128 selected cover, and two 96×96 neighbors on the right, with 16 px gaps. For fewer items it shows only available entries. During a directional transition, entering/exiting cards may cross the viewport edge; clipping prevents them from drawing over the header or other controls. Images use an 8 px inset within one card frame.
 
 ## Rendering constraints
 
-- Prefer flat fills and one outline pass. Avoid stacked translucent card layers and per-frame texture readbacks.
-- `assets/shaders/bar_progress.glsl` and `assets/shaders/view_transition.glsl` are optional GLES 2.0-compatible effects. SDL solid rectangles and alpha copies are the required fallback when no GLES context or shader compiler is available.
-- Keep transitions at or below 120 ms. Do not enable a shader unless the renderer has an OpenGL ES context; SDL_Renderer must keep using its CPU/GPU accelerated primitive path.
-- Artwork uses aspect-fit or crop inside a grid-aligned rounded clip; never draw a second rounded panel behind an already framed cover.
+- Use flat fills and a single frame/outline pass per card. Do not stack a second rounded panel behind artwork.
+- Keep image geometry inside the same snapped rectangle as its frame; cap cached artwork at 256 px on its longest side.
+- `assets/shaders/bar_progress.glsl` and `assets/shaders/view_transition.glsl` are GLSL ES source examples. They are not compiled or attached to the current SDL_Renderer. The current renderer uses SDL primitives and alpha copies as the fallback.
+- A future GLES renderer can compile those sources only after it provides the documented UV and uniform contract. No shader should be enabled on a renderer without a GLES context.
+
+## Scraper worker
+
+See [`scraper-worker.md`](scraper-worker.md) for the worker lifecycle, local EmulationStation metadata format, and provider limitations.

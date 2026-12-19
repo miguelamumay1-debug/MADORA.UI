@@ -175,6 +175,8 @@ private:
                 return;
             }
             for (const auto& system : fs::directory_iterator(romsRoot, fs::directory_options::skip_permission_denied, ec)) {
+                while (paused_.load() && !cancelRequested_.load())
+                    std::this_thread::sleep_for(std::chrono::milliseconds(40));
                 if (cancelRequested_.load()) break;
                 if (!system.is_directory(ec)) continue;
                 const fs::path gamelist = system.path() / "gamelist.xml";
@@ -184,6 +186,9 @@ private:
                 const std::string xml((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
                 size_t cursor = 0;
                 while (!cancelRequested_.load()) {
+                    while (paused_.load() && !cancelRequested_.load())
+                        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                    if (cancelRequested_.load()) break;
                     const size_t begin = xml.find("<game>", cursor);
                     if (begin == std::string::npos) break;
                     const size_t end = xml.find("</game>", begin);
@@ -201,7 +206,11 @@ private:
                     if (date.size() >= 4) item.year = date.substr(0, 4);
                     const std::string image = xmlValue(block, "image");
                     if (!image.empty()) item.imagePath = (fs::path(image).is_absolute() ? fs::path(image) : system.path() / image).lexically_normal().string();
-                    if (!item.romPath.empty() && !item.title.empty()) records.push_back(std::move(item));
+                    if (!item.romPath.empty() && !item.title.empty()) {
+                        records.push_back(std::move(item));
+                        if (records.size() % 16 == 0)
+                            setMessage("Leyendo gamelists de EmulationStation · " + std::to_string(records.size()) + " juegos encontrados");
+                    }
                 }
             }
 

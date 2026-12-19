@@ -8,6 +8,12 @@
 - Añade un trabajador asíncrono para importar `gamelist.xml` de EmulationStation, mostrar progreso, pausar o cancelar, guardar un índice JSON y limitar miniaturas de caché a 256 px.
 - Añade shaders GLES pequeños para barras y transiciones, con la especificación del fallback de primitivas SDL y las coordenadas de la interfaz en `docs/ui-grid-640x480.md`.
 
+## Revisión de KOKONUT 2 — 18 de diciembre de 2026
+
+- Ajusta el carrusel para que las carátulas visibles queden dentro del área segura; el marco y la imagen usan la misma geometría alineada a 8 px y un solo panel.
+- El importador ahora respeta pausa/cancelación entre sistemas y juegos, e informa mientras lee los `gamelist.xml`.
+- Corrige la especificación de cuadrícula para que describa las posiciones reales del inicio y deja explícito que los shaders son fuentes de referencia sin conexión al `SDL_Renderer` actual.
+
 ## Instalador multi consola y ajustes de bloqueo — 18 de diciembre de 2026
 
 - El instalador detecta el DTB referido por el `boot.ini` actual y solo aplica el perfil oficial cuando coincide; conserva el BOOT original si no puede identificarlo.
