@@ -46,6 +46,10 @@ public:
     float bgSlideProgress = 1.0f;
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
+    float dockExpansion[5]{};
+    float dockExpansionVelocity[5]{};
+    float dockSpringAccumulator = 0.0f;
+    float carouselMotionTime = 0.0f;
 
     void initAnims() {
         scrollX.snap(0.0f);
@@ -61,6 +65,10 @@ public:
             cardScales[i].speed = 36.0f;
             cardLifts[i].snap(0.0f);
             cardLifts[i].speed = 34.0f;
+        }
+        for (int i = 0; i < 5; ++i) {
+            dockExpansion[i] = 0.0f;
+            dockExpansionVelocity[i] = 0.0f;
         }
     }
 
@@ -113,6 +121,25 @@ public:
         drawerScrollY.update(dt);
         bgFade.update(dt);
         oldBgFade.update(dt);
+        carouselMotionTime += std::max(0.0f, dt);
+        constexpr float dockStep = 1.0f / 240.0f;
+        dockSpringAccumulator += std::min(std::max(0.0f, dt), 0.05f);
+        while (dockSpringAccumulator >= dockStep) {
+            for (int i = 0; i < 5; ++i) {
+                const float target = dockIdx == i ? 1.0f : 0.0f;
+                const float force = 210.0f * (target - dockExpansion[i]) - 17.0f * dockExpansionVelocity[i];
+                dockExpansionVelocity[i] += force * dockStep;
+                dockExpansion[i] += dockExpansionVelocity[i] * dockStep;
+            }
+            dockSpringAccumulator -= dockStep;
+        }
+        for (int i = 0; i < 5; ++i) {
+            const float target = dockIdx == i ? 1.0f : 0.0f;
+            if (std::fabs(target - dockExpansion[i]) < 0.0008f && std::fabs(dockExpansionVelocity[i]) < 0.012f) {
+                dockExpansion[i] = target;
+                dockExpansionVelocity[i] = 0.0f;
+            }
+        }
         if (oldBgFade.current <= 0.01f && oldBgFade.target <= 0.0f) previousBgPath.clear();
 
         if (dockIdx == -1 && !profileFocus && selectedIdx >= 0 && selectedIdx < static_cast<int>(visibleItems.size())) {
@@ -351,6 +378,10 @@ public:
 
             bool focused = (dockIdx == -1 && !profileFocus && i == selectedIdx);
             if (focused) {
+                const float floatOffset = std::sin(carouselMotionTime * 3.2f) * 3.0f;
+                cy += static_cast<int>(std::lround(floatOffset));
+            }
+            if (focused) {
                 focusedItem = &items[i];
                 focusedCenterX = cx + cw / 2;
                 focusedTop = cy;
@@ -524,17 +555,18 @@ public:
                                   (transitioning ? static_cast<float>(miniSz) : fromH);
                 const int cardW = static_cast<int>(fromW + (toW - fromW) * motion);
                 const int cardH = static_cast<int>(fromH + (toH - fromH) * motion);
+                const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
+                const float cardFloat = featured ? std::sin(carouselMotionTime * 3.2f) * 3.0f : 0.0f;
                 // Keep the layout grid for static views, but do not quantize
                 // animation frames to its 8 px cells: that made movement jump
                 // in visible steps and look like a 30 FPS transition.
                 const SDL_Rect card{
                     static_cast<int>(std::lround(x)),
-                    static_cast<int>(std::lround(listY + (activeH - cardH) / 2.0f)),
+                    static_cast<int>(std::lround(listY + (activeH - cardH) / 2.0f + cardFloat)),
                     std::max(8, static_cast<int>(std::lround(cardW))),
                     std::max(8, static_cast<int>(std::lround(cardH)))
                 };
                 const AppItem& item = items[itemIndex];
-                const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
                 const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
 
                 float cardAlpha = 1.0f;
@@ -585,12 +617,16 @@ public:
 
         // 4. Bottom Footer (strict 8px grid: y = 424..464, safe margin = 16)
         const char* navIcons[] = {"person", "search", "photo_library", "sports_esports", "settings"};
+        const char* navLabels[] = {"Perfil", "Buscar", "Multimedia", "Mandos", "Ajustes"};
         const SDL_Color navTints[] = {{47,111,237,255},{217,119,6,255},{177,197,255,255},{225,226,237,255},{225,226,237,255}};
+        int dockX = 16;
         for (int i = 0; i < 5; ++i) {
-            const int cx = 36 + i * 48;
+            const float expansion = std::max(0.0f, std::min(1.0f, dockExpansion[i]));
+            const int buttonW = static_cast<int>(std::lround(40.0f + 72.0f * expansion));
+            const int cx = dockX + 20;
             const int cy = 444;
             const bool active = dockIdx == i;
-            MadoraDesignEngine::drawGridPanel(r, cx - 20, cy - 20, 40, 40, 20, active, th);
+            MadoraDesignEngine::drawPanel(r, dockX, cy - 20, buttonW, 40, 20, active, th);
             if (i == 0 && !activeAvatarPath.empty()) {
                 SDL_Texture* profile = texCache.getRounded(r, activeAvatarPath, 0.49f);
                 if (profile) { SDL_Rect d{cx - 16, cy - 16, 32, 32}; SDL_RenderCopy(r, profile, nullptr, &d); }
@@ -598,6 +634,13 @@ public:
             } else {
                 drawMaterialIcon(r, iconFont, navIcons[i], cx, cy, active ? th.focusBorder : navTints[i], 1.0f, 22);
             }
+            if (expansion > 0.04f) {
+                const int labelAlpha = static_cast<int>(255.0f * expansion);
+                SDL_Color labelColor = active ? th.textPrimary : th.textMuted;
+                labelColor.a = static_cast<Uint8>(labelAlpha);
+                drawText(r, fontSm, navLabels[i], dockX + 42, cy, labelColor, true, false, expansion);
+            }
+            dockX += buttonW + 8;
         }
         fillRoundedRect(r, 456, 432, 24, 24, 12, {47, 111, 237, 255}, 1.0f);
         drawText(r, fontSm, "A", 468, 444, {255, 255, 255, 255}, true, true);
