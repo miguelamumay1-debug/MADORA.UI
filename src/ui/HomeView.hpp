@@ -58,9 +58,9 @@ public:
         drawerScrollY.snap(0.0f);
         drawerScrollY.speed = 38.0f;
         bgFade.snap(0.0f);
-        bgFade.speed = 26.0f;
+        bgFade.speed = 40.0f;
         oldBgFade.snap(0.0f);
-        oldBgFade.speed = 26.0f;
+        oldBgFade.speed = 40.0f;
         for (int i = 0; i < 128; ++i) {
             cardScales[i].snap(1.0f);
             cardScales[i].speed = 36.0f;
@@ -132,7 +132,7 @@ public:
         while (dockSpringAccumulator >= dockStep) {
             for (int i = 0; i < 5; ++i) {
                 const float target = dockIdx == i ? 1.0f : 0.0f;
-                const float force = 420.0f * (target - dockExpansion[i]) - 24.0f * dockExpansionVelocity[i];
+                const float force = 900.0f * (target - dockExpansion[i]) - 50.0f * dockExpansionVelocity[i];
                 dockExpansionVelocity[i] += force * dockStep;
                 dockExpansion[i] += dockExpansionVelocity[i] * dockStep;
             }
@@ -140,7 +140,7 @@ public:
         }
         for (int i = 0; i < 5; ++i) {
             const float target = dockIdx == i ? 1.0f : 0.0f;
-            if (std::fabs(target - dockExpansion[i]) < 0.01f && std::fabs(dockExpansionVelocity[i]) < 0.12f) {
+            if (std::fabs(target - dockExpansion[i]) < 0.02f && std::fabs(dockExpansionVelocity[i]) < 0.5f) {
                 dockExpansion[i] = target;
                 dockExpansionVelocity[i] = 0.0f;
             }
@@ -149,7 +149,7 @@ public:
         while (cardSpringAccumulator >= dockStep) {
             for (int i = 0; i < 128; ++i) {
                 const float target = dockIdx == -1 && !profileFocus && i == selectedIdx && i < itemCount ? 1.0f : 0.0f;
-                const float force = 420.0f * (target - cardExpansion[i]) - 24.0f * cardExpansionVelocity[i];
+                const float force = 900.0f * (target - cardExpansion[i]) - 50.0f * cardExpansionVelocity[i];
                 cardExpansionVelocity[i] += force * dockStep;
                 cardExpansion[i] += cardExpansionVelocity[i] * dockStep;
             }
@@ -157,7 +157,7 @@ public:
         }
         for (int i = 0; i < 128; ++i) {
             const float target = dockIdx == -1 && !profileFocus && i == selectedIdx && i < itemCount ? 1.0f : 0.0f;
-            if (std::fabs(target - cardExpansion[i]) < 0.01f && std::fabs(cardExpansionVelocity[i]) < 0.12f) {
+            if (std::fabs(target - cardExpansion[i]) < 0.02f && std::fabs(cardExpansionVelocity[i]) < 0.5f) {
                 cardExpansion[i] = target;
                 cardExpansionVelocity[i] = 0.0f;
             }
@@ -190,8 +190,8 @@ public:
         // Fixed-step spring integration keeps the carousel response consistent
         // on 60 Hz displays and avoids frame-rate-dependent easing jumps.
         constexpr float springStep = 1.0f / 240.0f;
-        constexpr float springStiffness = 420.0f;
-        constexpr float springDamping = 24.0f;
+        constexpr float springStiffness = 900.0f;
+        constexpr float springDamping = 50.0f;
         detailSlideAccumulator += std::min(std::max(0.0f, dt), 0.05f);
         while (detailSlideAccumulator >= springStep) {
             const float force = springStiffness * (1.0f - detailSlideProgress) - springDamping * detailSlideVelocity;
@@ -199,7 +199,7 @@ public:
             detailSlideProgress += detailSlideVelocity * springStep;
             detailSlideAccumulator -= springStep;
         }
-        if (std::fabs(1.0f - detailSlideProgress) < 0.01f && std::fabs(detailSlideVelocity) < 0.12f) {
+        if (std::fabs(1.0f - detailSlideProgress) < 0.02f && std::fabs(detailSlideVelocity) < 0.5f) {
             detailSlideProgress = 1.0f;
             detailSlideVelocity = 0.0f;
             detailSlideAccumulator = 0.0f;
@@ -407,7 +407,7 @@ public:
             const bool hasArtwork = !items[i].coverPath.empty();
             MadoraDesignEngine::drawGridPanel(r, cx, cy, cw, ch, 16, focused || grabbed, th);
             // Match the art mask to the 8 px inset of the 16 px card frame.
-            SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.0625f, 256);
+            SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.0625f, 160);
             if (tex) {
                 SDL_SetTextureAlphaMod(tex, 255);
                 if (hasArtwork || items[i].kind == ItemKind::CustomWidget) {
@@ -502,30 +502,31 @@ public:
             return std::string("…");
         };
         const float motion = detailSlideProgress;
+        const float textMotion = clamp01(detailSlideProgress * 2.0f);
         const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
 
         // 1. Hero info ABOVE the carousel (strict 8px grid: y = 112..168, x = 16..624)
         if (!items.empty()) {
             const AppItem& item = items[first];
             const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
-            const int textShift = Grid640x480::snap(static_cast<int>((1.0f - motion) * -direction * 16.0f));
+            const int textShift = Grid640x480::snap(static_cast<int>((1.0f - textMotion) * -direction * 16.0f));
             const std::string type = item.kind == ItemKind::PortGame ? "Port" :
                 item.kind == ItemKind::EmulatorSystem ? "Emulador" :
                 item.kind == ItemKind::RomGame ? "Juego" : item.subtitle;
             const std::string systemLine = item.subtitle.empty() ? type : type + " · " + item.subtitle;
 
             const int pillW = Grid640x480::snap(std::max(88, std::min(192, static_cast<int>(systemLine.size()) * 7 + 24)));
-            fillRoundedRect(r, 16 + textShift, 112, pillW, 24, 12, {47, 111, 237, 255}, motion);
-            drawText(r, fontSm, systemLine, 16 + textShift + pillW / 2, 124, {255, 255, 255, 255}, true, true, motion);
+            fillRoundedRect(r, 16 + textShift, 112, pillW, 24, 12, {47, 111, 237, 255}, textMotion);
+            drawText(r, fontSm, systemLine, 16 + textShift + pillW / 2, 124, {255, 255, 255, 255}, true, true, textMotion);
             drawText(r, fontSm, isSuspended ? "Suspendido · listo para continuar" :
                      (item.kind == ItemKind::PortGame ? "PortMaster · Listo para jugar" : "Jugado recientemente"),
-                     16 + textShift + pillW + 8, 124, th.textMuted, false, true, motion);
+                     16 + textShift + pillW + 8, 124, th.textMuted, false, true, textMotion);
 
-            drawText(r, fontLg, fitText(fontLg, item.title, 488), 16 + textShift, 152, th.textPrimary, false, true, motion);
+            drawText(r, fontLg, fitText(fontLg, item.title, 488), 16 + textShift, 152, th.textPrimary, false, true, textMotion);
 
-            fillRoundedRect(r, 528, 128, 96, 32, 16, {22, 163, 74, 255}, motion);
-            drawMaterialIcon(r, iconFont, "play_arrow", 548, 144, {10, 34, 20, 255}, motion, 20);
-            drawText(r, fontMd, isSuspended ? "Seguir" : "Jugar", 584, 144, {10, 34, 20, 255}, true, true, motion);
+            fillRoundedRect(r, 528, 128, 96, 32, 16, {22, 163, 74, 255}, textMotion);
+            drawMaterialIcon(r, iconFont, "play_arrow", 548, 144, {10, 34, 20, 255}, textMotion, 20);
+            drawText(r, fontMd, isSuspended ? "Seguir" : "Jugar", 584, 144, {10, 34, 20, 255}, true, true, textMotion);
         } else {
             const char* emptyHdr = filter == HomeFilter::Emus ? "Emuladores" :
                                    (filter == HomeFilter::Favorites ? "Favoritos" : "Madora");
@@ -585,8 +586,8 @@ public:
                 MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, 1.0f);
                 // The card frame rounds at 16 px; inset artwork uses the
                 // corresponding 8 px radius so both silhouettes stay parallel.
-                SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 256);
-                if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 256);
+                SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 160);
+                if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 160);
                 if (art) {
                     SDL_SetTextureAlphaMod(art, 255);
                     SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
