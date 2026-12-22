@@ -7,7 +7,13 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <StartupObject>MadoraInstaller.MainForm</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>MADORA INSTALLER</AssemblyName>
     <RootNamespace>MadoraInstaller</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <EmbeddedResource Include="scripts/Activar Madora UI.sh" LogicalName="MadoraInstaller.ActivarMadoraUI.sh" />
+  </ItemGroup>
 </Project>

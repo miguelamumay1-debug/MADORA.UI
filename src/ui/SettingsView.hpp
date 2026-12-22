@@ -46,6 +46,7 @@ public:
     std::string scraperProgressText = "Listo para importar metadatos de EmulationStation";
     int scraperProgressPercent = 0;
     bool scraperRunning = false;
+    std::string portMasterStatusText = "Comprobación automática al iniciar";
     std::thread changelogWorker;
     std::mutex changelogMutex;
     std::vector<std::string> remoteChangelogLines;
@@ -78,6 +79,7 @@ public:
     std::function<void()> onOpenLockscreen;
     std::function<void()> onSwitchProfile;
     std::function<void()> onUpdateMadora;
+    std::function<void()> onCheckPortUpdates;
     std::function<void(bool)> onSwapABChanged;
     std::function<void()> onAppearanceChanged;
     std::function<void()> onSettingsChanged;
@@ -85,6 +87,27 @@ public:
     std::function<void(bool)> onAudioOutputApplyResult;
     std::function<void(int)> onIconSizeChanged;
     std::function<void(const std::string&)> onLaunchTool;
+
+    void setPortMasterStatus(const std::string& text) {
+        portMasterStatusText = text;
+        for (auto& category : categories) {
+            for (auto& option : category.options) {
+                if (option.id == "pm_update_status") option.infoText = portMasterStatusText;
+            }
+        }
+    }
+
+    bool openCategory(const std::string& id) {
+        for (int i = 0; i < static_cast<int>(categories.size()); ++i) {
+            if (categories[i].id != id) continue;
+            selectedCat = i;
+            selectedOpt = 0;
+            inOptionsPane = true;
+            editingOption = false;
+            return true;
+        }
+        return false;
+    }
 
     void buildCategories(MadoraConfig& cfg, AudioManager& audio, const std::string& romsRoot = "/roms") {
         categories.clear();
@@ -255,7 +278,7 @@ public:
             }});
         sys.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
         sys.options.push_back({"temp", "Temperatura de CPU", "Temperatura del procesador", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
-        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 2 KOKONUT", nullptr});
+        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora OS 3 PITAYA", nullptr});
         categories.push_back(sys);
 
         SettingCategory quit{"quit", "Apagado y ajustes", "Apagar, reiniciar, bloqueo y usuarios", {}};
@@ -278,6 +301,8 @@ public:
         SettingCategory pm{"portmaster", "PortMaster", "Ports, contenido y carátulas", {}};
         pm.options.push_back({"pm_launch", "Abrir PortMaster", "Descargar y administrar ports", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onLaunchPortMaster) onLaunchPortMaster(); }});
+        pm.options.push_back({"pm_update_status", "Estado de ports", "Actualizaciones y novedades del catálogo oficial", SettingType::Info, false, 0, 0, 0, {}, portMasterStatusText, nullptr});
+        pm.options.push_back({"pm_check_updates", "Buscar novedades", "Comprobar ports instalados y ports nuevos de la comunidad", SettingType::Action, false, 0, 0, 0, {}, "En segundo plano", [this]() { if (onCheckPortUpdates) onCheckPortUpdates(); }});
         pm.options.push_back({"pm_rescan", "Actualizar biblioteca", "Volver a leer ports y carátulas", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onRefreshPorts) onRefreshPorts(); }});
         pm.options.push_back({"pm_dir", "Carpeta de ports", "Ruta activa de PortMaster", SettingType::Info, false, 0, 0, 0, {}, cfg.portsDirectory, nullptr});
@@ -482,7 +507,7 @@ public:
 #endif
         }});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "EASYROMS/madora/users", nullptr});
-        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 2 KOKONUT", nullptr});
+        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora OS 3 PITAYA", nullptr});
         categories.push_back(advanced);
 
         // Match the new Stitch information architecture. Move existing options
@@ -516,7 +541,7 @@ public:
         setTitle("network", "Red y Wi-Fi", "Conexión, dirección IP y servicios de red");
         setTitle("controllers", "Controles", "Mandos, jugadores y atajos de juego");
         setTitle("lockscreen", "Fondo y personalización", "Tema, iconos, fondo y pantalla de bloqueo");
-        setTitle("portmaster", "Carátulas de juegos", "PortMaster, ports y material gráfico");
+        setTitle("portmaster", "PortMaster y ports", "Actualizaciones, novedades y material gráfico");
         setTitle("tools", "Ajustes dArkOS", "Herramientas disponibles en este sistema");
         setTitle("system", "Sistema y actualizaciones", "Idioma, versión, actualizaciones y mantenimiento");
         setTitle("quit", "Apagado y avanzados", "Suspender, reiniciar, apagar y cambiar de usuario");
@@ -850,7 +875,7 @@ public:
             MadoraDesignEngine::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
             const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
             drawText(r, fontMd, title, mx + 24, my + 16, th.textPrimary, false, false, a);
-            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora 2 · KOKONUT · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
+            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora OS 3 · PITAYA · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
             const char* releaseSections[] = {"Novedades", "Mejoras", "Errores", "Avisos"};
             const SDL_Color releaseColors[] = {{96,155,222,255},{92,184,148,255},{230,127,114,255},{217,174,79,255}};
             for (int i = 0; i < 4; ++i) {

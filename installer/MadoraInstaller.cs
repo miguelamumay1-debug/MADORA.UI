@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
@@ -38,6 +41,17 @@ namespace MadoraInstaller
 
         private Button btnBack;
         private Button btnNext;
+        private RadioButton rbInstallExisting;
+        private RadioButton rbInstallImage;
+        private Control[] standardStep1Controls;
+        private Control[] standardStep2Controls;
+        private TextBox txtImageBase;
+        private ComboBox cmbTargetDisk;
+        private Label lblImageHint;
+        private Timer transitionTimer;
+        private int transitionFrom;
+        private int transitionTo;
+        private int transitionTick;
 
         public MainForm()
         {
@@ -121,6 +135,9 @@ namespace MadoraInstaller
             BuildStep3();
             BuildStep4();
 
+            transitionTimer = new Timer { Interval = 15 };
+            transitionTimer.Tick += AnimateStepTransition;
+
             // Footer nav
             btnBack = new Button
             {
@@ -161,7 +178,7 @@ namespace MadoraInstaller
             var p = pages[0];
             p.Controls.Add(new Label
             {
-                Text = "Paso 1: Selecciona las particiones de tu tarjeta SD",
+                Text = "Paso 1: Elige cómo quieres instalar Madora",
                 Font = new Font("Segoe UI", 12f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(24, 30, 40),
                 Location = new Point(20, 18),
@@ -193,6 +210,29 @@ namespace MadoraInstaller
                 ForeColor = Color.FromArgb(75, 90, 110)
             };
             p.Controls.Add(lblDetectStatus);
+
+            standardStep1Controls = p.Controls.Cast<Control>().Skip(1).ToArray();
+            rbInstallExisting = new RadioButton
+            {
+                Text = "Actualizar una SD preparada",
+                Checked = true,
+                Location = new Point(20, 42),
+                Size = new Size(245, 22),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(55, 75, 100)
+            };
+            rbInstallImage = new RadioButton
+            {
+                Text = "Crear SD ArkOS4Clone + Madora",
+                Location = new Point(286, 42),
+                Size = new Size(270, 22),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(55, 75, 100)
+            };
+            rbInstallExisting.CheckedChanged += delegate { UpdateInstallMode(); };
+            rbInstallImage.CheckedChanged += delegate { UpdateInstallMode(); if (rbInstallImage.Checked) RefreshTargetDisks(); };
+            p.Controls.Add(rbInstallExisting);
+            p.Controls.Add(rbInstallImage);
         }
 
         private void BuildStep2()
@@ -304,6 +344,97 @@ namespace MadoraInstaller
                 ForeColor = Color.FromArgb(100, 116, 134),
                 Font = new Font("Segoe UI", 8f)
             });
+
+            standardStep2Controls = p.Controls.Cast<Control>().Skip(1).ToArray();
+            p.Controls.Add(new Label
+            {
+                Text = "Archivo IMG de ArkOS4Clone:",
+                Location = new Point(20, 52),
+                Size = new Size(520, 22),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(40, 52, 68),
+                Visible = false,
+                Name = "imageSourceLabel"
+            });
+            txtImageBase = new TextBox
+            {
+                Location = new Point(20, 78),
+                Size = new Size(425, 26),
+                ReadOnly = true,
+                Visible = false,
+                PlaceholderText = "Elige el .img directamente (o un archivo comprimido)"
+            };
+            p.Controls.Add(txtImageBase);
+            var btnBrowseImage = new Button
+            {
+                Text = "Elegir imagen…",
+                Location = new Point(453, 76),
+                Size = new Size(103, 28),
+                FlatStyle = FlatStyle.Flat,
+                Visible = false
+            };
+            btnBrowseImage.Click += delegate
+            {
+                using (var dialog = new OpenFileDialog
+                {
+                    Filter = "Imagen ArkOS4Clone (*.img;*.img.xz;*.7z.001)|*.img;*.img.xz;*.7z.001|Imagen IMG (*.img)|*.img|Comprimida (*.img.xz;*.7z.001)|*.img.xz;*.7z.001|Todos los archivos (*.*)|*.*",
+                    Title = "Elige una imagen IMG de ArkOS4Clone"
+                })
+                {
+                    if (dialog.ShowDialog(this) == DialogResult.OK) txtImageBase.Text = dialog.FileName;
+                }
+            };
+            p.Controls.Add(btnBrowseImage);
+
+            p.Controls.Add(new Label
+            {
+                Text = "Tarjeta SD de destino:",
+                Location = new Point(20, 116),
+                Size = new Size(520, 22),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(40, 52, 68),
+                Visible = false,
+                Name = "targetDiskLabel"
+            });
+            cmbTargetDisk = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(20, 142),
+                Size = new Size(425, 27),
+                Visible = false
+            };
+            p.Controls.Add(cmbTargetDisk);
+            var btnRefreshDisks = new Button
+            {
+                Text = "Actualizar lista",
+                Location = new Point(453, 140),
+                Size = new Size(103, 29),
+                FlatStyle = FlatStyle.Flat,
+                Visible = false
+            };
+            btnRefreshDisks.Click += delegate { RefreshTargetDisks(); };
+            p.Controls.Add(btnRefreshDisks);
+
+            p.Controls.Add(new Label
+            {
+                Text = "Perfil DTB: elige tu consola y su pantalla antes de grabar la SD.",
+                Location = new Point(20, 184),
+                Size = new Size(536, 26),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(40, 52, 68),
+                Visible = false,
+                Name = "dtbProfileLabel"
+            });
+            lblImageHint = new Label
+            {
+                Text = "El instalador cargará los perfiles incluidos en la imagen, preguntará el DTB y mostrará el disco exacto antes de borrarlo.",
+                Location = new Point(20, 214),
+                Size = new Size(536, 54),
+                ForeColor = Color.FromArgb(75, 90, 110),
+                Font = new Font("Segoe UI", 8.5f),
+                Visible = false
+            };
+            p.Controls.Add(lblImageHint);
         }
 
         private void BuildStep3()
@@ -398,10 +529,13 @@ namespace MadoraInstaller
 
         private void ShowStep(int step)
         {
+            int previous = currentStep;
             currentStep = step;
+            if (transitionTimer.Enabled) transitionTimer.Stop();
             for (int i = 0; i < 4; i++)
             {
                 pages[i].Visible = (i == step);
+                pages[i].Location = new Point(24, 110);
                 if (i == step)
                 {
                     stepPills[i].BackColor = Color.FromArgb(88, 174, 248);
@@ -419,9 +553,18 @@ namespace MadoraInstaller
                 }
             }
 
+            if (step != previous && step >= 0 && step < pages.Length)
+            {
+                transitionFrom = previous;
+                transitionTo = step;
+                transitionTick = Environment.TickCount;
+                pages[step].Location = new Point(24 + (step > previous ? 22 : -22), 110);
+                transitionTimer.Start();
+            }
+
             btnBack.Visible = (step == 1);
             if (step == 0) btnNext.Text = "Siguiente >";
-            else if (step == 1) btnNext.Text = rbModeMadora.Checked ? "Instalar ahora" : "Restaurar ahora";
+            else if (step == 1) btnNext.Text = rbInstallImage.Checked ? "Crear e instalar SD" : (rbModeMadora.Checked ? "Instalar ahora" : "Restaurar ahora");
             else if (step == 2) { btnNext.Enabled = false; btnNext.Text = "Procesando..."; }
             else { btnNext.Enabled = true; btnNext.Text = "Cerrar"; }
         }
@@ -432,10 +575,141 @@ namespace MadoraInstaller
             else if (currentStep == 1)
             {
                 ShowStep(2);
-                RunInstall();
+                if (rbInstallImage.Checked) RunImageInstall();
+                else RunInstall();
                 ShowStep(3);
             }
             else if (currentStep == 3) Close();
+        }
+
+        private void AnimateStepTransition(object sender, EventArgs e)
+        {
+            int elapsed = unchecked(Environment.TickCount - transitionTick);
+            float t = Math.Min(1f, elapsed / 170f);
+            float eased = 1f - (float)Math.Pow(1f - t, 3f);
+            int direction = transitionTo > transitionFrom ? 1 : -1;
+            int offset = (int)Math.Round(direction * 22 * (1f - eased));
+            pages[transitionTo].Location = new Point(24 + offset, 110);
+            if (t >= 1f)
+            {
+                pages[transitionTo].Location = new Point(24, 110);
+                transitionTimer.Stop();
+            }
+        }
+
+        private void UpdateInstallMode()
+        {
+            bool image = rbInstallImage != null && rbInstallImage.Checked;
+            if (standardStep1Controls != null) foreach (Control control in standardStep1Controls) control.Visible = !image;
+            if (standardStep2Controls != null) foreach (Control control in standardStep2Controls) control.Visible = !image;
+            if (pages[0].Controls.Contains(rbInstallExisting)) rbInstallExisting.Visible = true;
+            if (pages[0].Controls.Contains(rbInstallImage)) rbInstallImage.Visible = true;
+            foreach (Control control in pages[1].Controls)
+                if (control.Name == "imageSourceLabel" || control.Name == "targetDiskLabel" || control.Name == "dtbProfileLabel") control.Visible = image;
+            txtImageBase.Visible = image;
+            cmbTargetDisk.Visible = image;
+            lblImageHint.Visible = image;
+            foreach (Control control in pages[1].Controls)
+                if (control is Button && (control.Text == "Elegir imagen…" || control.Text == "Actualizar lista")) control.Visible = image;
+            if (btnNext != null && currentStep == 1) btnNext.Text = image ? "Crear e instalar SD" : (rbModeMadora.Checked ? "Instalar ahora" : "Restaurar ahora");
+        }
+
+        private void RefreshTargetDisks()
+        {
+            if (cmbTargetDisk == null) return;
+            try
+            {
+                cmbTargetDisk.BeginUpdate();
+                cmbTargetDisk.Items.Clear();
+                foreach (InstallDisk disk in ImageInstaller.GetAvailableDisks()) cmbTargetDisk.Items.Add(disk);
+                if (cmbTargetDisk.Items.Count > 0) cmbTargetDisk.SelectedIndex = 0;
+                lblImageHint.Text = cmbTargetDisk.Items.Count == 0
+                    ? "No detecté una SD extraíble. Conéctala y pulsa Actualizar lista."
+                    : "Se muestran unidades extraíbles que no son el disco de Windows. La grabación borra todo el contenido de la SD elegida.";
+            }
+            catch (Exception ex)
+            {
+                cmbTargetDisk.Items.Clear();
+                lblImageHint.Text = "No pude consultar los discos: " + ex.Message;
+            }
+            finally { cmbTargetDisk.EndUpdate(); }
+        }
+
+        private void RunImageInstall()
+        {
+            txtLog.Clear();
+            progBar.Value = 0;
+            string temp = Path.Combine(Path.GetTempPath(), "MadoraImage-" + Guid.NewGuid().ToString("N"));
+            string bundle = Path.Combine(temp, "bundle");
+            try
+            {
+                if (string.IsNullOrWhiteSpace(txtImageBase.Text) || !File.Exists(txtImageBase.Text)) throw new InvalidDataException("Selecciona la imagen IMG de ArkOS4Clone. También se aceptan .img.xz y .7z.001.");
+                if (!(cmbTargetDisk.SelectedItem is InstallDisk disk)) throw new InvalidDataException("Conecta una SD extraíble y selecciónala como destino.");
+                Directory.CreateDirectory(bundle);
+
+                using (var image = new ImageInstaller(txtImageBase.Text, temp, Log, SetInstallProgress))
+                {
+                    using (var dialog = new BootProfileDialog(image.Profiles))
+                    {
+                        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.SelectedProfile == null) throw new OperationCanceledException("No se seleccionó un perfil DTB; no se escribió la SD.");
+
+                        Log("Preparando los archivos de Madora OS 3 PITAYA...");
+                        PrepareMadoraBundle(bundle);
+                        SetInstallProgress(35);
+                        var confirm = MessageBox.Show(this,
+                            "Se borrará todo el contenido de esta unidad:\n\n" + disk + "\n\nSe grabará ArkOS4Clone y se configurará el perfil:\n" + dialog.SelectedProfile + "\n\n¿Continuar?",
+                            "Confirma el borrado de la tarjeta SD",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Warning,
+                            MessageBoxDefaultButton.Button2);
+                        if (confirm != DialogResult.Yes) throw new OperationCanceledException("Grabación cancelada. La SD no se modificó.");
+
+                        image.ApplyToDisk(disk, dialog.SelectedProfile, bundle, Log, SetInstallProgress);
+                        lblDoneSummary.Text = "ArkOS4Clone y Madora OS 3 PITAYA quedaron instalados en la SD.\n\n" +
+                            "Se eligió el perfil DTB: " + dialog.SelectedProfile + "\n\n" +
+                            "Al encender la consola, EASYROMS se expandirá. El primer arranque preservará los archivos de Madora, instalará la interfaz y reiniciará automáticamente. No retires la tarjeta durante ese proceso.";
+                    }
+                }
+            }
+            catch (OperationCanceledException ex)
+            {
+                lblDoneSummary.Text = ex.Message;
+                Log("[CANCELADO] " + ex.Message);
+            }
+            catch (Exception ex)
+            {
+                lblDoneSummary.Text = "No se pudo completar la instalación:\n" + ex.Message;
+                Log("[ERROR] " + ex.Message);
+            }
+            finally { try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { } }
+        }
+
+        private void PrepareMadoraBundle(string bundle)
+        {
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+            string binary = Path.Combine(bundle, "madora-ui");
+            string archive = Path.Combine(bundle, "madora-assets.zip");
+            using (var wc = new WebClient())
+            {
+                wc.Headers.Add("User-Agent", "MadoraInstaller/2.0");
+                wc.DownloadFile("https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/madora-ui", binary);
+                wc.DownloadFile("https://github.com/miguelamumay1-debug/MADORA.UI/releases/latest/download/madora-assets.zip", archive);
+            }
+            if (new FileInfo(binary).Length < 100000 || new FileInfo(archive).Length < 1000) throw new InvalidDataException("La descarga de Madora desde GitHub llegó incompleta.");
+            ZipFile.ExtractToDirectory(archive, bundle);
+            File.Delete(archive);
+            using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("MadoraInstaller.ActivarMadoraUI.sh"))
+            {
+                if (resource == null) throw new InvalidDataException("El instalador no incluye el activador de Madora.");
+                using (var output = File.Create(Path.Combine(bundle, "Activar Madora UI.sh"))) resource.CopyTo(output);
+            }
+        }
+
+        private void SetInstallProgress(int value)
+        {
+            value = Math.Max(progBar.Minimum, Math.Min(progBar.Maximum, value));
+            if (value > progBar.Value) progBar.Value = value;
+            Application.DoEvents();
         }
 
         private void Log(string msg)
@@ -523,6 +797,51 @@ namespace MadoraInstaller
                    File.Exists(Path.Combine(profileBoot, currentDtb));
         }
 
+        private static List<BootProfile> ReadInstalledBootProfiles(string bootRoot)
+        {
+            var result = new List<BootProfile>();
+            string consoles = Path.Combine(bootRoot, "consoles");
+            if (!Directory.Exists(consoles)) return result;
+            foreach (string directory in Directory.GetDirectories(consoles))
+            {
+                string ini = Path.Combine(directory, "boot.ini");
+                if (!File.Exists(ini)) continue;
+                string dtb = ReferencedDtbName(ini);
+                if (string.IsNullOrEmpty(dtb) || !File.Exists(Path.Combine(directory, dtb))) continue;
+                result.Add(new BootProfile
+                {
+                    Name = Path.GetFileName(directory).Replace('_', ' '),
+                    Directory = directory,
+                    BootIni = ini,
+                    Dtb = dtb
+                });
+            }
+            return result.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
+        private void ApplyInstalledDtbProfile(string bootRoot, BootProfile profile)
+        {
+            string dstIni = Path.Combine(bootRoot, "boot.ini");
+            string dstDtb = Path.Combine(bootRoot, profile.Dtb);
+            string srcDtb = Path.Combine(profile.Directory, profile.Dtb);
+            if (!File.Exists(profile.BootIni) || !File.Exists(srcDtb))
+                throw new InvalidDataException("El perfil DTB elegido ya no está disponible en la partición BOOT.");
+
+            if (File.Exists(dstIni) && !File.Exists(dstIni + ".bak")) File.Copy(dstIni, dstIni + ".bak", false);
+            if (File.Exists(dstDtb) && !File.Exists(dstDtb + ".bak")) File.Copy(dstDtb, dstDtb + ".bak", false);
+            WriteUnixLf(profile.BootIni, dstIni);
+            File.Copy(srcDtb, dstDtb, true);
+
+            string logoSource = Path.Combine(bootRoot, "consoles", "logo", "480P", "logo.bmp");
+            string dstLogo = Path.Combine(bootRoot, "logo.bmp");
+            if (File.Exists(logoSource))
+            {
+                if (File.Exists(dstLogo) && !File.Exists(dstLogo + ".bak")) File.Copy(dstLogo, dstLogo + ".bak", false);
+                File.Copy(logoSource, dstLogo, true);
+            }
+            Log("  DTB elegido: " + profile.Name + " (" + profile.Dtb + "). Se guardaron copias .bak de BOOT.");
+        }
+
         private void RunInstall()
         {
             txtLog.Clear();
@@ -534,6 +853,8 @@ namespace MadoraInstaller
             bool bootApplied = false;
             string boot = txtBoot.Text.Trim();
             string roms = txtRoms.Text.Trim();
+            bool firstBootPatched = false;
+            BootProfile selectedInstalledProfile = null;
 
             try
             {
@@ -573,6 +894,23 @@ namespace MadoraInstaller
                 }
 
                 // Install / Update Madora
+                if (chkBootFiles.Checked && Directory.Exists(boot))
+                {
+                    List<BootProfile> installedProfiles = ReadInstalledBootProfiles(boot);
+                    if (installedProfiles.Count > 0)
+                    {
+                        string currentDtb = ReferencedDtbName(Path.Combine(boot, "boot.ini"));
+                        Log("Se detectaron " + installedProfiles.Count + " perfiles DTB en BOOT. Elige el de esta consola.");
+                        using (var dialog = new BootProfileDialog(installedProfiles, currentDtb))
+                        {
+                            if (dialog.ShowDialog(this) != DialogResult.OK || dialog.SelectedProfile == null)
+                                throw new OperationCanceledException("No se seleccionó un DTB; no se cambió BOOT.");
+                            selectedInstalledProfile = dialog.SelectedProfile;
+                        }
+                    }
+                    else Log("No hay perfiles DTB de consola dentro de BOOT; conservaré su selección actual.");
+                }
+
                 bool useCustomBoot = chkBootFiles.Checked && cmbConsoleProfile.SelectedIndex == 2;
                 if (useCustomBoot)
                 {
@@ -623,14 +961,19 @@ namespace MadoraInstaller
 
                 if (chkBootFiles.Checked && Directory.Exists(boot))
                 {
+                    if (selectedInstalledProfile != null)
+                    {
+                        Log("[1/4] Aplicando el DTB que elegiste desde la BOOT instalada...");
+                        ApplyInstalledDtbProfile(boot, selectedInstalledProfile);
+                        bootApplied = true;
+                    }
+                    else
+                    {
                     bool profileValid = false;
                     try { ValidateBootPackage(bootSrc); profileValid = true; }
                     catch (Exception) { profileValid = false; }
                     bool applyBoot = profileValid && (useCustomBoot || cmbConsoleProfile.SelectedIndex == 1 || MatchesCurrentBoot(boot, bootSrc));
-                    if (!applyBoot)
-                    {
-                        Log("[1/4] Perfil no disponible o consola no identificada; se conserva su BOOT original.");
-                    }
+                    if (!applyBoot) Log("[1/4] Perfil no disponible o consola no identificada; se conserva su BOOT original.");
                     else
                     {
                     Log("[1/4] Instalando perfil BOOT (boot.ini + logo.bmp + Image + DTB)...");
@@ -663,6 +1006,7 @@ namespace MadoraInstaller
                         bootUpdateTemp = "";
                     }
                     Log("  OK: BOOT del perfil aplicado; archivos originales respaldados como .bak.");
+                    }
                     }
                 }
                 progBar.Value = 35;
@@ -802,6 +1146,12 @@ namespace MadoraInstaller
                         foreach (var s in Directory.GetFiles(srcScripts, "*.sh"))
                             WriteUnixLf(s, Path.Combine(toolsDir, Path.GetFileName(s)));
                     }
+                    if (chkBootFiles.Checked && Directory.Exists(boot) && File.Exists(Path.Combine(boot, "expandtoexfat.sh")))
+                    {
+                        Log("  Protegiendo Madora del primer formateo de EASYROMS...");
+                        ImageInstaller.PatchFirstBoot(boot, Log);
+                        firstBootPatched = true;
+                    }
                     string srcPorts = Path.Combine(appDir, "installer", "ports");
                     if (Directory.Exists(srcPorts))
                     {
@@ -818,10 +1168,10 @@ namespace MadoraInstaller
                 lblDoneSummary.Text =
                     "Madora UI quedó instalada en la tarjeta SD. " +
                     (bootApplied ? "El perfil BOOT/DTB elegido también se aplicó." : "Se conservó el BOOT original de la consola.") + "\n\n" +
-                    "• Si es la PRIMERA VEZ: enciende la consola y entra una sola vez a\n" +
-                    "  Options → Tools → Activar Madora UI.\n\n" +
-                    "• A partir de ahí, todas las actualizaciones futuras o restauraciones\n" +
-                    "  se aplicarán automáticamente al encender.";
+                    (firstBootPatched
+                        ? "• El primer arranque conservará EASYROMS e iniciará Madora automáticamente.\n\n"
+                        : "• Si es la primera vez, entra a Options → Tools → Activar Madora UI.\n\n") +
+                    "• Las actualizaciones futuras o restauraciones se aplicarán al encender.";
             }
             catch (Exception ex)
             {
@@ -841,6 +1191,96 @@ namespace MadoraInstaller
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
+        }
+    }
+
+    internal sealed class BootProfileDialog : Form
+    {
+        private readonly ComboBox profiles;
+        public BootProfile SelectedProfile => profiles.SelectedItem as BootProfile;
+
+        public BootProfileDialog(IEnumerable<BootProfile> options, string currentDtb = null)
+        {
+            Text = "Selecciona el DTB de tu consola";
+            Size = new Size(520, 250);
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            BackColor = Color.FromArgb(244, 248, 254);
+            Font = new Font("Segoe UI", 9.5f);
+
+            var panel = new Panel { Location = new Point(16, 16), Size = new Size(472, 175), BackColor = Color.White };
+            Controls.Add(panel);
+            panel.Controls.Add(new Label
+            {
+                Text = "Perfil de consola y pantalla",
+                Location = new Point(18, 16),
+                Size = new Size(430, 28),
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(24, 30, 40)
+            });
+            panel.Controls.Add(new Label
+            {
+                Text = "El DTB define el panel, el audio y los controles. Revisa el modelo de la consola o su pantalla antes de elegir.",
+                Location = new Point(18, 50),
+                Size = new Size(430, 44),
+                ForeColor = Color.FromArgb(75, 90, 110)
+            });
+            profiles = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(18, 102),
+                Size = new Size(430, 28)
+            };
+            int preferred = -1;
+            foreach (BootProfile profile in options)
+            {
+                profiles.Items.Add(profile);
+                if (!string.IsNullOrEmpty(currentDtb) && string.Equals(profile.Dtb, currentDtb, StringComparison.OrdinalIgnoreCase))
+                    preferred = profiles.Items.Count - 1;
+            }
+            if (preferred >= 0) profiles.SelectedIndex = preferred;
+            panel.Controls.Add(profiles);
+            panel.Controls.Add(new Label
+            {
+                Text = "Si el perfil no coincide, la pantalla o los controles podrían no funcionar.",
+                Location = new Point(18, 138),
+                Size = new Size(430, 24),
+                ForeColor = Color.FromArgb(163, 93, 45),
+                Font = new Font("Segoe UI", 8.5f)
+            });
+
+            var cancel = new Button
+            {
+                Text = "Cancelar",
+                Location = new Point(252, 202),
+                Size = new Size(104, 34),
+                DialogResult = DialogResult.Cancel
+            };
+            var confirm = new Button
+            {
+                Text = "Usar este DTB",
+                Location = new Point(364, 202),
+                Size = new Size(124, 34),
+                DialogResult = DialogResult.OK,
+                BackColor = Color.FromArgb(88, 174, 248),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            confirm.FlatAppearance.BorderSize = 0;
+            confirm.Click += delegate
+            {
+                if (profiles.SelectedIndex < 0)
+                {
+                    DialogResult = DialogResult.None;
+                    MessageBox.Show(this, "Selecciona el modelo y el panel de tu consola.", "Falta elegir el DTB", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+            Controls.Add(cancel);
+            Controls.Add(confirm);
+            AcceptButton = confirm;
+            CancelButton = cancel;
         }
     }
 }

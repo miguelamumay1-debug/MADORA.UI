@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <cctype>
 #include <filesystem>
 #include <algorithm>
 
@@ -68,6 +69,18 @@ public:
                 }
             }
         }
+        std::stable_sort(tracks.begin(), tracks.end(), [](const MusicTrack& a, const MusicTrack& b) {
+            std::string left = a.title, right = b.title;
+            std::transform(left.begin(), left.end(), left.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            std::transform(right.begin(), right.end(), right.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return left < right;
+        });
+        auto suppliedTheme = std::find_if(tracks.begin(), tracks.end(), [](const MusicTrack& track) {
+            std::string title = track.title;
+            std::transform(title.begin(), title.end(), title.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return title == "digital dreams";
+        });
+        if (suppliedTheme != tracks.end()) std::rotate(tracks.begin(), suppliedTheme, suppliedTheme + 1);
     }
 
     void shutdown() {
@@ -164,19 +177,30 @@ public:
         if (!initialized_ || !sfxEnabled_) return;
         auto it = sfx_.find(name);
         if (it != sfx_.end() && it->second) {
-            Mix_PlayChannel(-1, it->second, 0);
+            if (name == "move") {
+                const Uint32 now = SDL_GetTicks();
+                if (now - lastMoveTick_ < 36) return;
+                lastMoveTick_ = now;
+            }
+            const int attackMs = name == "move" ? 7 : 14;
+            Mix_FadeInChannel(-1, it->second, 0, attackMs);
         }
     }
 
 private:
     void loadSfx(const std::string& name, const std::string& path) {
         Mix_Chunk* chunk = Mix_LoadWAV(path.c_str());
-        if (chunk) sfx_[name] = chunk;
+        if (chunk) {
+            const int percent = name == "move" ? 48 : (name == "startup" ? 58 : 68);
+            Mix_VolumeChunk(chunk, (percent * MIX_MAX_VOLUME) / 100);
+            sfx_[name] = chunk;
+        }
     }
 
     bool initialized_ = false;
     bool bgmEnabled_ = true;
     bool sfxEnabled_ = true;
+    Uint32 lastMoveTick_ = 0;
     Mix_Music* bgm_ = nullptr;
     std::unordered_map<std::string, Mix_Chunk*> sfx_;
 };

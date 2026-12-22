@@ -82,19 +82,23 @@ public:
         if (!rgba) return nullptr;
         if (SDL_MUSTLOCK(rgba) && SDL_LockSurface(rgba) != 0) { SDL_FreeSurface(rgba); return nullptr; }
         const float radius = std::min(rgba->w, rgba->h) * (radiusKey / 100.0f);
-        const float left = radius, right = rgba->w - radius - 1.0f;
-        const float top = radius, bottom = rgba->h - radius - 1.0f;
+        const float halfW = rgba->w * 0.5f, halfH = rgba->h * 0.5f;
+        const float cornerX = std::max(0.0f, halfW - radius);
+        const float cornerY = std::max(0.0f, halfH - radius);
         for (int y = 0; y < rgba->h; ++y) {
             auto* row = reinterpret_cast<Uint32*>(static_cast<Uint8*>(rgba->pixels) + y * rgba->pitch);
             for (int x = 0; x < rgba->w; ++x) {
-                const float px = static_cast<float>(x), py = static_cast<float>(y);
-                const float cx = std::max(left, std::min(px, right));
-                const float cy = std::max(top, std::min(py, bottom));
-                const float dx = px - cx, dy = py - cy;
-                if (dx * dx + dy * dy > radius * radius) {
+                const float qx = std::fabs((x + 0.5f) - halfW) - cornerX;
+                const float qy = std::fabs((y + 0.5f) - halfH) - cornerY;
+                const float outsideX = std::max(qx, 0.0f), outsideY = std::max(qy, 0.0f);
+                const float distance = std::sqrt(outsideX * outsideX + outsideY * outsideY) +
+                                       std::min(std::max(qx, qy), 0.0f) - radius;
+                const float coverage = std::max(0.0f, std::min(1.0f, 0.5f - distance));
+                if (coverage < 0.999f) {
                     Uint8 red, green, blue, alpha;
                     SDL_GetRGBA(row[x], rgba->format, &red, &green, &blue, &alpha);
-                    row[x] = SDL_MapRGBA(rgba->format, red, green, blue, 0);
+                    row[x] = SDL_MapRGBA(rgba->format, red, green, blue,
+                        static_cast<Uint8>(std::round(alpha * coverage)));
                 }
             }
         }

@@ -38,6 +38,7 @@ public:
     int detailPreviousIndex = -1;
     float detailSlideDirection = 1.0f;
     float detailSlideProgress = 1.0f;
+    int detailSlideSteps = 1;
     int carouselFromIndex = -1;
     float bgSlideDirection = 1.0f;
     float bgSlideProgress = 1.0f;
@@ -122,6 +123,9 @@ public:
                     if (step > midpoint || step < -midpoint)
                         step = step > 0 ? -1 : 1;
                     detailSlideDirection = step >= 0 ? 1.0f : -1.0f;
+                    detailSlideSteps = std::max(-3, std::min(3, step));
+                    if (detailSlideSteps == 0) detailSlideSteps = step >= 0 ? 1 : -1;
+                    if (std::abs(step) > 3) carouselFromIndex = -1;
                 }
                 detailItemId = selectedId;
                 detailPreviousIndex = selectedIdx;
@@ -130,8 +134,8 @@ public:
                 detailPreviousIndex = selectedIdx;
             }
         }
-        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 5.5f);
-        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 5.5f);
+        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 3.6f);
+        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 3.6f);
 
         for (int i = 0; i < 128 && i < itemCount; ++i) {
             cardScales[i].target = 1.0f;
@@ -174,7 +178,7 @@ public:
     }
 
     void renderDynamicBackground(SDL_Renderer* r, TextureCache& texCache, const ThemeColors& th) {
-        const float p = easeOutCubic(bgSlideProgress);
+        const float p = easeInOutCubic(bgSlideProgress);
         auto drawLayer = [&](const std::string& path, float opacity, int offsetX) {
             if (path.empty() || opacity <= 0.01f) return;
             SDL_Texture* bg = texCache.get(r, path);
@@ -431,7 +435,7 @@ public:
             }
             return std::string("…");
         };
-        const float motion = easeOutCubic(detailSlideProgress);
+        const float motion = easeInOutCubic(detailSlideProgress);
         const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
 
         // 1. Hero info ABOVE the carousel (strict 8px grid: y = 112..168, x = 16..624)
@@ -472,8 +476,9 @@ public:
         } else {
             const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first && detailSlideProgress < 1.0f;
             const int visibleCards = std::min(4, static_cast<int>(items.size()));
-            const int startSlot = transitioning ? (direction < 0 ? -2 : -1) : (visibleCards == 4 ? -1 : 0);
-            const int endSlot = transitioning ? (direction > 0 ? 3 : 2) : startSlot + visibleCards - 1;
+            const int delta = transitioning ? detailSlideSteps : 0;
+            const int startSlot = transitioning ? std::min(-1, delta) : (visibleCards == 4 ? -1 : 0);
+            const int endSlot = transitioning ? std::max(3, delta) : startSlot + visibleCards - 1;
             const int slotCount = std::max(0, endSlot - startSlot + 1);
             const SDL_Rect carouselClip{16, listY, 608, activeH};
             SDL_RenderSetClipRect(r, &carouselClip);
@@ -481,7 +486,7 @@ public:
                 const int oldSlot = transitioning && direction < 0 ? endSlot - order : startSlot + order;
                 const int idx = (transitioning ? carouselFromIndex + oldSlot : first + oldSlot) % static_cast<int>(items.size());
                 const int itemIndex = (idx + static_cast<int>(items.size())) % static_cast<int>(items.size());
-                const int newSlot = oldSlot - direction;
+                const int newSlot = oldSlot - delta;
                 auto slotX = [&](int slot) {
                     if (slot == 0) return activeX;
                     if (slot < 0) return activeX + slot * (miniSz + gap);
@@ -503,21 +508,29 @@ public:
                 const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
                 const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
 
-                MadoraDesignEngine::drawGridPanel(r, card.x, card.y, card.w, card.h, 16, featured, th);
+                float cardAlpha = 1.0f;
+                if (transitioning) {
+                    if (oldSlot == delta) cardAlpha = 0.56f + 0.44f * motion;
+                    else if (oldSlot == 0) cardAlpha = 1.0f - 0.20f * motion;
+                    else cardAlpha = 0.88f + 0.12f * motion;
+                }
+                MadoraDesignEngine::drawGridPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, cardAlpha);
                 // The card frame rounds at 16 px; inset artwork uses the
                 // corresponding 8 px radius so both silhouettes stay parallel.
                 SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 256);
                 if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 256);
                 if (art) {
+                    SDL_SetTextureAlphaMod(art, static_cast<Uint8>(255.0f * cardAlpha));
                     SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
                     renderTextureFit(r, art, dst);
+                    SDL_SetTextureAlphaMod(art, 255);
                 } else {
                     drawMaterialIcon(r, iconFont, materialIconFor(item), card.x + card.w / 2,
-                                     card.y + card.h / 2, featured ? th.focusBorder : th.textMuted, 1.0f, featured ? 48 : 32);
+                                     card.y + card.h / 2, featured ? th.focusBorder : th.textMuted, cardAlpha, featured ? 48 : 32);
                 }
                 if (featured && isSuspended && card.w > 130) {
-                    fillRoundedRect(r, card.x + 8, card.y + 8, 88, 24, 12, {22, 163, 74, 240});
-                    drawText(r, fontSm, "Suspendido", card.x + 52, card.y + 20, {255, 255, 255, 255}, true, true);
+                    fillRoundedRect(r, card.x + 8, card.y + 8, 88, 24, 12, {22, 163, 74, 240}, cardAlpha);
+                    drawText(r, fontSm, "Suspendido", card.x + 52, card.y + 20, {255, 255, 255, 255}, true, true, cardAlpha);
                 }
             }
             SDL_RenderSetClipRect(r, nullptr);

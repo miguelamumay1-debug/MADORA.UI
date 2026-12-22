@@ -1,4 +1,38 @@
-# Madora 2 KOKONUT
+# Madora OS 3 PITAYA
+
+## Madora OS 3 PITAYA — 22 de diciembre de 2026
+
+- Sustituye las seis carátulas genéricas de GBA, N64, NDS, PS1, PSP y SNES por iconos 3D a color con fondo transparente.
+- Actualiza sus fondos con seis paisajes suaves coordinados, recortados y ajustados a 640×480.
+- Conserva las hojas originales generadas en `assets/emulators/source/` y usa los recortes directamente desde las rutas de arte existentes.
+- Identifica la versión actual como Madora OS 3 PITAYA en la interfaz, los ajustes, el instalador y el constructor de imagen.
+- Comprueba automáticamente las actualizaciones de Madora y el catálogo oficial de PortMaster al iniciar y cada seis horas, sin abrir su ventana gráfica.
+- Notifica ports nuevos del catálogo y compara el MD5 remoto con el guardado por PortMaster para indicar qué ports instalados tienen actualización disponible.
+- Conserva las notificaciones recientes entre sesiones y permite abrir la sección de actualizaciones correspondiente al seleccionar una alerta.
+
+## Instalador de imagen ArkOS4Clone — 18 de diciembre de 2026
+
+- El instalador puede unir y descomprimir ArkOS4Clone, mostrar los perfiles DTB de la imagen y pedir que se elija la consola antes de grabar una SD.
+- Acepta el archivo `.img` directamente; los formatos `.img.xz` y `.7z.001` quedan como alternativas comprimidas.
+- Detecta discos extraíbles, muestra el modelo y la capacidad del destino y pide confirmación antes de borrar la tarjeta.
+- Aplica el perfil DTB, `boot.ini` y el logo seleccionado después de escribir la imagen.
+- Parchea el primer arranque para restaurar Madora después de que ArkOS recrea EASYROMS e inicia el activador automáticamente; el instalador existente también aplica esta protección.
+- Al instalar Madora sobre una SD ya grabada, lee los perfiles DTB desde BOOT y permite elegir modelo/pantalla; el perfil actual queda preseleccionado y los archivos de arranque se respaldan.
+
+## Pulido visual y sonoro — 22 de diciembre de 2026
+
+- Antialias de cobertura subpíxel en esquinas de carátulas y controles para reducir bordes dentados.
+- Transición lateral del carrusel más larga, con curva de entrada/salida suave, fundido de tarjetas y soporte para desplazamientos de varias posiciones.
+- Entrada y regreso a juegos con fundido más lento y sincronizado.
+- Añade `Digital Dreams.mp3` como tema de menú prioritario y suaviza/limita la repetición rápida de los efectos de navegación.
+- Añade desplazamientos breves y suaves entre pasos del asistente.
+
+## Constructor local de imagen para ArkOS4Clone
+
+- Añade un constructor que toma ArkOS4Clone 20261126, conserva sus particiones y perfiles de arranque por consola, instala Madora como interfaz principal y produce una imagen SD `.img.xz` con suma SHA-256.
+- El constructor trabaja sobre una copia, deja el archivo base intacto y no graba tarjetas SD.
+- Añade un iniciador que conserva la restauración de EmulationStation y aplica actualizaciones pendientes de Madora al arrancar.
+- No se publica ni se genera una imagen final desde este equipo todavía: la actualización del kernel WSL fue bloqueada por el entorno local.
 
 ## Shaders planos y transiciones coordinadas
 
@@ -159,7 +193,7 @@
 - OOBE conserva la configuración de usuario, avatares redondos, preferencias de pantalla y transiciones entre pasos.
 - La pantalla de bloqueo entra con un movimiento vertical breve y un fundido; los ajustes existentes para reloj siguen guardados.
 - Multimedia reproduce audio compatible con SDL_mixer, previsualiza imágenes y abre vídeos con mpv o ffplay si están instalados.
-- La interfaz identifica el lanzamiento como Madora 2 KOKONUT.
+- En KOKONUT 2, la interfaz identificaba el lanzamiento como Madora 2 KOKONUT.
 
 ## Corrección de errores
 

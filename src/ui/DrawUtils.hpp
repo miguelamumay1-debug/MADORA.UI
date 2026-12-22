@@ -109,26 +109,56 @@ inline int consistentCornerRadius(int w, int h, int requested) {
 }
 
 inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad, SDL_Color c, float alphaMul = 1.0f) {
-    if (w <= 0 || h <= 0) return;
+    if (!r || w <= 0 || h <= 0) return;
     if (rad <= 0) {
+        SDL_BlendMode previous = SDL_BLENDMODE_NONE;
+        SDL_GetRenderDrawBlendMode(r, &previous);
+        const bool needsBlend = alphaMul < 0.999f || c.a < 255;
+        if (needsBlend) SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         setColor(r, c, alphaMul);
         SDL_Rect rect{x, y, w, h};
         SDL_RenderFillRect(r, &rect);
+        if (needsBlend) SDL_SetRenderDrawBlendMode(r, previous);
         return;
     }
     rad = consistentCornerRadius(w, h, rad);
+    if (rad == 0) { setColor(r, c, alphaMul); SDL_Rect rect{x, y, w, h}; SDL_RenderFillRect(r, &rect); return; }
+    SDL_BlendMode previous = SDL_BLENDMODE_NONE;
+    SDL_GetRenderDrawBlendMode(r, &previous);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     setColor(r, c, alphaMul);
-    SDL_Rect mid{x + rad, y, w - 2 * rad, h};
-    SDL_RenderFillRect(r, &mid);
-    SDL_Rect left{x, y + rad, rad, h - 2 * rad};
-    SDL_RenderFillRect(r, &left);
-    SDL_Rect right{x + w - rad, y + rad, rad, h - 2 * rad};
-    SDL_RenderFillRect(r, &right);
-    for (int dy = 0; dy < rad; ++dy) {
-        int dx = static_cast<int>(std::floor(std::sqrt(static_cast<double>(rad * rad - (rad - dy) * (rad - dy)))));
-        SDL_RenderDrawLine(r, x + rad - dx, y + dy, x + w - rad + dx - 1, y + dy);
-        SDL_RenderDrawLine(r, x + rad - dx, y + h - 1 - dy, x + w - rad + dx - 1, y + h - 1 - dy);
+    auto drawAAEdge = [&](int px, int py, float coverage) {
+        coverage = std::max(0.0f, std::min(1.0f, coverage));
+        if (coverage <= 0.0f || px < x || px >= x + w || py < y || py >= y + h) return;
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b,
+            static_cast<Uint8>(std::max(0.0f, std::min(255.0f, c.a * alphaMul * coverage))));
+        SDL_RenderDrawPoint(r, px, py);
+    };
+    auto drawRoundedRow = [&](int py, float leftEdge, float rightEdge) {
+        const int leftPixel = static_cast<int>(std::floor(leftEdge));
+        const int rightPixel = static_cast<int>(std::floor(rightEdge));
+        const int fullStart = static_cast<int>(std::ceil(leftEdge));
+        const int fullEnd = rightPixel - 1;
+        if (fullEnd >= fullStart) {
+            setColor(r, c, alphaMul);
+            SDL_RenderDrawLine(r, fullStart, py, fullEnd, py);
+        }
+        drawAAEdge(leftPixel, py, static_cast<float>(fullStart) - leftEdge);
+        drawAAEdge(rightPixel, py, rightEdge - rightPixel);
+    };
+    for (int row = 0; row < h; ++row) {
+        if (row >= rad && row < h - rad) {
+            setColor(r, c, alphaMul);
+            SDL_RenderDrawLine(r, x, y + row, x + w - 1, y + row);
+            continue;
+        }
+        const int fromCorner = row < rad ? row : h - 1 - row;
+        const float dy = static_cast<float>(rad) - (static_cast<float>(fromCorner) + 0.5f);
+        const float dx = std::sqrt(std::max(0.0f, static_cast<float>(rad * rad) - dy * dy));
+        drawRoundedRow(y + row, static_cast<float>(x + rad) - dx,
+                       static_cast<float>(x + w - rad) + dx);
     }
+    SDL_SetRenderDrawBlendMode(r, previous);
 }
 
 // Madora's SDL visual system. All views share flat fills and a single focus
@@ -229,18 +259,40 @@ private:
         SDL_GetRenderDrawBlendMode(r, &previous);
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         setColor(r, color, alphaMul);
-        for (int row = 0; row < h; ++row) {
-            const int fromEdge = std::min(row, h - 1 - row);
-            const int inset = fromEdge < rad
-                ? rad - static_cast<int>(std::floor(std::sqrt(static_cast<double>(rad * rad - (rad - fromEdge) * (rad - fromEdge)))))
-                : 0;
-            const int left = x + inset;
-            const int right = x + w - inset - 1;
-            if (row == 0 || row == h - 1) SDL_RenderDrawLine(r, left, y + row, right, y + row);
-            else {
-                SDL_RenderDrawPoint(r, left, y + row);
-                SDL_RenderDrawPoint(r, right, y + row);
+        if (rad == 0) {
+            SDL_Rect outline{x, y, w, h};
+            SDL_RenderDrawRect(r, &outline);
+            SDL_SetRenderDrawBlendMode(r, previous);
+            return;
+        }
+
+        SDL_RenderDrawLine(r, x + rad, y, x + w - rad - 1, y);
+        SDL_RenderDrawLine(r, x + rad, y + h - 1, x + w - rad - 1, y + h - 1);
+        auto drawAA = [&](float edge, int py) {
+            const float pixel = edge - 0.5f;
+            const int leftPixel = static_cast<int>(std::floor(pixel));
+            const float rightCoverage = pixel - leftPixel;
+            const float coverages[2] = {1.0f - rightCoverage, rightCoverage};
+            for (int i = 0; i < 2; ++i) {
+                if (coverages[i] <= 0.0f) continue;
+                SDL_SetRenderDrawColor(r, color.r, color.g, color.b,
+                    static_cast<Uint8>(std::max(0.0f, std::min(255.0f, color.a * alphaMul * coverages[i]))));
+                SDL_RenderDrawPoint(r, leftPixel + i, py);
             }
+        };
+        for (int row = rad; row < h - rad; ++row) {
+            SDL_SetRenderDrawColor(r, color.r, color.g, color.b, static_cast<Uint8>(color.a * alphaMul));
+            SDL_RenderDrawPoint(r, x, y + row);
+            SDL_RenderDrawPoint(r, x + w - 1, y + row);
+        }
+        for (int row = 1; row < rad; ++row) {
+            const float dy = static_cast<float>(rad) - (static_cast<float>(row) + 0.5f);
+            const float dx = std::sqrt(std::max(0.0f, static_cast<float>(rad * rad) - dy * dy));
+            drawAA(static_cast<float>(x + rad) - dx, y + row);
+            drawAA(static_cast<float>(x + w - rad) + dx, y + row);
+            const int bottomRow = h - 1 - row;
+            drawAA(static_cast<float>(x + rad) - dx, y + bottomRow);
+            drawAA(static_cast<float>(x + w - rad) + dx, y + bottomRow);
         }
         SDL_SetRenderDrawBlendMode(r, previous);
     }

@@ -14,6 +14,11 @@ inline float easeOutCubic(float t) {
     return 1.0f - inv * inv * inv;
 }
 
+inline float easeInOutCubic(float t) {
+    t = clamp01(t);
+    return t < 0.5f ? 4.0f * t * t * t : 1.0f - std::pow(-2.0f * t + 2.0f, 3.0f) * 0.5f;
+}
+
 inline float easeOutBack(float t) {
     t = clamp01(t);
     const float c1 = 1.70158f;

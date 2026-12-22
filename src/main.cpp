@@ -366,7 +366,7 @@ int main(int argc, char* argv[]) {
             windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         }
         window = SDL_CreateWindow(
-            "Madora 2 KOKONUT",
+            "Madora OS 3 PITAYA",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
             windowWidth, windowHeight,
             windowFlags
@@ -651,8 +651,17 @@ int main(int argc, char* argv[]) {
     std::string updateCheckVersion;
     std::string updateCheckMessage;
     float updateCheckElapsed = 0.0f;
+    bool updateCheckManual = false;
     std::string updateCheckStatePath = cfg.romsRoot + "/madora/update-check.txt";
-    std::vector<std::string> notifications = {"Madora 2 KOKONUT está lista"};
+    std::string notificationLogPath = cfg.romsRoot + "/madora/notifications.log";
+    std::string lastUpdateAlertPath = cfg.romsRoot + "/madora/last-update-alert.txt";
+    std::vector<std::string> notifications;
+    std::string portCheckStatePath = cfg.romsRoot + "/madora/portmaster-check.txt";
+    std::string lastPortMasterAlertPath = cfg.romsRoot + "/madora/last-portmaster-alert.txt";
+    std::string portMasterStatusText = "Comprobando PortMaster en segundo plano";
+    int portCheckPid = -1;
+    float portCheckElapsed = 0.0f;
+    bool portCheckManual = false;
     std::string pendingLaunchCmd;
     std::string pendingLaunchId;
     std::string pendingLaunchTitle;
@@ -671,16 +680,40 @@ int main(int argc, char* argv[]) {
         toastTimer = 1.8f;
     };
 
+    auto addNotification = [&](const std::string& message, bool alert = false) {
+        if (message.empty()) return;
+        notifications.insert(notifications.begin(), message);
+        if (notifications.size() > 12) notifications.resize(12);
+        std::error_code ec;
+        fs::create_directories(fs::path(notificationLogPath).parent_path(), ec);
+        std::ofstream log(notificationLogPath, std::ios::app);
+        if (log.is_open()) log << static_cast<long long>(std::time(nullptr)) << '\t' << message << '\n';
+        if (alert) showToast(message);
+    };
+
+    {
+        std::ifstream log(notificationLogPath);
+        std::string line;
+        while (std::getline(log, line)) {
+            const auto separator = line.find('\t');
+            if (separator != std::string::npos && separator + 1 < line.size()) notifications.push_back(line.substr(separator + 1));
+        }
+        std::reverse(notifications.begin(), notifications.end());
+        if (notifications.size() > 12) notifications.resize(12);
+        if (notifications.empty()) notifications.push_back("Madora OS 3 PITAYA está lista");
+    }
+
     auto persistNow = [&]() {
         saveConfig(cfg, audio.currentTrackIdx, cfgPath);
     };
 
-    auto startUpdateCheck = [&]() {
+    auto startUpdateCheck = [&](bool manual = false) {
         if (updateCheckStatus == 1) return;
         const std::string checker = assetsRoot + "/check_updates.sh";
         if (!fs::is_regular_file(checker)) {
             updateCheckStatus = 5;
-            showToast("Falta el verificador de actualizaciones");
+            updateCheckMessage = "Falta el verificador de actualizaciones";
+            if (manual) showToast(updateCheckMessage);
             return;
         }
         std::error_code ec;
@@ -688,9 +721,9 @@ int main(int argc, char* argv[]) {
         updateCheckVersion.clear();
         updateCheckMessage.clear();
         updateCheckElapsed = 0.0f;
+        updateCheckManual = manual;
         updateCheckStatus = 1;
-        notifications.insert(notifications.begin(), "Buscando actualizaciones de Madora");
-        if (notifications.size() > 12) notifications.resize(12);
+        if (manual) showToast("Buscando actualizaciones de Madora");
 #ifdef __linux__
         updateCheckPid = fork();
         if (updateCheckPid == 0) {
@@ -699,12 +732,13 @@ int main(int argc, char* argv[]) {
         }
         if (updateCheckPid < 0) {
             updateCheckStatus = 5;
-            showToast("No se pudo iniciar la búsqueda");
+            updateCheckMessage = "No se pudo iniciar la búsqueda";
+            if (manual) showToast(updateCheckMessage);
         }
 #else
         updateCheckStatus = 4;
         updateCheckMessage = "El buscador de actualizaciones solo está disponible en la consola Madora.";
-        showToast(updateCheckMessage);
+        if (manual) showToast(updateCheckMessage);
 #endif
     };
 
@@ -721,8 +755,8 @@ int main(int argc, char* argv[]) {
                 updateCheckPid = -1;
                 updateCheckStatus = 5;
                 updateCheckMessage = "GitHub tardó demasiado en responder. Comprueba Wi-Fi e inténtalo otra vez.";
-                notifications.insert(notifications.begin(), updateCheckMessage);
-                showToast(updateCheckMessage);
+                if (updateCheckManual) addNotification(updateCheckMessage, true);
+                updateCheckManual = false;
             }
             return;
         }
@@ -735,25 +769,111 @@ int main(int argc, char* argv[]) {
         if (resultName == "available") {
             updateCheckStatus = 3;
             updateCheckMessage = "Hay una actualización disponible: " + updateCheckVersion;
-            notifications.insert(notifications.begin(), updateCheckMessage);
-            showToast("Actualización " + updateCheckVersion + " disponible; pulsa Y para instalar");
+            std::string lastAlert;
+            std::ifstream previousAlert(lastUpdateAlertPath);
+            std::getline(previousAlert, lastAlert);
+            if (lastAlert != updateCheckVersion) {
+                addNotification(updateCheckMessage, true);
+                std::ofstream savedAlert(lastUpdateAlertPath, std::ios::trunc);
+                if (savedAlert.is_open()) savedAlert << updateCheckVersion << '\n';
+            } else if (updateCheckManual) {
+                showToast("Actualización " + updateCheckVersion + " disponible; pulsa Y para instalar");
+            }
         } else if (resultName == "current") {
             updateCheckStatus = 2;
             updateCheckMessage = "Madora ya está actualizada (" + updateCheckVersion + ").";
-            notifications.insert(notifications.begin(), updateCheckMessage);
-            showToast(updateCheckMessage);
+            if (updateCheckManual) showToast(updateCheckMessage);
         } else if (resultName == "offline") {
             updateCheckStatus = 4;
             if (updateCheckMessage.empty()) updateCheckMessage = "No se pudo conectar con GitHub. Comprueba Wi-Fi.";
-            notifications.insert(notifications.begin(), updateCheckMessage);
-            showToast(updateCheckMessage);
+            if (updateCheckManual) addNotification(updateCheckMessage, true);
         } else {
             updateCheckStatus = 5;
             if (updateCheckMessage.empty()) updateCheckMessage = "No se pudo leer el resultado de GitHub.";
-            notifications.insert(notifications.begin(), updateCheckMessage);
-            showToast(updateCheckMessage);
+            if (updateCheckManual) addNotification(updateCheckMessage, true);
         }
-        if (notifications.size() > 12) notifications.resize(12);
+        updateCheckManual = false;
+#endif
+    };
+
+    auto startPortCheck = [&](bool manual = false) {
+        if (portCheckPid > 0) {
+            if (manual) showToast("PortMaster ya se está comprobando en segundo plano");
+            return;
+        }
+        const std::string checker = assetsRoot + "/check_portmaster_updates.py";
+        if (!fs::is_regular_file(checker)) {
+            portMasterStatusText = "Falta el verificador de PortMaster";
+            settings.setPortMasterStatus(portMasterStatusText);
+            if (manual) showToast(portMasterStatusText);
+            return;
+        }
+        portCheckManual = manual;
+        portCheckElapsed = 0.0f;
+        portMasterStatusText = manual ? "Buscando novedades en PortMaster…" : "Comprobando PortMaster en segundo plano…";
+        settings.setPortMasterStatus(portMasterStatusText);
+#ifdef __linux__
+        portCheckPid = fork();
+        if (portCheckPid == 0) {
+            if (manual) execlp("python3", "python3", checker.c_str(), cfg.romsRoot.c_str(), "--force", static_cast<char*>(nullptr));
+            else execlp("python3", "python3", checker.c_str(), cfg.romsRoot.c_str(), static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        if (portCheckPid < 0) {
+            portCheckPid = -1;
+            portMasterStatusText = "No se pudo iniciar la comprobación de PortMaster";
+            settings.setPortMasterStatus(portMasterStatusText);
+            if (manual) showToast(portMasterStatusText);
+        }
+#else
+        portMasterStatusText = "La comprobación de PortMaster se ejecuta en la consola";
+        settings.setPortMasterStatus(portMasterStatusText);
+#endif
+    };
+
+    auto refreshPortCheck = [&]() {
+#ifdef __linux__
+        if (portCheckPid <= 0) return;
+        int childStatus = 0;
+        const pid_t done = waitpid(portCheckPid, &childStatus, WNOHANG);
+        if (done == 0) {
+            portCheckElapsed += 1.0f / 60.0f;
+            if (portCheckElapsed > 120.0f) {
+                kill(portCheckPid, SIGTERM);
+                waitpid(portCheckPid, nullptr, 0);
+                portCheckPid = -1;
+                portMasterStatusText = "PortMaster tardó demasiado. Vuelve a intentarlo desde Ajustes.";
+                settings.setPortMasterStatus(portMasterStatusText);
+                if (portCheckManual) addNotification(portMasterStatusText, true);
+                portCheckManual = false;
+            }
+            return;
+        }
+        portCheckPid = -1;
+        std::ifstream result(portCheckStatePath);
+        std::string resultName, message, eventId;
+        std::getline(result, resultName);
+        std::getline(result, message);
+        std::getline(result, eventId);
+        if (message.empty()) message = "No se pudo leer el resultado de PortMaster.";
+        portMasterStatusText = message;
+        settings.setPortMasterStatus(message);
+        if (resultName == "ok" && !eventId.empty()) {
+            std::string lastAlert;
+            std::ifstream previousAlert(lastPortMasterAlertPath);
+            std::getline(previousAlert, lastAlert);
+            if (eventId != lastAlert) {
+                addNotification(message, true);
+                std::ofstream savedAlert(lastPortMasterAlertPath, std::ios::trunc);
+                if (savedAlert.is_open()) savedAlert << eventId << '\n';
+            } else if (portCheckManual) {
+                showToast("PortMaster ya revisó estas novedades");
+            }
+        } else if (portCheckManual) {
+            if (resultName == "ok") showToast(message);
+            else addNotification(message, true);
+        }
+        portCheckManual = false;
 #endif
     };
 
@@ -1209,6 +1329,7 @@ int main(int argc, char* argv[]) {
         rebuildItems();
         showToast("Ports & Covers reloaded!");
     };
+    settings.onCheckPortUpdates = [&]() { startPortCheck(true); };
     settings.onLaunchPortMaster = [&]() {
         std::string pm = findPortMasterScript();
         if (!pm.empty()) {
@@ -1234,8 +1355,7 @@ int main(int argc, char* argv[]) {
             audio.play("error");
             return;
         }
-        notifications.insert(notifications.begin(), "Se inició la actualización de Madora");
-        if (notifications.size() > 12) notifications.resize(12);
+        addNotification("Se inició la actualización de Madora");
         settings.anim.close();
         AppItem updaterItem;
         updaterItem.id = "madora_update";
@@ -1246,8 +1366,7 @@ int main(int argc, char* argv[]) {
     settings.onUpdateMadora = [&]() {
         if (updateCheckStatus == 3) launchMadoraUpdater();
         else {
-            startUpdateCheck();
-            showToast("Buscando actualizaciones; revisa Notificaciones en unos segundos");
+            startUpdateCheck(true);
         }
     };
     settings.onOpenLockscreen = [&]() {
@@ -1354,6 +1473,8 @@ int main(int argc, char* argv[]) {
     };
 
     settings.buildCategories(cfg, audio, cfg.romsRoot);
+    startUpdateCheck(false);
+    startPortCheck(false);
 
     Uint64 lastTick = SDL_GetPerformanceCounter();
     Uint64 freq = SDL_GetPerformanceFrequency();
@@ -1361,16 +1482,29 @@ int main(int argc, char* argv[]) {
     bool wifiConnected = SystemBackend::isWifiConnected(wifiSsid);
     int batteryPct = SystemBackend::getBatteryPercent();
     float statusPollTimer = 0.0f;
+    float updateAutoCheckTimer = 0.0f;
+    float portAutoCheckTimer = 0.0f;
     std::vector<NavAction> actions;
 
     while (running) {
         refreshUpdateCheck();
+        refreshPortCheck();
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>(now - lastTick) / static_cast<float>(freq);
         if (dt > 0.05f) dt = 0.05f;
         lastTick = now;
 
         statusPollTimer += dt;
+        updateAutoCheckTimer += dt;
+        portAutoCheckTimer += dt;
+        if (updateAutoCheckTimer >= 6.0f * 60.0f * 60.0f && updateCheckPid <= 0) {
+            updateAutoCheckTimer = 0.0f;
+            startUpdateCheck(false);
+        }
+        if (portAutoCheckTimer >= 6.0f * 60.0f * 60.0f && portCheckPid <= 0) {
+            portAutoCheckTimer = 0.0f;
+            startPortCheck(false);
+        }
         if (statusPollTimer >= 5.0f) {
             statusPollTimer = 0.0f;
             wifiConnected = SystemBackend::isWifiConnected(wifiSsid);
@@ -1978,7 +2112,33 @@ int main(int argc, char* argv[]) {
                     else if (act == NavAction::Down && selectedNotification < maxFocus) { ++selectedNotification; audio.play("move"); }
                     else if (act == NavAction::A) {
                         audio.play("select");
-                        showToast("Las actualizaciones se buscan desde Ajustes");
+                        if (selectedNotification >= 0 && selectedNotification < static_cast<int>(notifications.size())) {
+                            std::string selected = notifications[selectedNotification];
+                            std::transform(selected.begin(), selected.end(), selected.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                            notificationsOpen = false;
+                            if (selected.find("actualización disponible") != std::string::npos ||
+                                selected.find("actualizacion disponible") != std::string::npos) {
+                                if (updateCheckStatus == 3) {
+                                    launchMadoraUpdater();
+                                } else {
+                                    settings.buildCategories(cfg, audio, cfg.romsRoot);
+                                    settings.openCategory("system");
+                                    settings.anim.open();
+                                    state = ScreenState::Settings;
+                                }
+                            } else if (selected.find("portmaster") != std::string::npos ||
+                                       selected.find("ports nuevos") != std::string::npos ||
+                                       selected.find("catálogo oficial") != std::string::npos ||
+                                       selected.find("catalogo oficial") != std::string::npos) {
+                                settings.buildCategories(cfg, audio, cfg.romsRoot);
+                                settings.openCategory("portmaster");
+                                settings.anim.open();
+                                state = ScreenState::Settings;
+                            } else {
+                                showToast(notifications[selectedNotification]);
+                                notificationsOpen = true;
+                            }
+                        }
                     } else if (act == NavAction::B || act == NavAction::NotificationTap) {
                         notificationsOpen = false;
                         audio.play("back");
@@ -2527,7 +2687,7 @@ int main(int argc, char* argv[]) {
                 }
             }
         } else if (state == ScreenState::LaunchingFadeOut) {
-            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 4.8f);
+            tintFadeAlpha = clamp01(tintFadeAlpha + dt * 3.6f);
             if (tintFadeAlpha >= 1.0f) {
 #ifdef __linux__
                 const bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
@@ -2603,7 +2763,7 @@ int main(int argc, char* argv[]) {
                 watchRunningGameSession(true);
             }
         } else if (state == ScreenState::ReturningFadeIn) {
-            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 4.8f);
+            tintFadeAlpha = clamp01(tintFadeAlpha - dt * 3.6f);
             if (tintFadeAlpha <= 0.0f) {
                 if (returnTargetState == ScreenState::Lockscreen) enterLockscreen();
                 else state = returnTargetState;
@@ -2860,7 +3020,7 @@ int main(int argc, char* argv[]) {
         if (state == ScreenState::LaunchingFadeOut || state == ScreenState::ReturningFadeIn) {
             const bool entering = (state == ScreenState::LaunchingFadeOut);
             const float raw = entering ? tintFadeAlpha : (1.0f - tintFadeAlpha);
-            const float p = easeOutCubic(clamp01(raw));
+            const float p = easeInOutCubic(clamp01(raw));
             const float veil = entering ? p : (1.0f - p);
             fillRoundedRect(renderer, 0, 0, 640, 480, 0, {10, 14, 24, 255}, veil);
 
