@@ -132,7 +132,7 @@ public:
         while (dockSpringAccumulator >= dockStep) {
             for (int i = 0; i < 5; ++i) {
                 const float target = dockIdx == i ? 1.0f : 0.0f;
-                const float force = 900.0f * (target - dockExpansion[i]) - 50.0f * dockExpansionVelocity[i];
+                const float force = 1180.0f * (target - dockExpansion[i]) - 58.0f * dockExpansionVelocity[i];
                 dockExpansionVelocity[i] += force * dockStep;
                 dockExpansion[i] += dockExpansionVelocity[i] * dockStep;
             }
@@ -149,7 +149,7 @@ public:
         while (cardSpringAccumulator >= dockStep) {
             for (int i = 0; i < 128; ++i) {
                 const float target = dockIdx == -1 && !profileFocus && i == selectedIdx && i < itemCount ? 1.0f : 0.0f;
-                const float force = 900.0f * (target - cardExpansion[i]) - 50.0f * cardExpansionVelocity[i];
+                const float force = 1180.0f * (target - cardExpansion[i]) - 58.0f * cardExpansionVelocity[i];
                 cardExpansionVelocity[i] += force * dockStep;
                 cardExpansion[i] += cardExpansionVelocity[i] * dockStep;
             }
@@ -190,8 +190,10 @@ public:
         // Fixed-step spring integration keeps the carousel response consistent
         // on 60 Hz displays and avoids frame-rate-dependent easing jumps.
         constexpr float springStep = 1.0f / 240.0f;
-        constexpr float springStiffness = 900.0f;
-        constexpr float springDamping = 50.0f;
+        // A firmer, near-critically damped spring settles quickly without the
+        // long soft tail that made rapid D-pad navigation feel delayed.
+        constexpr float springStiffness = 1450.0f;
+        constexpr float springDamping = 72.0f;
         detailSlideAccumulator += std::min(std::max(0.0f, dt), 0.05f);
         while (detailSlideAccumulator >= springStep) {
             const float force = springStiffness * (1.0f - detailSlideProgress) - springDamping * detailSlideVelocity;

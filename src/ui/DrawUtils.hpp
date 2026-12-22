@@ -146,16 +146,20 @@ inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad
         drawAAEdge(leftPixel, py, static_cast<float>(fullStart) - leftEdge);
         drawAAEdge(rightPixel, py, rightEdge - rightPixel);
     };
-    for (int row = 0; row < h; ++row) {
-        if (row >= rad && row < h - rad) {
-            setColor(r, c, alphaMul);
-            SDL_RenderDrawLine(r, x, y + row, x + w - 1, y + row);
-            continue;
-        }
-        const int fromCorner = row < rad ? row : h - 1 - row;
-        const float dy = static_cast<float>(rad) - (static_cast<float>(fromCorner) + 0.5f);
+    // Fill the rectangular middle in one operation. The previous version sent
+    // one SDL draw call for every row of every card, which is costly on the
+    // software renderer used by some handheld builds.
+    if (h > 2 * rad) {
+        setColor(r, c, alphaMul);
+        SDL_Rect middle{x, y + rad, w, h - 2 * rad};
+        SDL_RenderFillRect(r, &middle);
+    }
+    for (int row = 0; row < rad; ++row) {
+        const float dy = static_cast<float>(rad) - (static_cast<float>(row) + 0.5f);
         const float dx = std::sqrt(std::max(0.0f, static_cast<float>(rad * rad) - dy * dy));
         drawRoundedRow(y + row, static_cast<float>(x + rad) - dx,
+                       static_cast<float>(x + w - rad) + dx);
+        drawRoundedRow(y + h - 1 - row, static_cast<float>(x + rad) - dx,
                        static_cast<float>(x + w - rad) + dx);
     }
     SDL_SetRenderDrawBlendMode(r, previous);
@@ -280,10 +284,10 @@ private:
                 SDL_RenderDrawPoint(r, leftPixel + i, py);
             }
         };
-        for (int row = rad; row < h - rad; ++row) {
-            SDL_SetRenderDrawColor(r, color.r, color.g, color.b, static_cast<Uint8>(color.a * alphaMul));
-            SDL_RenderDrawPoint(r, x, y + row);
-            SDL_RenderDrawPoint(r, x + w - 1, y + row);
+        SDL_SetRenderDrawColor(r, color.r, color.g, color.b, static_cast<Uint8>(color.a * alphaMul));
+        if (h > 2 * rad) {
+            SDL_RenderDrawLine(r, x, y + rad, x, y + h - rad - 1);
+            SDL_RenderDrawLine(r, x + w - 1, y + rad, x + w - 1, y + h - rad - 1);
         }
         for (int row = 1; row < rad; ++row) {
             const float dy = static_cast<float>(rad) - (static_cast<float>(row) + 0.5f);
