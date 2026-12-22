@@ -3,8 +3,10 @@
 ## Animaciones rápidas y nítidas
 
 - Acorta la respuesta del carrusel con un resorte fijo más rápido y una parada estable.
+- Anima por separado la expansión de cada carátula y la barra inferior, siguiendo el prototipo entregado.
 - Mantiene las carátulas a opacidad completa durante el desplazamiento para evitar que se apaguen al cambiar de selección.
-- Acelera el cambio de fondo y acompasa el renderizador de respaldo a 60 Hz; el renderizador acelerado conserva VSync.
+- Cambia el fondo mediante un fundido breve con desenfoque ligero, sin mover la escena de lado.
+- Acompasa el renderizador de respaldo a 60 Hz; el renderizador acelerado conserva VSync.
 - Conserva la expansión elástica de la barra inferior y la flotación suave de la tarjeta activa.
 
 ## Madora OS 3 PITAYA — 22 de diciembre de 2026

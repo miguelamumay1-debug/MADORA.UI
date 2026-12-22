@@ -42,13 +42,14 @@ public:
     float detailSlideAccumulator = 0.0f;
     int detailSlideSteps = 1;
     int carouselFromIndex = -1;
-    float bgSlideDirection = 1.0f;
-    float bgSlideProgress = 1.0f;
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
     float dockExpansion[5]{};
     float dockExpansionVelocity[5]{};
     float dockSpringAccumulator = 0.0f;
+    float cardExpansion[128]{};
+    float cardExpansionVelocity[128]{};
+    float cardSpringAccumulator = 0.0f;
     float carouselMotionTime = 0.0f;
 
     void initAnims() {
@@ -69,6 +70,10 @@ public:
         for (int i = 0; i < 5; ++i) {
             dockExpansion[i] = 0.0f;
             dockExpansionVelocity[i] = 0.0f;
+        }
+        for (int i = 0; i < 128; ++i) {
+            cardExpansion[i] = 0.0f;
+            cardExpansionVelocity[i] = 0.0f;
         }
     }
 
@@ -140,6 +145,23 @@ public:
                 dockExpansionVelocity[i] = 0.0f;
             }
         }
+        cardSpringAccumulator += std::min(std::max(0.0f, dt), 0.05f);
+        while (cardSpringAccumulator >= dockStep) {
+            for (int i = 0; i < 128; ++i) {
+                const float target = dockIdx == -1 && !profileFocus && i == selectedIdx && i < itemCount ? 1.0f : 0.0f;
+                const float force = 420.0f * (target - cardExpansion[i]) - 24.0f * cardExpansionVelocity[i];
+                cardExpansionVelocity[i] += force * dockStep;
+                cardExpansion[i] += cardExpansionVelocity[i] * dockStep;
+            }
+            cardSpringAccumulator -= dockStep;
+        }
+        for (int i = 0; i < 128; ++i) {
+            const float target = dockIdx == -1 && !profileFocus && i == selectedIdx && i < itemCount ? 1.0f : 0.0f;
+            if (std::fabs(target - cardExpansion[i]) < 0.01f && std::fabs(cardExpansionVelocity[i]) < 0.12f) {
+                cardExpansion[i] = target;
+                cardExpansionVelocity[i] = 0.0f;
+            }
+        }
         if (oldBgFade.current <= 0.01f && oldBgFade.target <= 0.0f) previousBgPath.clear();
 
         if (dockIdx == -1 && !profileFocus && selectedIdx >= 0 && selectedIdx < static_cast<int>(visibleItems.size())) {
@@ -182,8 +204,6 @@ public:
             detailSlideVelocity = 0.0f;
             detailSlideAccumulator = 0.0f;
         }
-        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 6.5f);
-
         for (int i = 0; i < 128 && i < itemCount; ++i) {
             cardScales[i].target = 1.0f;
             cardLifts[i].target = 0.0f;
@@ -204,8 +224,6 @@ public:
             activeBgPath = nextBg;
             bgFade.snap(0.0f);
             bgFade.target = nextBg.empty() ? 0.0f : 1.0f;
-            bgSlideDirection = detailSlideDirection;
-            bgSlideProgress = 0.0f;
         }
     }
 
@@ -225,20 +243,17 @@ public:
     }
 
     void renderDynamicBackground(SDL_Renderer* r, TextureCache& texCache, const ThemeColors& th) {
-        const float p = easeInOutCubic(bgSlideProgress);
-        auto drawLayer = [&](const std::string& path, float opacity, int offsetX) {
+        auto drawLayer = [&](const std::string& path, float opacity) {
             if (path.empty() || opacity <= 0.01f) return;
-            SDL_Texture* bg = texCache.get(r, path);
+            SDL_Texture* bg = texCache.getBlurred(r, path, 160);
             if (!bg) return;
             SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(std::max(0.0f, std::min(195.0f, opacity * 195.0f))));
-            SDL_Rect dst{offsetX - 24, 0, 688, 480};
+            SDL_Rect dst{-24, 0, 688, 480};
             SDL_RenderCopy(r, bg, nullptr, &dst);
             SDL_SetTextureAlphaMod(bg, 255);
         };
-        const int outOff = static_cast<int>(-bgSlideDirection * 42.0f * p);
-        const int inOff = static_cast<int>(bgSlideDirection * 42.0f * (1.0f - p));
-        drawLayer(previousBgPath, oldBgFade.current, outOff);
-        drawLayer(activeBgPath, bgFade.current, inOff);
+        drawLayer(previousBgPath, oldBgFade.current);
+        drawLayer(activeBgPath, bgFade.current);
         float veil = std::max(bgFade.current, oldBgFade.current);
         if (veil > 0.01f) fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.16f * veil);
     }
@@ -547,15 +562,10 @@ public:
                 const int fromX = slotX(oldSlot);
                 const int toX = transitioning ? slotX(newSlot) : fromX;
                 const int x = static_cast<int>(fromX + (toX - fromX) * motion);
-                const float fromW = oldSlot == 0 ? static_cast<float>(activeW) : static_cast<float>(miniSz);
-                const float toW = transitioning && newSlot == 0 ? static_cast<float>(activeW) :
-                                  (transitioning ? static_cast<float>(miniSz) : fromW);
-                const float fromH = oldSlot == 0 ? static_cast<float>(activeH) : static_cast<float>(miniSz);
-                const float toH = transitioning && newSlot == 0 ? static_cast<float>(activeH) :
-                                  (transitioning ? static_cast<float>(miniSz) : fromH);
-                const int cardW = static_cast<int>(fromW + (toW - fromW) * motion);
-                const int cardH = static_cast<int>(fromH + (toH - fromH) * motion);
                 const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
+                const float shape = itemIndex < 128 ? std::max(0.0f, std::min(1.12f, cardExpansion[itemIndex])) : 0.0f;
+                const float cardW = miniSz + miniSz * shape;
+                const float cardH = miniSz + (activeH - miniSz) * shape;
                 const float cardFloat = featured ? std::sin(carouselMotionTime * 3.2f) * 3.0f : 0.0f;
                 // Keep the layout grid for static views, but do not quantize
                 // animation frames to its 8 px cells: that made movement jump

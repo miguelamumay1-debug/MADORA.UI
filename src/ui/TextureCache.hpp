@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 #include <cstdint>
+#include <cmath>
 
 namespace madora {
 
@@ -103,6 +104,83 @@ public:
             }
         }
         if (SDL_MUSTLOCK(rgba)) SDL_UnlockSurface(rgba);
+        SDL_Texture* texture = SDL_CreateTextureFromSurface(r, rgba);
+        SDL_FreeSurface(rgba);
+        if (texture) {
+            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+            cache_[key] = texture;
+            lruOrder_.push_back(key);
+        }
+        return texture;
+    }
+
+    SDL_Texture* getBlurred(SDL_Renderer* r, const std::string& path, int maxDimension = 160) {
+        if (path.empty()) return nullptr;
+        const std::string key = path + "|soft-blur:" + std::to_string(maxDimension);
+        auto found = cache_.find(key);
+        if (found != cache_.end()) {
+            auto pos = std::find(lruOrder_.begin(), lruOrder_.end(), key);
+            if (pos != lruOrder_.end()) lruOrder_.erase(pos);
+            lruOrder_.push_back(key);
+            return found->second;
+        }
+        if (cache_.size() >= MAX_CACHED_TEXTURES && !lruOrder_.empty()) {
+            const std::string oldest = lruOrder_.front();
+            lruOrder_.erase(lruOrder_.begin());
+            auto old = cache_.find(oldest);
+            if (old != cache_.end()) {
+                if (old->second) SDL_DestroyTexture(old->second);
+                cache_.erase(old);
+            }
+        }
+
+        SDL_Surface* loaded = IMG_Load(path.c_str());
+        if (!loaded) return nullptr;
+        const float scale = std::min(1.0f, maxDimension / static_cast<float>(std::max(loaded->w, loaded->h)));
+        const int width = std::max(1, static_cast<int>(std::lround(loaded->w * scale)));
+        const int height = std::max(1, static_cast<int>(std::lround(loaded->h * scale)));
+        SDL_Surface* small = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32);
+        if (!small) { SDL_FreeSurface(loaded); return nullptr; }
+        SDL_BlitScaled(loaded, nullptr, small, nullptr);
+        SDL_FreeSurface(loaded);
+        SDL_Surface* rgba = SDL_ConvertSurfaceFormat(small, SDL_PIXELFORMAT_RGBA32, 0);
+        SDL_FreeSurface(small);
+        if (!rgba) return nullptr;
+        if (SDL_MUSTLOCK(rgba) && SDL_LockSurface(rgba) != 0) { SDL_FreeSurface(rgba); return nullptr; }
+
+        const int pixelCount = rgba->w * rgba->h;
+        std::vector<Uint32> source(static_cast<size_t>(pixelCount));
+        std::vector<Uint32> blurred(static_cast<size_t>(pixelCount));
+        for (int y = 0; y < rgba->h; ++y) {
+            const auto* row = reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(rgba->pixels) + y * rgba->pitch);
+            std::copy_n(row, rgba->w, source.data() + y * rgba->w);
+        }
+        constexpr int kernel[3] = {1, 2, 1};
+        for (int y = 0; y < rgba->h; ++y) {
+            for (int x = 0; x < rgba->w; ++x) {
+                unsigned int red = 0, green = 0, blue = 0, alpha = 0;
+                for (int ky = -1; ky <= 1; ++ky) {
+                    const int sy = std::max(0, std::min(rgba->h - 1, y + ky));
+                    for (int kx = -1; kx <= 1; ++kx) {
+                        const int sx = std::max(0, std::min(rgba->w - 1, x + kx));
+                        Uint8 pr, pg, pb, pa;
+                        SDL_GetRGBA(source[static_cast<size_t>(sy) * rgba->w + sx], rgba->format, &pr, &pg, &pb, &pa);
+                        const unsigned int weight = kernel[ky + 1] * kernel[kx + 1];
+                        red += pr * weight; green += pg * weight; blue += pb * weight; alpha += pa * weight;
+                    }
+                }
+                blurred[static_cast<size_t>(y) * rgba->w + x] = SDL_MapRGBA(rgba->format,
+                    static_cast<Uint8>(red / 16), static_cast<Uint8>(green / 16),
+                    static_cast<Uint8>(blue / 16), static_cast<Uint8>(alpha / 16));
+            }
+        }
+        for (int y = 0; y < rgba->h; ++y) {
+            auto* row = reinterpret_cast<Uint32*>(static_cast<Uint8*>(rgba->pixels) + y * rgba->pitch);
+            std::copy_n(blurred.data() + y * rgba->w, rgba->w, row);
+        }
+        if (SDL_MUSTLOCK(rgba)) SDL_UnlockSurface(rgba);
+
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
         SDL_Texture* texture = SDL_CreateTextureFromSurface(r, rgba);
         SDL_FreeSurface(rgba);
         if (texture) {
