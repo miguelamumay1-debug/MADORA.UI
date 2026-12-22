@@ -57,9 +57,9 @@ public:
         drawerScrollY.snap(0.0f);
         drawerScrollY.speed = 38.0f;
         bgFade.snap(0.0f);
-        bgFade.speed = 18.0f;
+        bgFade.speed = 26.0f;
         oldBgFade.snap(0.0f);
-        oldBgFade.speed = 18.0f;
+        oldBgFade.speed = 26.0f;
         for (int i = 0; i < 128; ++i) {
             cardScales[i].snap(1.0f);
             cardScales[i].speed = 36.0f;
@@ -127,7 +127,7 @@ public:
         while (dockSpringAccumulator >= dockStep) {
             for (int i = 0; i < 5; ++i) {
                 const float target = dockIdx == i ? 1.0f : 0.0f;
-                const float force = 210.0f * (target - dockExpansion[i]) - 17.0f * dockExpansionVelocity[i];
+                const float force = 420.0f * (target - dockExpansion[i]) - 24.0f * dockExpansionVelocity[i];
                 dockExpansionVelocity[i] += force * dockStep;
                 dockExpansion[i] += dockExpansionVelocity[i] * dockStep;
             }
@@ -135,7 +135,7 @@ public:
         }
         for (int i = 0; i < 5; ++i) {
             const float target = dockIdx == i ? 1.0f : 0.0f;
-            if (std::fabs(target - dockExpansion[i]) < 0.0008f && std::fabs(dockExpansionVelocity[i]) < 0.012f) {
+            if (std::fabs(target - dockExpansion[i]) < 0.01f && std::fabs(dockExpansionVelocity[i]) < 0.12f) {
                 dockExpansion[i] = target;
                 dockExpansionVelocity[i] = 0.0f;
             }
@@ -168,8 +168,8 @@ public:
         // Fixed-step spring integration keeps the carousel response consistent
         // on 60 Hz displays and avoids frame-rate-dependent easing jumps.
         constexpr float springStep = 1.0f / 240.0f;
-        constexpr float springStiffness = 210.0f;
-        constexpr float springDamping = 17.0f;
+        constexpr float springStiffness = 420.0f;
+        constexpr float springDamping = 24.0f;
         detailSlideAccumulator += std::min(std::max(0.0f, dt), 0.05f);
         while (detailSlideAccumulator >= springStep) {
             const float force = springStiffness * (1.0f - detailSlideProgress) - springDamping * detailSlideVelocity;
@@ -177,12 +177,12 @@ public:
             detailSlideProgress += detailSlideVelocity * springStep;
             detailSlideAccumulator -= springStep;
         }
-        if (std::fabs(1.0f - detailSlideProgress) < 0.0008f && std::fabs(detailSlideVelocity) < 0.012f) {
+        if (std::fabs(1.0f - detailSlideProgress) < 0.01f && std::fabs(detailSlideVelocity) < 0.12f) {
             detailSlideProgress = 1.0f;
             detailSlideVelocity = 0.0f;
             detailSlideAccumulator = 0.0f;
         }
-        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 3.6f);
+        bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 6.5f);
 
         for (int i = 0; i < 128 && i < itemCount; ++i) {
             cardScales[i].target = 1.0f;
@@ -526,7 +526,7 @@ public:
                      196, listY + activeH / 2, th.textMuted, true, true);
         } else {
             const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first &&
-                (std::fabs(1.0f - detailSlideProgress) >= 0.0008f || std::fabs(detailSlideVelocity) >= 0.012f);
+                (std::fabs(1.0f - detailSlideProgress) >= 0.01f || std::fabs(detailSlideVelocity) >= 0.12f);
             const int visibleCards = std::min(4, static_cast<int>(items.size()));
             const int delta = transitioning ? detailSlideSteps : 0;
             const int startSlot = transitioning ? std::min(-1, delta) : (visibleCards == 4 ? -1 : 0);
@@ -569,29 +569,26 @@ public:
                 const AppItem& item = items[itemIndex];
                 const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
 
-                float cardAlpha = 1.0f;
-                if (transitioning) {
-                    if (oldSlot == delta) cardAlpha = 0.56f + 0.44f * motion;
-                    else if (oldSlot == 0) cardAlpha = 1.0f - 0.20f * motion;
-                    else cardAlpha = 0.88f + 0.12f * motion;
-                }
-                MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, cardAlpha);
+                // Keep cover art fully opaque throughout the move. Only the
+                // geometry springs; fading the thumbnail made the carousel
+                // look dim and slower than its actual motion.
+                MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, 1.0f);
                 // The card frame rounds at 16 px; inset artwork uses the
                 // corresponding 8 px radius so both silhouettes stay parallel.
                 SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 256);
                 if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 256);
                 if (art) {
-                    SDL_SetTextureAlphaMod(art, static_cast<Uint8>(255.0f * cardAlpha));
+                    SDL_SetTextureAlphaMod(art, 255);
                     SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
                     renderTextureFit(r, art, dst);
                     SDL_SetTextureAlphaMod(art, 255);
                 } else {
                     drawMaterialIcon(r, iconFont, materialIconFor(item), card.x + card.w / 2,
-                                     card.y + card.h / 2, featured ? th.focusBorder : th.textMuted, cardAlpha, featured ? 48 : 32);
+                                     card.y + card.h / 2, featured ? th.focusBorder : th.textMuted, 1.0f, featured ? 48 : 32);
                 }
                 if (featured && isSuspended && card.w > 130) {
-                    fillRoundedRect(r, card.x + 8, card.y + 8, 88, 24, 12, {22, 163, 74, 240}, cardAlpha);
-                    drawText(r, fontSm, "Suspendido", card.x + 52, card.y + 20, {255, 255, 255, 255}, true, true, cardAlpha);
+                    fillRoundedRect(r, card.x + 8, card.y + 8, 88, 24, 12, {22, 163, 74, 240}, 1.0f);
+                    drawText(r, fontSm, "Suspendido", card.x + 52, card.y + 20, {255, 255, 255, 255}, true, true, 1.0f);
                 }
             }
             SDL_RenderSetClipRect(r, nullptr);

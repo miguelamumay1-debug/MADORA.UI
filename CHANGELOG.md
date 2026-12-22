@@ -1,5 +1,12 @@
 # Madora OS 3 PITAYA
 
+## Animaciones rápidas y nítidas
+
+- Acorta la respuesta del carrusel con un resorte fijo más rápido y una parada estable.
+- Mantiene las carátulas a opacidad completa durante el desplazamiento para evitar que se apaguen al cambiar de selección.
+- Acelera el cambio de fondo y acompasa el renderizador de respaldo a 60 Hz; el renderizador acelerado conserva VSync.
+- Conserva la expansión elástica de la barra inferior y la flotación suave de la tarjeta activa.
+
 ## Madora OS 3 PITAYA — 22 de diciembre de 2026
 
 - Sustituye las seis carátulas genéricas de GBA, N64, NDS, PS1, PSP y SNES por iconos 3D a color con fondo transparente.

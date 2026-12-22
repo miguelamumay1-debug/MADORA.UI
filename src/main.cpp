@@ -353,6 +353,7 @@ int main(int argc, char* argv[]) {
 
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
+    bool rendererVsync = false;
     auto createWindowAndRenderer = [&]() {
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
         int windowWidth = 640, windowHeight = 480;
@@ -383,6 +384,9 @@ int main(int argc, char* argv[]) {
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Renderer creation failed: %s", SDL_GetError());
             return;
         }
+        SDL_RendererInfo rendererInfo{};
+        if (SDL_GetRendererInfo(renderer, &rendererInfo) == 0)
+            rendererVsync = (rendererInfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         SDL_RenderSetLogicalSize(renderer, 640, 480);
     };
@@ -1487,6 +1491,7 @@ int main(int argc, char* argv[]) {
     std::vector<NavAction> actions;
 
     while (running) {
+        const Uint64 frameStart = SDL_GetPerformanceCounter();
         refreshUpdateCheck();
         refreshPortCheck();
         Uint64 now = SDL_GetPerformanceCounter();
@@ -3055,6 +3060,17 @@ int main(int argc, char* argv[]) {
         MadoraDesignEngine::applyDisplayPostProcess(renderer, cfg.nightMode, cfg.nightIntensity, cfg.contrast);
 
         SDL_RenderPresent(renderer);
+        // Accelerated renderers use VSync. Pace the software fallback at the
+        // same 60 Hz target so animation timing and input feel stay consistent.
+        if (!rendererVsync) {
+            const Uint64 elapsed = SDL_GetPerformanceCounter() - frameStart;
+            const Uint64 targetTicks = freq / 60;
+            if (elapsed < targetTicks) {
+                const Uint64 remaining = targetTicks - elapsed;
+                const Uint32 waitMs = static_cast<Uint32>((remaining * 1000) / freq);
+                if (waitMs > 0) SDL_Delay(waitMs);
+            }
+        }
     }
 
     persistNow();
