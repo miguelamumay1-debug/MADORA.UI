@@ -38,6 +38,8 @@ public:
     int detailPreviousIndex = -1;
     float detailSlideDirection = 1.0f;
     float detailSlideProgress = 1.0f;
+    float detailSlideVelocity = 0.0f;
+    float detailSlideAccumulator = 0.0f;
     int detailSlideSteps = 1;
     int carouselFromIndex = -1;
     float bgSlideDirection = 1.0f;
@@ -130,11 +132,29 @@ public:
                 detailItemId = selectedId;
                 detailPreviousIndex = selectedIdx;
                 detailSlideProgress = 0.0f;
+                detailSlideVelocity = 0.0f;
+                detailSlideAccumulator = 0.0f;
             } else {
                 detailPreviousIndex = selectedIdx;
             }
         }
-        detailSlideProgress = std::min(1.0f, detailSlideProgress + dt * 3.6f);
+        // Fixed-step spring integration keeps the carousel response consistent
+        // on 60 Hz displays and avoids frame-rate-dependent easing jumps.
+        constexpr float springStep = 1.0f / 240.0f;
+        constexpr float springStiffness = 210.0f;
+        constexpr float springDamping = 17.0f;
+        detailSlideAccumulator += std::min(std::max(0.0f, dt), 0.05f);
+        while (detailSlideAccumulator >= springStep) {
+            const float force = springStiffness * (1.0f - detailSlideProgress) - springDamping * detailSlideVelocity;
+            detailSlideVelocity += force * springStep;
+            detailSlideProgress += detailSlideVelocity * springStep;
+            detailSlideAccumulator -= springStep;
+        }
+        if (std::fabs(1.0f - detailSlideProgress) < 0.0008f && std::fabs(detailSlideVelocity) < 0.012f) {
+            detailSlideProgress = 1.0f;
+            detailSlideVelocity = 0.0f;
+            detailSlideAccumulator = 0.0f;
+        }
         bgSlideProgress = std::min(1.0f, bgSlideProgress + dt * 3.6f);
 
         for (int i = 0; i < 128 && i < itemCount; ++i) {
@@ -360,7 +380,7 @@ public:
 
         if (!focusedItem) return;
 
-        const float open = easeOutCubic(detailSlideProgress);
+        const float open = clamp01(detailSlideProgress);
         const float alpha = 0.98f * open;
         const int plateW = 416;
         const int plateX = Grid640x480::snap(std::max(16, std::min(640 - plateW - 16, focusedCenterX - plateW / 2)));
@@ -435,7 +455,7 @@ public:
             }
             return std::string("…");
         };
-        const float motion = easeInOutCubic(detailSlideProgress);
+        const float motion = detailSlideProgress;
         const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
 
         // 1. Hero info ABOVE the carousel (strict 8px grid: y = 112..168, x = 16..624)
@@ -474,7 +494,8 @@ public:
             drawText(r, fontSm, filter == HomeFilter::Favorites ? "Marca juegos con Y para verlos aquí" : "Tu biblioteca aparecerá aquí",
                      196, listY + activeH / 2, th.textMuted, true, true);
         } else {
-            const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first && detailSlideProgress < 1.0f;
+            const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first &&
+                (std::fabs(1.0f - detailSlideProgress) >= 0.0008f || std::fabs(detailSlideVelocity) >= 0.012f);
             const int visibleCards = std::min(4, static_cast<int>(items.size()));
             const int delta = transitioning ? detailSlideSteps : 0;
             const int startSlot = transitioning ? std::min(-1, delta) : (visibleCards == 4 ? -1 : 0);
@@ -503,7 +524,15 @@ public:
                                   (transitioning ? static_cast<float>(miniSz) : fromH);
                 const int cardW = static_cast<int>(fromW + (toW - fromW) * motion);
                 const int cardH = static_cast<int>(fromH + (toH - fromH) * motion);
-                const SDL_Rect card = Grid640x480::rect(x, listY + (activeH - cardH) / 2, cardW, cardH);
+                // Keep the layout grid for static views, but do not quantize
+                // animation frames to its 8 px cells: that made movement jump
+                // in visible steps and look like a 30 FPS transition.
+                const SDL_Rect card{
+                    static_cast<int>(std::lround(x)),
+                    static_cast<int>(std::lround(listY + (activeH - cardH) / 2.0f)),
+                    std::max(8, static_cast<int>(std::lround(cardW))),
+                    std::max(8, static_cast<int>(std::lround(cardH)))
+                };
                 const AppItem& item = items[itemIndex];
                 const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
                 const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;
@@ -514,7 +543,7 @@ public:
                     else if (oldSlot == 0) cardAlpha = 1.0f - 0.20f * motion;
                     else cardAlpha = 0.88f + 0.12f * motion;
                 }
-                MadoraDesignEngine::drawGridPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, cardAlpha);
+                MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, cardAlpha);
                 // The card frame rounds at 16 px; inset artwork uses the
                 // corresponding 8 px radius so both silhouettes stay parallel.
                 SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 256);
