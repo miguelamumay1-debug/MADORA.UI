@@ -3052,7 +3052,7 @@ int main(int argc, char* argv[]) {
                 };
                 for (int i = 0; i < 4; ++i) {
                     const int bx = px + 20 + i * 130;
-                    const SDL_Color tint = i == controlCenterFocus ? theme.focusBorder : theme.panel;
+                    const SDL_Color tint = i == controlCenterFocus ? theme.focusBorder : theme.cardBg;
                     MadoraDesignEngine::drawPanel(renderer, bx, py + 55, 120, 64, 18,
                                                    i == controlCenterFocus, theme, 1.0f, tint);
                     drawText(renderer, fontMd, labels[i], bx + 60, py + 70, theme.textPrimary, true, true);
@@ -3064,7 +3064,7 @@ int main(int argc, char* argv[]) {
                         MadoraDesignEngine::drawPanel(renderer, x - 8, y - 8, width + 16, 52, 16, true, theme);
                     drawText(renderer, fontSm, label, x, y, theme.textPrimary);
                     drawTextRight(renderer, fontSm, std::to_string(value) + "%", x + width, y, theme.textMuted);
-                    fillRoundedRect(renderer, x, y + 20, width, 16, 8, theme.panel);
+                    fillRoundedRect(renderer, x, y + 20, width, 16, 8, theme.cardBg);
                     fillRoundedRect(renderer, x, y + 20, width * std::max(0, std::min(100, value)) / 100, 16, 8, theme.focusBorder);
                 };
                 drawControlLevel(4, "Brillo", cfg.brightness, py + 138);
