@@ -52,6 +52,16 @@ public:
     float cardSpringAccumulator = 0.0f;
     float carouselMotionTime = 0.0f;
 
+    static SDL_Color emulatorCardColor(const std::string& id) {
+        if (id == "snes") return {96, 79, 201, 255};
+        if (id == "gba") return {39, 156, 200, 255};
+        if (id == "nds") return {70, 133, 200, 255};
+        if (id == "psx" || id == "ps1") return {156, 98, 126, 255};
+        if (id == "psp") return {81, 109, 164, 255};
+        if (id == "n64") return {189, 120, 83, 255};
+        return {39, 42, 50, 255};
+    }
+
     void initAnims() {
         scrollX.snap(0.0f);
         scrollX.speed = 38.0f;
@@ -590,7 +600,9 @@ public:
                 // Keep cover art fully opaque throughout the move. Only the
                 // geometry springs; fading the thumbnail made the carousel
                 // look dim and slower than its actual motion.
-                MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, 1.0f);
+                const SDL_Color cardColor = item.kind == ItemKind::EmulatorSystem
+                    ? emulatorCardColor(item.systemId) : SDL_Color{0, 0, 0, 0};
+                MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, featured, th, 1.0f, cardColor);
                 // The card frame rounds at 16 px; inset artwork uses the
                 // corresponding 8 px radius so both silhouettes stay parallel.
                 SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 160);
