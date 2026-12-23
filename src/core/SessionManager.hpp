@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <algorithm>
 #include <cctype>
@@ -113,6 +114,25 @@ public:
     }
     static void forgetSession(pid_t id) { rememberedSessions().erase(id); }
 
+    // Some ports daemonize or call setsid(), which breaks parent/session
+    // relationships while leaving the actual game running. The launch wrapper
+    // tags its environment so these processes can still be found after that.
+    static bool hasSessionTag(pid_t pid, pid_t sessionId) {
+        std::ifstream env("/proc/" + std::to_string(pid) + "/environ", std::ios::binary);
+        if (!env) return false;
+        std::string data((std::istreambuf_iterator<char>(env)), std::istreambuf_iterator<char>());
+        const std::string tag = "MADORA_SESSION_ID=" + std::to_string(sessionId);
+        size_t at = 0;
+        while (at < data.size()) {
+            const size_t end = data.find('\0', at);
+            if (data.compare(at, (end == std::string::npos ? data.size() : end) - at, tag) == 0 &&
+                (end == std::string::npos ? data.size() : end) - at == tag.size()) return true;
+            if (end == std::string::npos) break;
+            at = end + 1;
+        }
+        return false;
+    }
+
     // Finds every process belonging to the game session, including descendants
     // that changed process group or session.
     static std::vector<SessionProcInfo> listSessionTree(pid_t sessionId) {
@@ -130,6 +150,16 @@ public:
             auto it = remembered.find(p.pid);
             if (it != remembered.end() && it->second == p.startTime && p.startTime)
                 tracked.insert(p.pid);
+        }
+        // Once the shell launcher exits, descendants may have changed both
+        // session and parent. Recover them by the inherited per-launch tag.
+        const bool leaderPresent = std::any_of(all.begin(), all.end(), [&](const SessionProcInfo& p) {
+            return p.pid == sessionId && (!leaderReused || remembered.find(p.pid) == remembered.end() ||
+                                           remembered[p.pid] == p.startTime);
+        });
+        if (!leaderPresent) {
+            for (const auto& p : all)
+                if (isLiveState(p.state) && hasSessionTag(p.pid, sessionId)) tracked.insert(p.pid);
         }
         for (const auto& p : all) {
             if (!leaderReused && (p.sid == sessionId || p.pgid == sessionId || p.pid == sessionId)) {

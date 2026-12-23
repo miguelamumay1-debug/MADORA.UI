@@ -1,5 +1,11 @@
 # Madora Doggy
 
+## Corrección de suspensión de ports
+
+- Mantiene identificados los ports que se desacoplan de su lanzador o crean una sesión propia.
+- Suspender, reanudar y cerrar un port ahora alcanza también sus procesos separados; evita que una sesión anterior quede dibujándose sobre Madora.
+- Refresca el árbol de procesos mientras el juego está activo para reducir la ventana en la que un port podría quedar sin registrar.
+
 ## Nueva interfaz Madora Doggy
 
 - Incorpora el prototipo navegable 640 × 480 con arranque animado, carrusel horizontal, paneles, notificaciones y centro de control.

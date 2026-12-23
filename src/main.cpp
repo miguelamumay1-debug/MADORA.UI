@@ -2641,7 +2641,10 @@ int main(int argc, char* argv[]) {
                         else if (res < 0 && errno == ECHILD)
                             leaderExited = true;
                     }
-                    if (++sessionCheckCounter >= 30) {
+                    // Refresh detached PortMaster/game descendants often enough
+                    // that a launcher cannot exit and leave an untracked port
+                    // running behind the Madora lockscreen.
+                    if (++sessionCheckCounter >= 10) {
                         sessionCheckCounter = 0;
                         if (!SessionManager::isSessionAlive(gameGroup)) {
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
@@ -2768,6 +2771,7 @@ int main(int argc, char* argv[]) {
                         // Isolate the game and all its launch-script children so suspend/exit
                         // controls manage the whole session without restarting Madora.
                         if (setsid() < 0) _exit(126);
+                        setenv("MADORA_SESSION_ID", std::to_string(getpid()).c_str(), 1);
                         if (!std::getenv("HOME") || !*std::getenv("HOME")) setenv("HOME", "/home/ark", 1);
                         if (!std::getenv("XDG_DATA_HOME") || !*std::getenv("XDG_DATA_HOME")) {
                             std::string xdg = std::string(std::getenv("HOME")) + "/.local/share";
