@@ -177,7 +177,7 @@ namespace MadoraInstaller
                 WaitForFile(Path.Combine(bootRoot, "firstboot.sh"));
                 if (!File.Exists(Path.Combine(bootRoot, "expandtoexfat.sh"))) throw new InvalidDataException("La SD se escribió, pero no aparece expandtoexfat.sh en BOOT.");
                 log("Aplicando perfil DTB: " + profile + "...");
-                ApplyBootProfile(bootRoot, profile, Path.Combine(madoraBundle, "assets", "boot", "madora-doggy.bmp"));
+                ApplyBootProfile(bootRoot, profile, Path.Combine(madoraBundle, "assets", "boot", "madora-doggy.bmp"), log);
                 InstallMadoraBootstrap(bootRoot, madoraBundle);
                 PatchFirstBoot(bootRoot, log);
                 progress(98);
@@ -229,7 +229,7 @@ namespace MadoraInstaller
             return total;
         }
 
-        private void ApplyBootProfile(string bootRoot, BootProfile profile, string madoraLogoPath)
+        private void ApplyBootProfile(string bootRoot, BootProfile profile, string madoraLogoPath, Action<string> log)
         {
             string stem = profile.Directory.TrimEnd('/');
             string ini = bootFat.ReadText(stem + "/boot.ini");
