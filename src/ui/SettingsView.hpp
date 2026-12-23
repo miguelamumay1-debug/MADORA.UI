@@ -739,19 +739,28 @@ public:
         MadoraDesignEngine::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
-        // Header is exactly one 32 px grid row.
-        drawMaterialIcon(r, iconFont, "arrow_back", 32, 16 + offsetY, th.textPrimary, a, 18);
+        // Match the Doggy demo header: small wordmark, search, and compact
+        // system status. Keep the controls on the same 8 px rhythm as Home.
+        SDL_Texture* wordmark = texCache.get(r, assetsRoot + "/icons/madora_wordmark_light.png");
+        if (!wordmark) wordmark = texCache.get(r, assetsRoot + "/boot/madora-doggy-wordmark.png");
+        if (wordmark) {
+            SDL_SetTextureAlphaMod(wordmark, static_cast<Uint8>(255.0f * a));
+            SDL_Rect logoDst{20, 7 + offsetY, 104, 18};
+            SDL_RenderCopy(r, wordmark, nullptr, &logoDst);
+            SDL_SetTextureAlphaMod(wordmark, 255);
+        } else drawText(r, fontMd, "madora", 20, 8 + offsetY, th.textPrimary, true, false, a);
+        drawText(r, fontMd, "Ajustes", 140, 8 + offsetY, th.textPrimary, true, false, a);
 
-        int sx = 56, sy = offsetY, sw = 304, sh = Grid640x480::HeaderHeight;
+        int sx = 224, sy = offsetY, sw = 208, sh = Grid640x480::HeaderHeight;
         MadoraDesignEngine::drawGridPanel(r, sx, sy, sw, sh, 16, false, th, a);
-        std::string searchTxt = searchQuery.empty() ? "Buscar en ajustes (brillo, Wi-Fi, idioma...)" : searchQuery;
+        std::string searchTxt = searchQuery.empty() ? "Buscar ajustes..." : searchQuery;
         drawMaterialIcon(r, iconFont, "search", sx + 16, sy + 16, th.textMuted, a, 17);
         drawText(r, fontSm, searchTxt, sx + 32, sy + 9, th.textMuted, false, false, a);
 
-        drawMaterialIcon(r, iconFont, "brightness_6", 392, sy + 16, th.textPrimary, a, 17);
-        drawMaterialIcon(r, iconFont, "wifi", 424, sy + 16, th.textPrimary, a, 17);
-        drawMaterialIcon(r, iconFont, "battery_full", 456, sy + 16, th.success, a, 18);
-        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 488, sy + 9, th.textPrimary, false, false, a);
+        drawMaterialIcon(r, iconFont, "notifications", 448, sy + 16, th.textMuted, a, 17);
+        drawMaterialIcon(r, iconFont, "wifi", 480, sy + 16, th.textPrimary, a, 17);
+        drawMaterialIcon(r, iconFont, "battery_full", 512, sy + 16, th.success, a, 18);
+        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 552, sy + 9, th.textPrimary, false, false, a);
         SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
         if (accountAvatar) {
             SDL_Rect avatarDst{592, sy, 32, 32};
@@ -774,9 +783,9 @@ public:
         for (int i = catStart; i < static_cast<int>(categories.size()) && i <= catStart + catVisible + 2; ++i) {
             const int y = ly + 56 + static_cast<int>(std::lround((i - categoryScroll) * motion::SettingsCategoryStep));
             const bool selected = i == selectedCat;
-            if (selected) fillRoundedRect(r, lx + 8, y + 4, lw - 16, 32, 16, {47,111,237,255}, a);
+            if (selected) fillRoundedRect(r, lx + 8, y + 4, lw - 16, 32, 16, th.focusBorder, a);
             drawTextWrapped(r, fontSm, categories[i].title, lx + 16, y + 10, lw - 32, 1,
-                            selected ? SDL_Color{255,255,255,255} : th.textPrimary, a);
+                            selected ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : th.textPrimary, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontSm, profileName.empty() ? "Jugador 1" : profileName, lx + 16, ly + lh - 28, th.textMuted, false, false, a);

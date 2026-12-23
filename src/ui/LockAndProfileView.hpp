@@ -175,8 +175,9 @@ public:
         fillRoundedRect(r, cx + 24, cy + 252, cw - 48, 1, 0, th.cardBorder, 0.45f * stepAlpha);
         MadoraDesignEngine::drawPanel(r, cx + 24, cy + 266, 128, 32, 16, false, th, stepAlpha);
         drawText(r, fontSm, "Atrás", cx + 88, cy + 282, th.textPrimary, true, true, stepAlpha);
-        fillRoundedRect(r, cx + cw - 172, cy + 266, 148, 32, 16, {47, 111, 237, 255}, stepAlpha);
-        drawText(r, fontSm, oobeStep == OOBE_STEPS - 1 ? "(A) Empezar" : "(A) Continuar", cx + cw - 98, cy + 282, {255, 255, 255, 255}, true, true, stepAlpha);
+        fillRoundedRect(r, cx + cw - 172, cy + 266, 148, 32, 16, th.focusBorder, stepAlpha);
+        const SDL_Color actionText = th.darkMode ? SDL_Color{11, 14, 23, 255} : SDL_Color{255, 255, 255, 255};
+        drawText(r, fontSm, oobeStep == OOBE_STEPS - 1 ? "(A) Empezar" : "(A) Continuar", cx + cw - 98, cy + 282, actionText, true, true, stepAlpha);
 
         // Unified Stitch footer
         const int stepCount = std::max(0, std::min(OOBE_STEPS, oobeStep + 1));

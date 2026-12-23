@@ -110,7 +110,9 @@ struct MadoraConfig {
     // UI & Appearance
     std::string transitionStyle = "Slide+Fade";
     std::string accentTint = "Sky Blue";
-    bool darkMode = false;
+    // Madora Doggy ships with the dark, low-contrast console palette shown in
+    // the new demo. Users can still switch back to the light theme in Settings.
+    bool darkMode = true;
     int accentIdx = 0;
     int bgStyleIdx = 0;
     std::string wallpaperPath;

@@ -57,16 +57,16 @@ struct ThemeColors {
     static ThemeColors dark() {
         ThemeColors d;
         d.darkMode        = true;
-        d.bgTop           = {17, 19, 27, 255};      // #11131B
-        d.bgBottom        = {12, 14, 21, 255};      // #0C0E15
-        d.gridLine        = {39, 42, 50, 255};      // #272A32
-        d.cardBg          = {29, 31, 39, 236};      // #1D1F27
-        d.cardSurface     = {39, 42, 50, 235};      // #272A32
-        d.cardBorder      = {66, 70, 84, 230};      // #424654
-        d.focusBorder     = {177, 197, 255, 255};   // #B1C5FF
-        d.textPrimary     = {225, 226, 237, 255};   // #E1E2ED
-        d.textMuted       = {194, 198, 215, 255};   // #C2C6D7
-        d.tintOverlay     = {17, 19, 27, 255};      // #11131B
+        d.bgTop           = {19, 24, 37, 255};      // #131825 · Doggy canvas
+        d.bgBottom        = {11, 14, 23, 255};      // #0B0E17
+        d.gridLine        = {37, 44, 61, 255};      // quiet divider tone
+        d.cardBg          = {27, 33, 48, 255};      // flat dark surface
+        d.cardSurface     = {36, 45, 65, 255};      // focused surface
+        d.cardBorder      = {55, 64, 84, 255};      // understated outline
+        d.focusBorder     = {143, 168, 255, 255};   // #8FA8FF · Doggy blue
+        d.textPrimary     = {238, 241, 251, 255};   // #EEF1FB
+        d.textMuted       = {153, 163, 189, 255};   // #99A3BD
+        d.tintOverlay     = {11, 14, 23, 255};      // #0B0E17
         return d;
     }
 
@@ -84,11 +84,11 @@ struct ThemeColors {
         }
 
         const SDL_Color accents[] = {
-            darkMode ? SDL_Color{177, 197, 255, 255} : SDL_Color{47, 111, 237, 255}, // Stitch Blue
-            {22, 163, 74, 255},   // Stitch Emerald
-            {242, 128, 168, 255}, // Coral
-            {158, 138, 242, 255}, // Lavender
-            {217, 119, 6, 255}    // Amber
+            darkMode ? SDL_Color{143, 168, 255, 255} : SDL_Color{47, 111, 237, 255}, // Doggy blue
+            {111, 217, 208, 255}, // Mint
+            {255, 159, 196, 255}, // Soft coral
+            {185, 155, 255, 255}, // Lavender
+            {255, 176, 0, 255}    // Warm amber
         };
         int idx = std::max(0, std::min(4, accentIdx));
         t.focusBorder = accents[idx];

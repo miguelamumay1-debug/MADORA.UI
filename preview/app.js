@@ -1,6 +1,6 @@
 const canvas=document.querySelector('#screen'),ctx=canvas.getContext('2d');
 const status=document.querySelector('#status');
-const colors={bg:'#11131b',panel:'#1d1f27',surface:'#272a32',border:'#424654',text:'#e1e2ed',muted:'#c2c6d7',accent:'#b1c5ff',blue:'#2f6fed',green:'#16a34a'};
+const colors={bg:'#131825',panel:'#1b2130',surface:'#242d41',border:'#374054',text:'#eef1fb',muted:'#99a3bd',accent:'#8fa8ff',blue:'#8fa8ff',green:'#16a36a'};
 let spec={ActiveX:128,CarouselY:184,ActiveWidth:192,ActiveHeight:128,MiniSize:96,Gap:16,SlideStiffness:1700,SlideDamping:52,SettingsLeft:16,SettingsLeftWidth:192,SettingsRight:224,SettingsRightWidth:400,SettingsTop:48,SettingsHeight:384,SettingsCategoryY:104,SettingsCategoryStep:40,SettingsOptionY:120,SettingsOptionStep:48};
 fetch('../src/ui/MotionSpec.hpp').then(r=>r.text()).then(t=>{for(const k in spec){const line=t.split('\n').find(l=>l.includes(k+' ='));if(line)spec[k]=parseFloat(line.split('=')[1]);}
  for(const line of t.split('\n')){let m=line.match(/Color_(\w+) = 0x([\da-f]+)/i);if(m)palette[m[1]]='#'+m[2]}}).catch(()=>{});
@@ -11,6 +11,7 @@ const emus=[['snes','SNES9x'],['gba','mGBA'],['nds','Nintendo DS'],['ps1','PlayS
 const palette={snes:'#604fc9',gba:'#279cc8',nds:'#4685c8',ps1:'#9c627e',psp:'#516da4',n64:'#bd7853'};
 for(const [id] of emus){load(id,'emulators/covers/'+id+'.png');load(id+'bg','emulators/backgrounds/'+id+'.png');}
 for(const n of ['home','ports','media','files','settings','profile','emulators'])load(n,'icons/icon_'+n+'.png');
+load('wordmark','icons/madora_wordmark_light.png');
 for(let i=0;i<6;i++)load('av'+i,'avatars/'+['1F60A','1F60E','1F60D','1F680','1F3AE','1F47E'][i]+'.png');
 const baseItems=[...emus.map(([id,title])=>({id,title,kind:'Emulador'})),{id:'ports',title:'PortMaster',kind:'Port'},{id:'media',title:'Multimedia',kind:'App'},{id:'files',title:'Archivos',kind:'App'},{id:'settings',title:'Ajustes',kind:'App'}];
 const categories=[
@@ -57,7 +58,7 @@ function fitImage(id,x,y,w,h){const im=assets[id];if(!im?.complete||!im.naturalW
 function items(){if(s.tab===1)return s.items.filter(i=>i.kind==='Emulador');if(s.tab===2)return s.items.filter(i=>s.settings['fav_'+i.id]);return s.items}
 function selected(){let a=items();return a[s.idx]||a[0]}
 function panel(x,y,w,h,active=false){rr(x,y,w,h,16,active?colors.surface:colors.panel,active?colors.accent:colors.border)}
-function top(){txt('12:00',16,32,18);rr(74,20,76,24,12,colors.panel,colors.border);txt('Madora',112,32,13,colors.muted,'center');txt('◉   Wi-Fi   ▰ '+s.brightness+'%',620,32,14,colors.muted,'right')}
+function top(){if(!image('wordmark',24,20,104,18))txt('madora',24,30,16,colors.text,'left',700);txt('♧',424,32,17,colors.muted,'center');txt('◉',456,32,17,colors.text,'center');txt('▰',488,32,17,colors.green,'center');txt('68%',524,32,12,colors.muted,'center',600);txt('12:00',568,32,13,colors.text,'center',600);image('av'+s.avatar,592,16,32,32,16)}
 function bottom(){rr(0,448,640,32,0,colors.bg);rr(16,452,72,24,12,colors.text);txt('MADORA',52,464,12,colors.bg,'center',600);txt('Menú',96,464,13);txt('FN + X  Buscar     SELECT / B  Ajustes     A  Seleccionar',624,464,13,colors.muted,'right')}
 function slot(n){return n===0?spec.ActiveX:n<0?spec.ActiveX+n*(spec.MiniSize+spec.Gap):spec.ActiveX+spec.ActiveWidth+spec.Gap+(n-1)*(spec.MiniSize+spec.Gap)}
 // One continuous camera drives both position and size during rapid input.
@@ -118,7 +119,7 @@ function adjust(v,d){
  if(['Brillo','Volumen','Tamaño de Continuar'].includes(v)){let n=Number(s.settings[v]??(v==='Tamaño de Continuar'?100:85));s.settings[v]=Math.max(10,Math.min(130,n+d*5))+'%';return true}
  return false;
 }
-function applyTheme(dark){Object.assign(colors,dark?{bg:'#11131b',panel:'#1d1f27',surface:'#272a32',border:'#424654',text:'#e1e2ed',muted:'#c2c6d7',accent:'#b1c5ff'}:{bg:'#faf8ff',panel:'#ffffff',surface:'#ededf8',border:'#c2c6d7',text:'#191b23',muted:'#424654',accent:'#2f6fed'});}
+function applyTheme(dark){Object.assign(colors,dark?{bg:'#131825',panel:'#1b2130',surface:'#242d41',border:'#374054',text:'#eef1fb',muted:'#99a3bd',accent:'#8fa8ff',blue:'#8fa8ff',green:'#16a36a'}:{bg:'#faf8ff',panel:'#ffffff',surface:'#ededf8',border:'#c2c6d7',text:'#191b23',muted:'#424654',accent:'#2f6fed',blue:'#2f6fed',green:'#16a34a'});}
 const storageKey='madora-virtual-v1';
 function save(){try{localStorage.setItem(storageKey,JSON.stringify({settings:s.settings,avatar:s.avatar,name:s.name,suspended:s.suspended}))}catch{}}
 try{const saved=JSON.parse(localStorage.getItem(storageKey)||'null');if(saved){Object.assign(s,saved);applyTheme(s.settings.Tema==='Claro'?false:true)}}catch{}

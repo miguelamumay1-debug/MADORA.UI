@@ -49,8 +49,8 @@ static std::string findAssetsRoot() {
 
 static std::string findFontPath(const std::string& assetsRoot, bool bold) {
     const std::vector<std::string> localCandidates = bold
-        ? std::vector<std::string>{assetsRoot + "/fonts/Agrandir-Bold.otf", assetsRoot + "/fonts/Agrandir Bold.otf", assetsRoot + "/fonts/Poppins-Bold.ttf", assetsRoot + "/fonts/madora-bold.ttf", assetsRoot + "/fonts/madora.ttf"}
-        : std::vector<std::string>{assetsRoot + "/fonts/Agrandir-Regular.otf", assetsRoot + "/fonts/Agrandir Regular.otf", assetsRoot + "/fonts/Poppins-Regular.ttf", assetsRoot + "/fonts/madora-regular.ttf", assetsRoot + "/fonts/madora.ttf"};
+        ? std::vector<std::string>{assetsRoot + "/fonts/Poppins-Bold.ttf", assetsRoot + "/fonts/Agrandir-Bold.otf", assetsRoot + "/fonts/Agrandir Bold.otf", assetsRoot + "/fonts/madora-bold.ttf", assetsRoot + "/fonts/madora.ttf"}
+        : std::vector<std::string>{assetsRoot + "/fonts/Poppins-Regular.ttf", assetsRoot + "/fonts/Agrandir-Regular.otf", assetsRoot + "/fonts/Agrandir Regular.otf", assetsRoot + "/fonts/madora-regular.ttf", assetsRoot + "/fonts/madora.ttf"};
     for (const auto& path : localCandidates) if (fs::exists(path)) return path;
     const std::vector<std::string> candidates = bold
         ? std::vector<std::string>{"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf"}

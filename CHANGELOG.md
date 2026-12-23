@@ -1,5 +1,11 @@
 # Madora Doggy
 
+## Rediseño visual Doggy
+
+- Aplica la paleta oscura Doggy y Poppins como tipografía principal, con acentos suaves y superficies planas.
+- Renueva las barras superiores de Inicio y Ajustes con marca, estado del sistema, notificaciones y perfil.
+- Alinea la selección de pestañas, ajustes y pantallas de bienvenida con el nuevo contraste del tema.
+
 ## Corrección de suspensión de ports
 
 - Mantiene identificados los ports que se desacoplan de su lanzador o crean una sesión propia.
