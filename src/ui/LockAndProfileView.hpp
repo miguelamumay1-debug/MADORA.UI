@@ -328,6 +328,7 @@ public:
             fillRoundedRect(r, continueX, continueY, continueW, continueH, continueH / 2, {47, 111, 237, 255}, alpha * intro);
             drawLockContour(continueX, continueY, continueW, continueH, continueH / 2, alpha * intro);
             drawText(r, fontMd, "Desbloquear consola con FN", 320, 266 + rise, {255, 255, 255, 255}, true, true, alpha * intro);
+            drawText(r, fontSm, "X · Cerrar juego     B · Ir a Inicio", 320, 310 + rise, th.textMuted, true, true, alpha * intro);
             if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 320, 446, th.textMuted, true, true, alpha);
             return;
         }
@@ -400,7 +401,8 @@ public:
 
     // 3DS/Switch-style prompt: "¿DESEAS SALIR DE [JUEGO]?" (Si con A, No con B)
     void renderSuspendPrompt(SDL_Renderer* r, TTF_Font* fontMd, TTF_Font* fontSm,
-                             const ThemeColors& th, const std::string& activeTitle, int availableMemoryMb) {
+                             const ThemeColors& th, const std::string& activeTitle, int availableMemoryMb,
+                             bool openingAnother = true) {
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f);
         MadoraDesignEngine::drawPanel(r, 85, 130, 470, 220, 26, true, th);
 
@@ -410,7 +412,7 @@ public:
                  320, 234, th.textMuted, true, true);
 
         MadoraDesignEngine::drawPanel(r, 130, 260, 175, 46, 23, suspendBtnIdx == 0, th);
-        drawText(r, fontSm, "(A) Cerrar y abrir nuevo", 217, 283, th.textPrimary, true, true);
+        drawText(r, fontSm, openingAnother ? "(A) Cerrar y abrir nuevo" : "(A) Cerrar juego", 217, 283, th.textPrimary, true, true);
 
         MadoraDesignEngine::drawPanel(r, 335, 260, 175, 46, 23, suspendBtnIdx == 1, th);
         drawText(r, fontSm, "(B) No", 422, 283, th.textPrimary, true, true);

@@ -1,7 +1,7 @@
 const canvas=document.querySelector('#screen'),ctx=canvas.getContext('2d');
 const status=document.querySelector('#status');
 const colors={bg:'#11131b',panel:'#1d1f27',surface:'#272a32',border:'#424654',text:'#e1e2ed',muted:'#c2c6d7',accent:'#b1c5ff',blue:'#2f6fed',green:'#16a34a'};
-let spec={ActiveX:128,CarouselY:184,ActiveWidth:192,ActiveHeight:128,MiniSize:96,Gap:16,SlideStiffness:1450,SlideDamping:72};
+let spec={ActiveX:128,CarouselY:184,ActiveWidth:192,ActiveHeight:128,MiniSize:96,Gap:16,SlideStiffness:1700,SlideDamping:52,SettingsLeft:16,SettingsLeftWidth:192,SettingsRight:224,SettingsRightWidth:400,SettingsTop:48,SettingsHeight:384,SettingsCategoryY:104,SettingsCategoryStep:40,SettingsOptionY:120,SettingsOptionStep:48};
 fetch('../src/ui/MotionSpec.hpp').then(r=>r.text()).then(t=>{for(const k in spec){const line=t.split('\n').find(l=>l.includes(k+' ='));if(line)spec[k]=parseFloat(line.split('=')[1]);}
  for(const line of t.split('\n')){let m=line.match(/Color_(\w+) = 0x([\da-f]+)/i);if(m)palette[m[1]]='#'+m[2]}}).catch(()=>{});
 const assets={},scaledAssets=new Map();
@@ -62,6 +62,7 @@ function bottom(){rr(0,448,640,32,0,colors.bg);rr(16,452,72,24,12,colors.text);t
 function slot(n){return n===0?spec.ActiveX:n<0?spec.ActiveX+n*(spec.MiniSize+spec.Gap):spec.ActiveX+spec.ActiveWidth+spec.Gap+(n-1)*(spec.MiniSize+spec.Gap)}
 // One continuous camera drives both position and size during rapid input.
 const homeMotion={pos:0,target:0,velocity:0},systemMotion={pos:0,target:0,velocity:0};
+let categoryScroll=0,optionScroll=0,lastCategory=-1,viewFade=1,viewFrom='',viewStarted=0;
 function resetMotion(m,index=0){m.pos=m.target=index;m.velocity=0;needsDraw=true}
 function advanceMotion(m,dt){
  const e=m.pos-m.target,v=m.velocity,k=spec.SlideStiffness,d=spec.SlideDamping;
@@ -74,10 +75,10 @@ function advanceMotion(m,dt){
 function wrap(n,count){return ((n%count)+count)%count}
 function cards(a,m,system=false){
  if(!a.length)return;
- const base=Math.floor(m.pos),p=m.pos-base,seen=new Set();
+ const base=Math.floor(m.pos),p=m.pos-base;
  ctx.save();ctx.beginPath();ctx.rect(16,spec.CarouselY,608,spec.ActiveHeight);ctx.clip();
  for(const n of (p<.5?[0,1,-1,2,-2,3,4,5,-3]:[1,0,2,-1,3,-2,4,5,-3])){
-  const id=wrap(base+n,a.length);if(seen.has(id))continue;seen.add(id);
+  const id=wrap(base+n,a.length);
   const x=slot(n)+(slot(n-1)-slot(n))*p;
   const shape=(n===0?1-p:0)+(n===1?p:0);
   const w=spec.MiniSize+(spec.ActiveWidth-spec.MiniSize)*shape,h=spec.MiniSize+(spec.ActiveHeight-spec.MiniSize)*shape;
@@ -104,11 +105,13 @@ function home(){top();txt('‹ L1',160,70,13,colors.muted);['Inicio','Emuladores
  carousel();let dockX=16;['Perfil','Buscar','Multimedia','Mandos','Ajustes'].forEach((v,i)=>{let active=s.dock===i,w=active?112:40;rr(dockX,424,w,40,20,active?colors.surface:colors.panel,active?colors.accent:colors.border);txt(['●','⌕','▣','✥','⚙'][i],dockX+20,444,20,active?colors.accent:colors.muted,'center');if(active)txt(v,dockX+66,444,13,colors.text,'center');dockX+=w+8});txt('A Iniciar   + Opciones',624,444,13,colors.muted,'right');}
 function list(title,rows,index,subtitle=''){top();txt(title,24,74,25,colors.text,'left',600);if(subtitle)txt(subtitle,24,100,13,colors.muted);let start=Math.max(0,index-6);ctx.save();ctx.beginPath();ctx.rect(16,116,608,324);ctx.clip();rows.slice(start,start+8).forEach((v,i)=>{let y=120+i*40,sel=start+i===index;rr(20,y,600,36,10,sel?colors.surface:colors.bg,sel?colors.accent:null);txt(v,36,y+18,16,sel?colors.text:colors.muted)});ctx.restore();bottom()}
 function settings(){let [title,opts]=categories[s.cat];if(s.cat===5)opts=emus.map(e=>e[1]+' · Emulador');top();
- panel(16,48,192,384);txt('Ajustes',32,72,20,colors.text,'left',600);
- let first=Math.max(0,s.cat-6);categories.slice(first,first+7).forEach(([name],i)=>{let active=first+i===s.cat,y=104+i*40;rr(24,y,176,32,16,active?colors.blue:colors.panel);txt(name,32,y+16,12,active?'white':colors.muted)});
- panel(224,48,400,384,s.pane);txt(title,240,72,22,colors.text,'left',600);
- txt(s.pane?'B Categorías':'A Abrir opciones',240,100,13,colors.muted);
- let start=Math.max(0,s.opt-5);opts.slice(start,start+6).forEach((v,i)=>{let y=120+i*48,sel=s.pane&&start+i===s.opt;rr(236,y,376,40,12,sel?colors.surface:colors.panel,sel?colors.accent:colors.border);txt(v,248,y+20,15);if(s.settings[v]!==undefined)txt(s.settings[v],600,y+20,12,colors.muted,'right')});bottom();}
+ panel(spec.SettingsLeft,spec.SettingsTop,spec.SettingsLeftWidth,spec.SettingsHeight);txt('Ajustes',32,72,20,colors.text,'left',600);
+ ctx.save();ctx.beginPath();ctx.rect(24,96,176,280);ctx.clip();
+ categories.forEach(([name],i)=>{let active=i===s.cat,y=spec.SettingsCategoryY+(i-categoryScroll)*spec.SettingsCategoryStep;rr(24,y,176,32,16,active?colors.blue:colors.panel);txt(name,32,y+16,12,active?'white':colors.muted)});ctx.restore();
+ panel(spec.SettingsRight,spec.SettingsTop,spec.SettingsRightWidth,spec.SettingsHeight,s.pane);txt(title,240,72,22,colors.text,'left',600);
+ txt(s.pane?'B Categorías · A Editar':'A Abrir opciones',240,100,13,colors.muted);
+ ctx.save();ctx.beginPath();ctx.rect(232,112,384,296);ctx.clip();
+ opts.forEach((v,i)=>{let y=spec.SettingsOptionY+(i-optionScroll)*spec.SettingsOptionStep,sel=s.pane&&i===s.opt;rr(236,y,376,40,12,sel?colors.surface:colors.panel,sel?colors.accent:colors.border);txt(v,248,y+20,15);if(s.settings[v]!==undefined)txt(s.settings[v],600,y+20,12,colors.muted,'right')});ctx.restore();bottom();}
 const choices={'Tema':['Claro','Oscuro'],'Color de acento':['Azul cielo','Menta','Coral','Lavanda','Ámbar'],'Fondo':['Cielo','Puro','Menta','Atardecer'],'Idioma':['Español','English'],'Zona horaria':['America/Bogota','America/Mexico_City','Europe/Madrid','UTC'],'Distorsión':['Ninguno','Ondulado','Perspectiva','Prisma'],'Color del reloj':['Grafito','Azul','Lavanda','Menta','Blanco'],'Contorno':['Suave','Fino','Marcado']};
 function adjust(v,d){
  if(choices[v]){let a=choices[v],i=a.indexOf(s.settings[v]);s.settings[v]=a[(Math.max(0,i)+d+a.length)%a.length];if(v==='Tema')applyTheme(s.settings[v]==='Oscuro');return true}
@@ -141,11 +144,11 @@ function settingAction(v){
  if(v==='Notas de la versión'){s.modal='Notas de la versión';return}
  s.settings[v]=s.settings[v]==='Activado'?'Desactivado':'Activado';
 }
-function lock(){if(s.sleep){rr(0,0,640,480,0,'#000');return}top();txt('12:00',40,115,56);txt(s.suspended?'Continuar · '+s.suspended:'Madora',40,172,18,colors.muted);rr(210,410,220,36,18,colors.panel,colors.border);txt(s.lockCount?'Pulsa FN otra vez':'Pulsa FN dos veces',320,428,16,colors.text,'center')}
+function lock(){if(s.sleep){rr(0,0,640,480,0,'#000');return}top();txt('12:00',40,115,56);txt(s.suspended?'En pausa · '+s.suspended:'Madora',40,172,18,colors.muted);rr(180,410,280,36,18,colors.panel,colors.border);txt(s.suspended?'FN Continuar · X Cerrar · B Inicio':s.lockCount?'Pulsa FN otra vez':'Pulsa FN dos veces',320,428,15,colors.text,'center')}
 function profile(){top();txt('¿Quién está jugando?',320,90,25,colors.text,'center',600);for(let i=0;i<6;i++){let x=56+i*90;rr(x,154,72,72,36,colors.panel,i===s.avatar?colors.accent:colors.border);image('av'+i,x+6,160,60,60,30);txt(i===s.avatar?s.name:'Perfil '+(i+1),x+36,250,13,colors.muted,'center')}bottom()}
 function oobe(){top();let i=s.oobe;txt('Configuración inicial · '+(i+1)+'/13',24,72,16,colors.accent);panel(40,104,560,300);txt(setup[i],72,156,28,colors.text,'left',600);txt(i===1?'Elige tu imagen con izquierda y derecha':i===2?s.name:'A para continuar · B para volver',72,210,16,colors.muted);image('av'+s.avatar,430,154,120,120,60);bottom()}
 function game(){rr(0,0,640,480,0,'#182337');txt(s.game||'Juego',320,160,32,colors.text,'center',600);txt('Sesión virtual',320,208,16,colors.muted,'center');txt('FN · Suspender     FN + START · Cerrar',320,420,16,colors.muted,'center')}
-function overlay(){if(!s.modal)return;rr(0,0,640,480,0,'#090c16bb');panel(76,108,488,264,true);txt(s.modal,104,144,23,colors.text,'left',600);let lines=s.modal==='Notificaciones'?s.notifications:s.modal==='Buscar'?['Buscar en la biblioteca',s.search||'Usa X para escribir']:s.modal==='Emulador'?[s.editSystem,'Núcleo: '+(s.settings['core_'+s.editSystem]||'Predeterminado'),'Izquierda / derecha para cambiar','B para volver']:s.modal==='PIN'?['Introduce un PIN de prueba','A para confirmar · B para volver']:s.modal==='Sesión suspendida'?['Continuar','Cerrar sesión']:s.modal==='Actualización'?['Comprobación virtual completada','A para volver']:['A para confirmar · B para volver'];
+function overlay(){if(!s.modal)return;rr(0,0,640,480,0,'#090c16bb');panel(76,108,488,264,true);txt(s.modal,104,144,23,colors.text,'left',600);let lines=s.modal==='Notificaciones'?s.notifications:s.modal==='Buscar'?['Buscar en la biblioteca',s.search||'Usa X para escribir']:s.modal==='Emulador'?[s.editSystem,'Núcleo: '+(s.settings['core_'+s.editSystem]||'Predeterminado'),'Izquierda / derecha para cambiar','B para volver']:s.modal==='PIN'?['Introduce un PIN de prueba','A para confirmar · B para volver']:s.modal==='Cerrar juego'||s.modal==='Cerrar juego anterior'?['La sesión pausada se cerrará.','A para cerrar · B para cancelar']:s.modal==='Sesión suspendida'?['Continuar','Cerrar sesión']:s.modal==='Actualización'?['Comprobación virtual completada','A para volver']:['A para confirmar · B para volver'];
  lines.slice(0,5).forEach((v,i)=>txt(v,104,190+i*30,16,colors.muted));}
 function roms(){return [1,2,3].map(n=>({id:s.system.id+'_rom_'+n,title:'Juego de ejemplo '+n,kind:'Juego'}))}
 function systemView(){
@@ -162,24 +165,41 @@ function background(){let id=s.screen==='home'?selected()?.id:s.screen==='system
  layer(oldBg,1-bgBlend);layer(bgId,bgBlend);if(bgBlend>=1)oldBg='';if(bgId||oldBg){ctx.save();ctx.globalAlpha=.45;rr(0,0,640,480,0,colors.bg);ctx.restore()}}
 function draw(){rr(0,0,640,480,0,colors.bg);background();if(s.screen==='home')home();else if(s.screen==='settings')settings();else if(s.screen==='lock')lock();else if(s.screen==='profile')profile();else if(s.screen==='oobe')oobe();else if(s.screen==='game')game();else if(s.screen==='system')systemView();else if(s.screen==='files')list('Archivos',['Biblioteca','Imágenes','Música','Vídeos','EASYROMS'],s.files);else if(s.screen==='media')list('Multimedia',['Música','Imágenes','Vídeos','Reproducir','Siguiente pista'],s.media);else if(s.screen==='drawer')list('Biblioteca',s.items.map(i=>i.title),s.idx);overlay();if(s.enabledFps){rr(568,450,68,24,12,colors.panel);txt(Math.round(s.fps||60)+' FPS',602,462,11,colors.muted,'center')}}
 function move(d){let a=items();if(!a.length)return;s.idx=wrap(s.idx+d,a.length);homeMotion.target+=d;needsDraw=true}
-function back(){if(s.modal){s.modal='';return}if(s.screen==='settings'&&s.pane){s.pane=false;return}if(s.screen==='oobe'&&s.oobe>0){s.oobe--;return}if(s.screen==='game'){s.modal='Sesión suspendida';return}s.screen='home';s.pane=false;}
-function launch(){let it=selected();if(!it)return;if(s.suspended===it.title||s.suspended===it.id){s.game=it.title;s.screen='game';return}if(it.id==='settings'){s.screen='settings';s.cat=0;s.pane=false}else if(it.id==='media'){s.screen='media';s.media=0}else if(it.id==='files'){s.screen='files';s.files=0}else if(it.kind==='Emulador'){s.system=it;s.screen='system';s.rom=0;resetMotion(systemMotion)}else{s.game=it.title;s.screen='game';s.suspended=''}}
-function press(k){try{handlePress(k)}finally{needsDraw=true;save()}}
-function handlePress(k){if(k==='FN'){s.fn=!s.fn;if(s.screen==='lock'){if(++s.lockCount>=2){s.screen='home';s.lockCount=0;s.fn=false}}else if(s.screen==='game'){s.suspended=s.game;s.screen='home';s.fn=false}return}
- if(k==='FNStart'||(k==='Start'&&s.fn)){if(s.screen==='game'){s.screen='home';s.suspended='';s.game=''}s.fn=false;return}
+function back(){if(s.modal){s.modal='';return}if(s.screen==='settings'&&s.pane){s.pane=false;return}if(s.screen==='oobe'&&s.oobe>0){s.oobe--;return}if(s.screen==='game'){s.suspended=s.game;s.screen='lock';return}s.screen='home';s.pane=false;}
+function startGame(title){
+ if(s.suspended&&s.suspended!==title){s.queuedGame=title;s.modal='Cerrar juego anterior';return}
+ s.game=title;s.screen='game';s.suspended='';
+}
+function launch(){let it=selected();if(!it)return;if(it.id==='settings'){s.screen='settings';s.cat=0;s.pane=false}else if(it.id==='media'){s.screen='media';s.media=0}else if(it.id==='files'){s.screen='files';s.files=0}else if(it.kind==='Emulador'){s.system=it;s.screen='system';s.rom=0;resetMotion(systemMotion)}else startGame(it.title)}
+const previousView=document.createElement('canvas');previousView.width=640;previousView.height=480;
+const previousCtx=previousView.getContext('2d');
+function press(k){
+ const oldScreen=s.screen;
+ previousCtx.drawImage(canvas,0,0);
+ try{handlePress(k)}finally{
+  if(oldScreen!==s.screen){viewFade=0;viewFrom=oldScreen}
+  needsDraw=true;save()
+ }
+}
+function handlePress(k){if(k==='FN'){s.fn=!s.fn;if(s.screen==='lock'){if(s.suspended){s.game=s.suspended;s.screen='game';s.fn=false}else if(++s.lockCount>=2){s.screen='home';s.lockCount=0;s.fn=false}}else if(s.screen==='game'){s.suspended=s.game;s.screen='lock';s.fn=false}return}
+ if(k==='FNStart'||(k==='Start'&&s.fn)){if(s.screen==='game'||s.screen==='lock'){s.screen='home';s.suspended='';s.game=''}s.fn=false;return}
  if(k==='Power'){s.sleep=!s.sleep;if(s.sleep){s.screen='lock';s.lockCount=0}else{s.screen='lock'}return}
  if(k==='FNX'||(k==='X'&&s.fn)){s.fn=false;openEntry('Buscar',s.search);return}
  if(k==='FNR3'){s.fn=false;let a=document.createElement('a');a.download='madora-captura.png';a.href=canvas.toDataURL();a.click();return}
  if(k==='R2'){s.modal='Notificaciones';return}
+ if(s.modal==='Cerrar juego'||s.modal==='Cerrar juego anterior'){
+  if(k==='A'){const next=s.queuedGame;s.suspended='';s.game='';s.queuedGame='';s.modal='';if(next)startGame(next);else s.screen='home'}
+  else if(k==='B'){s.queuedGame='';s.modal=''}return
+ }
  if(s.modal){if(s.modal==='Emulador'&&(k==='Left'||k==='Right')){let cores=['Predeterminado','RetroArch','Alternativo'],id='core_'+s.editSystem,n=cores.indexOf(s.settings[id]);s.settings[id]=cores[(Math.max(0,n)+(k==='Right'?1:2))%3];return}
  if(k==='B'||k==='A'){if(s.modal==='Sesión suspendida'&&k==='A'){s.suspended=s.game;s.screen='home'}if(s.modal==='Restablecer interfaz'&&k==='A')reset();s.modal=''}else if(s.modal==='Buscar'&&k==='X'){let q=prompt('Buscar juego o app',s.search);if(q!==null){s.search=q;s.tab=0;let n=items().findIndex(i=>i.title.toLowerCase().includes(q.toLowerCase()));if(n>=0){s.idx=n;s.previous=n;s.progress=1;s.screen='home';s.modal=''}else s.notifications.unshift('No se encontraron resultados para '+q)}}return}
- if(s.screen==='lock'){return}
+ if(s.screen==='lock'){if(s.suspended&&k==='X')s.modal='Cerrar juego';else if(s.suspended&&k==='B')s.screen='home';else if(s.suspended&&k==='A'){s.game=s.suspended;s.screen='game'}return}
  if(k==='B'){back();return}
  if(s.screen==='lock'){if(k==='A'||k==='Start'){s.screen='home'}return}
  if(s.screen==='oobe'){if(k==='Left'||k==='Right')s.avatar=(s.avatar+(k==='Right'?1:5))%6;else if(k==='A'||k==='Start'){if(s.oobe===12)s.screen='home';else s.oobe++}return}
  if(s.screen==='game'){if(k==='Start'&&s.fn){s.screen='home';s.suspended='';s.fn=false}return}
  if(s.screen==='profile'){if(k==='Left'||k==='Right')s.avatar=(s.avatar+(k==='Right'?1:5))%6;else if(k==='A')s.screen='home';return}
- if(s.screen==='system'){if(k==='Left'||k==='Right'){let d=k==='Right'?1:-1;s.rom=wrap(s.rom+d,3);systemMotion.target+=d}else if(k==='A'){s.game=roms()[s.rom].title;s.screen='game'}return}
+ if(s.screen==='system'){if(k==='Left'||k==='Right'){let d=k==='Right'?1:-1;s.rom=wrap(s.rom+d,3);systemMotion.target+=d}else if(k==='A')startGame(s.system.title+' · '+roms()[s.rom].title);return}
  if(s.screen==='settings'){if(k==='Up'||k==='Down'){let d=k==='Down'?1:-1;if(s.pane)s.opt=Math.max(0,Math.min((s.cat===5?emus.length:categories[s.cat][1].length)-1,s.opt+d));else s.cat=(s.cat+d+categories.length)%categories.length;return}
  if(s.pane&&(k==='Left'||k==='Right')){let v=(s.cat===5?emus.map(e=>e[1]):categories[s.cat][1])[s.opt];if(adjust(v,k==='Right'?1:-1))return;if(k==='Right')return;s.pane=false;return}
  if(k==='Left'&&s.pane){s.pane=false;return}if(k==='Right'||k==='A'){if(!s.pane){s.pane=true;s.opt=0;return}let v=(s.cat===5?emus.map(e=>e[1]):categories[s.cat][1])[s.opt];settingAction(v);return}}
@@ -206,7 +226,18 @@ function frame(now){
  const dt=Math.min(.05,raw/1000);
  const moving=advanceMotion(homeMotion,dt)|advanceMotion(systemMotion,dt);
  if(bgBlend<1){bgBlend=Math.min(1,bgBlend+dt*12);needsDraw=true}
- if(moving||needsDraw){needsDraw=false;draw()}
+ if(lastCategory!==s.cat){lastCategory=s.cat;optionScroll=0}
+ const k=1-Math.exp(-24*dt),catGoal=Math.max(0,s.cat-6),optGoal=Math.max(0,s.opt-5);
+ if(s.screen==='settings'){
+  if(Math.abs(categoryScroll-catGoal)>.001||Math.abs(optionScroll-optGoal)>.001){
+   categoryScroll+=(catGoal-categoryScroll)*k;optionScroll+=(optGoal-optionScroll)*k;needsDraw=true;
+  }
+ }
+ if(viewFade<1){viewFade=Math.min(1,viewFade+dt*6.25);needsDraw=true}
+ if(moving||needsDraw){
+  needsDraw=false;draw();
+  if(viewFade<1){ctx.save();ctx.globalAlpha=1-(1-Math.pow(1-viewFade,3));ctx.drawImage(previousView,0,0);ctx.restore()}
+ }
  if(now-lastStatus>500){const label='Vista virtual · '+Math.round(s.fps)+' FPS';if(status.textContent!==label){status.textContent=label;if(s.enabledFps)needsDraw=true}lastStatus=now}
  requestAnimationFrame(frame);
 }

@@ -1,5 +1,12 @@
 # Madora OS 3 PITAYA
 
+## Sesiones y movimiento
+
+- Permite cerrar un juego suspendido con X desde la pantalla de bloqueo y confirmar el cierre.
+- Limpia la solicitud de apertura al cancelarla y conserva el seguimiento de procesos hijos.
+- Añade rebote al carrusel infinito y desplazamiento animado en Ajustes.
+- Alinea la biblioteca del emulador y sus fondos con la vista virtual.
+
 ## Fluidez del carrusel y biblioteca
 
 - Sincroniza desplazamiento y tamaño con una cámara continua que conserva velocidad al cambiar de dirección.

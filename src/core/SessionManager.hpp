@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <unordered_set>
+#include <unordered_map>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -32,6 +33,7 @@ struct SessionProcInfo {
     int pgid = 0;
     int sid = 0;
     char state = '?';
+    unsigned long long startTime = 0;
 };
 
 class SessionManager {
@@ -91,11 +93,25 @@ public:
                 info.pgid = static_cast<int>(pgid);
                 info.sid = static_cast<int>(sid);
                 info.state = state;
+                // /proc/[pid]/stat field 22 identifies this particular process
+                // even if the numeric PID is later reused.
+                std::string field;
+                for (int n = 7; n <= 22 && fields >> field; ++n) {
+                    if (n == 22) {
+                        try { info.startTime = std::stoull(field); } catch (...) {}
+                    }
+                }
                 all.push_back(info);
             }
         }
         return all;
     }
+
+    static std::unordered_map<pid_t, std::unordered_map<int, unsigned long long>>& rememberedSessions() {
+        static std::unordered_map<pid_t, std::unordered_map<int, unsigned long long>> sessions;
+        return sessions;
+    }
+    static void forgetSession(pid_t id) { rememberedSessions().erase(id); }
 
     // Finds every process belonging to the game session, including descendants
     // that changed process group or session.
@@ -104,9 +120,19 @@ public:
         if (sessionId <= 1) return matched;
         const auto all = scanAllProcs();
         std::unordered_set<int> tracked;
-        tracked.insert(static_cast<int>(sessionId));
+        auto& remembered = rememberedSessions()[sessionId];
+        bool leaderReused = false;
+        auto leader = remembered.find(static_cast<int>(sessionId));
+        for (const auto& p : all)
+            if (p.pid == sessionId && leader != remembered.end() && leader->second != p.startTime)
+                leaderReused = true;
         for (const auto& p : all) {
-            if (p.sid == sessionId || p.pgid == sessionId || p.pid == sessionId) {
+            auto it = remembered.find(p.pid);
+            if (it != remembered.end() && it->second == p.startTime && p.startTime)
+                tracked.insert(p.pid);
+        }
+        for (const auto& p : all) {
+            if (!leaderReused && (p.sid == sessionId || p.pgid == sessionId || p.pid == sessionId)) {
                 tracked.insert(p.pid);
             }
         }
@@ -121,7 +147,10 @@ public:
             }
         }
         for (const auto& p : all) {
-            if (tracked.count(p.pid)) matched.push_back(p);
+            if (tracked.count(p.pid)) {
+                matched.push_back(p);
+                if (p.startTime) remembered[p.pid] = p.startTime;
+            }
         }
         return matched;
     }
@@ -169,15 +198,10 @@ public:
             if (allStopped) return true;
             usleep(20000);
         }
-        const auto finalTree = listSessionTree(sessionId);
-        bool anyLive = false;
-        bool anyStopped = false;
-        for (const auto& p : finalTree) {
-            if (!isLiveState(p.state)) continue;
-            anyLive = true;
-            if (isStoppedState(p.state)) anyStopped = true;
-        }
-        return anyLive && anyStopped;
+        // A partial stop can leave a port frozen while the UI believes it
+        // failed to suspend. Roll back every stopped child on failure.
+        signalSessionTree(sessionId, SIGCONT);
+        return false;
     }
 
     static bool resumeSession(pid_t sessionId) {
@@ -211,24 +235,39 @@ public:
 
     static bool terminateSession(pid_t sessionId) {
         if (sessionId <= 1) return false;
-        // Wake stopped processes first so SIGTERM can flush SRAM/saves cleanly.
-        signalSessionTree(sessionId, SIGCONT);
-        usleep(10000);
-        signalSessionTree(sessionId, SIGTERM);
-        for (int attempt = 0; attempt < 32; ++attempt) {
-            if (!isSessionAlive(sessionId)) break;
-            usleep(25000);
-        }
-        if (isSessionAlive(sessionId)) {
-            signalSessionTree(sessionId, SIGKILL);
-            for (int attempt = 0; attempt < 40; ++attempt) {
-                if (!isSessionAlive(sessionId)) break;
-                usleep(10000);
+        // Keep identities for descendants that detach or get reparented when
+        // the launch script exits. Never signal a reused PID.
+        std::unordered_map<int, unsigned long long> tracked;
+        auto refresh = [&]() {
+            for (const auto& p : listSessionTree(sessionId))
+                if (p.startTime && p.pid != getpid()) tracked[p.pid] = p.startTime;
+            std::vector<int> live;
+            for (const auto& p : scanAllProcs()) {
+                auto it = tracked.find(p.pid);
+                if (it != tracked.end() && it->second == p.startTime && isLiveState(p.state))
+                    live.push_back(p.pid);
             }
+            return live;
+        };
+        auto live = refresh();
+        for (int pid : live) kill(pid, SIGSTOP);
+        live = refresh();
+        // Resume first so save handlers can run, then request a clean exit.
+        for (int pid : live) kill(pid, SIGCONT);
+        for (int pid : live) kill(pid, SIGTERM);
+        for (int attempt = 0; attempt < 40 && !live.empty(); ++attempt) {
+            usleep(25000);
+            live = refresh();
+        }
+        for (int pid : live) kill(pid, SIGKILL);
+        for (int attempt = 0; attempt < 40 && !live.empty(); ++attempt) {
+            usleep(10000);
+            live = refresh();
         }
         int status = 0;
         while (waitpid(sessionId, &status, WNOHANG) < 0 && errno == EINTR) {}
-        return !isSessionAlive(sessionId);
+        if (live.empty()) forgetSession(sessionId);
+        return live.empty();
     }
 
     static SDL_Surface* captureFramebufferSurface(pid_t sessionId, std::string& outTempPath) {

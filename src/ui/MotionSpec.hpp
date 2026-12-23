@@ -9,8 +9,18 @@ inline constexpr int ActiveWidth = 192;
 inline constexpr int ActiveHeight = 128;
 inline constexpr int MiniSize = 96;
 inline constexpr int Gap = 16;
-inline constexpr float SlideStiffness = 1450.0f;
-inline constexpr float SlideDamping = 72.0f;
+inline constexpr float SlideStiffness = 1700.0f;
+inline constexpr float SlideDamping = 52.0f;
+inline constexpr int SettingsLeft = 16;
+inline constexpr int SettingsLeftWidth = 192;
+inline constexpr int SettingsRight = 224;
+inline constexpr int SettingsRightWidth = 400;
+inline constexpr int SettingsTop = 48;
+inline constexpr int SettingsHeight = 384;
+inline constexpr int SettingsCategoryY = 104;
+inline constexpr int SettingsCategoryStep = 40;
+inline constexpr int SettingsOptionY = 120;
+inline constexpr int SettingsOptionStep = 48;
 // Continuous selection camera. Retargeting preserves velocity.
 struct CarouselMotion {
     float position = 0.0f;

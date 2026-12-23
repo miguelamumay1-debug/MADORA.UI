@@ -470,6 +470,8 @@ int main(int argc, char* argv[]) {
     std::vector<AppItem> currentRoms;
     std::vector<AppItem> currentFolderItems;
     std::string currentEmuTitle;
+    std::string currentEmuBackground;
+    std::string currentEmuIcon;
     std::string currentFolderTitle;
     int activeFolderIdx = -1;
     int pickerCursor = 0;
@@ -517,6 +519,9 @@ int main(int argc, char* argv[]) {
     ScreenState queuedReturnState = ScreenState::Home;
 
     auto clearSuspendedState = [&]() {
+#ifdef __linux__
+        if (suspendedPid > 0) SessionManager::forgetSession(suspendedPid);
+#endif
         if (suspendedFrameTex) {
             SDL_DestroyTexture(suspendedFrameTex);
             suspendedFrameTex = nullptr;
@@ -948,10 +953,10 @@ int main(int argc, char* argv[]) {
         if (state == ScreenState::AppsDrawer) {
             transitionFromX = 42.0f;
             transitionFromY = static_cast<float>(129 + appsDrawerIdx * 50 - home.drawerScrollY.current);
-        } else if (state == ScreenState::Home) {
-            // The selected library cover is always the featured 192x128 tile at (16,72).
-            transitionFromX = 112.0f;
-            transitionFromY = 136.0f;
+        } else if (state == ScreenState::Home || state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) {
+            // The shared carousel keeps the focused cover at the same anchor.
+            transitionFromX = motion::ActiveX + motion::ActiveWidth / 2.0f;
+            transitionFromY = motion::CarouselY + motion::ActiveHeight / 2.0f;
         } else {
             const auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
             auto it = std::find_if(visible.begin(), visible.end(), [&](const AppItem& candidate) { return candidate.id == item.id; });
@@ -1116,6 +1121,12 @@ int main(int argc, char* argv[]) {
 
     auto requestGameLaunch = [&](const AppItem& item, bool isRom, ScreenState retState) {
         AppItem launchItem = item;
+        // Resuming does not require rediscovering the ROM or its launcher.
+        // A removable drive or changed core must not block an existing session.
+        if (suspendedPid > 0 && !item.id.empty() && item.id == suspendedId) {
+            resumeSuspendedGame();
+            return;
+        }
         // ROM rows may have been cached before the user changed the selected
         // emulator. Resolve the command from the current saved setting at the
         // last possible moment, so every launch uses the choice shown in Settings.
@@ -1729,7 +1740,13 @@ int main(int argc, char* argv[]) {
 
             if (state == ScreenState::Lockscreen) {
                 if (suspendedPid > 0) {
-                    if (act == NavAction::FunctionTap || act == NavAction::A) {
+                    if (act == NavAction::X) {
+                        queuedLaunchItem = AppItem{};
+                        queuedIsRom = false;
+                        queuedReturnState = ScreenState::Home;
+                        lockView.suspendBtnIdx = 0;
+                        state = ScreenState::SuspendPrompt;
+                    } else if (act == NavAction::FunctionTap || act == NavAction::A) {
                         resumeSuspendedGame();
                     } else if (act == NavAction::B) {
                         subPopup.active = false;
@@ -1849,23 +1866,32 @@ int main(int argc, char* argv[]) {
                         }
 #endif
                         clearSuspendedState();
-                        if (!queuedLaunchItem.id.empty() || !queuedLaunchItem.launchCmd.empty()) {
-                            requestGameLaunch(queuedLaunchItem, queuedIsRom, queuedReturnState);
+                        audio.init(assetsRoot, cfg.romsRoot);
+                        audio.setMasterVolume(cfg.systemVolume);
+                        audio.setBgmEnabled(cfg.bgmEnabled);
+                        audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                        const AppItem next = queuedLaunchItem;
+                        const bool nextIsRom = queuedIsRom;
+                        const ScreenState nextState = queuedReturnState;
+                        queuedLaunchItem = AppItem{};
+                        queuedIsRom = false;
+                        if (!next.id.empty() || !next.launchCmd.empty()) {
+                            requestGameLaunch(next, nextIsRom, nextState);
                         } else {
-                            audio.init(assetsRoot, cfg.romsRoot);
-                            audio.setMasterVolume(cfg.systemVolume);
-                            audio.setBgmEnabled(cfg.bgmEnabled);
-                            audio.setSfxEnabled(cfg.uiSoundsEnabled);
                             audio.resumeBgm();
                             audio.play("select");
                             state = ScreenState::Home;
                         }
                     } else {
                         audio.play("back");
+                        queuedLaunchItem = AppItem{};
+                        queuedIsRom = false;
                         state = queuedReturnState;
                     }
                 } else if (act == NavAction::B) {
                     audio.play("back");
+                    queuedLaunchItem = AppItem{};
+                    queuedIsRom = false;
                     state = queuedReturnState;
                 }
                 continue;
@@ -2015,6 +2041,8 @@ int main(int argc, char* argv[]) {
                     else {
                         if (item.kind == ItemKind::EmulatorSystem) {
                             currentEmuTitle = item.title;
+                            currentEmuBackground = item.bgPath;
+                            currentEmuIcon = item.iconPath;
                             currentRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, item.systemId, assetsRoot, cfg.preferences);
                             home.selectedIdx = 0;
                             home.scrollX.snap(0.0f);
@@ -2050,12 +2078,12 @@ int main(int argc, char* argv[]) {
                 int count = static_cast<int>(listRef.size());
                 switch (act) {
                     case NavAction::Left:
-                        if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
+                        if (count > 0) { home.selectedIdx = (home.selectedIdx - 1 + count) % count; home.hintCarouselStep(-1); }
                         home.ensureVisible(home.selectedIdx, count);
                         audio.play("move");
                         break;
                     case NavAction::Right:
-                        if (count > 0) home.selectedIdx = (home.selectedIdx + 1) % count;
+                        if (count > 0) { home.selectedIdx = (home.selectedIdx + 1) % count; home.hintCarouselStep(1); }
                         home.ensureVisible(home.selectedIdx, count);
                         audio.play("move");
                         break;
@@ -2182,7 +2210,7 @@ int main(int argc, char* argv[]) {
                         } else if (home.dockIdx != -1) {
                             home.dockIdx = (home.dockIdx - 1 + 4) % 4;
                         } else if (!home.profileFocus) {
-                            if (count > 0) home.selectedIdx = (home.selectedIdx - 1 + count) % count;
+                            if (count > 0) { home.selectedIdx = (home.selectedIdx - 1 + count) % count; home.hintCarouselStep(-1); }
                             home.ensureVisible(home.selectedIdx, count);
                         }
                         audio.play("move");
@@ -2198,7 +2226,7 @@ int main(int argc, char* argv[]) {
                         } else if (home.profileFocus) {
                             home.profileFocus = 0;
                         } else {
-                            if (count > 0) home.selectedIdx = (home.selectedIdx + 1) % count;
+                            if (count > 0) { home.selectedIdx = (home.selectedIdx + 1) % count; home.hintCarouselStep(1); }
                             home.ensureVisible(home.selectedIdx, count);
                         }
                         audio.play("move");
@@ -2411,6 +2439,8 @@ int main(int argc, char* argv[]) {
                             } else if (chosen.kind == ItemKind::EmulatorSystem) {
                                 audio.play("select");
                                 currentEmuTitle = chosen.title;
+                                currentEmuBackground = chosen.bgPath;
+                                currentEmuIcon = chosen.iconPath;
                                 currentRoms = EmulatorManager::scanSystemRoms(cfg.romsRoot, chosen.systemId, assetsRoot, cfg.preferences);
                                 home.selectedIdx = 0;
                                 home.scrollX.snap(0.0f);
@@ -2727,6 +2757,8 @@ int main(int argc, char* argv[]) {
                         _exit(127);
                     } else if (pid > 0) {
                         suspendedPid = pid;
+                        // Record the launcher before it can exit or detach its children.
+                        SessionManager::listSessionTree(pid);
                         suspendedId = pendingLaunchId;
                         suspendedTitle = pendingLaunchTitle;
                         SessionManager::logEvent(cfg.romsRoot, "START", "Launched title=\"" + suspendedTitle + "\" id=\"" + suspendedId + "\" session=" + std::to_string(pid));
@@ -2825,6 +2857,7 @@ int main(int argc, char* argv[]) {
         home.scraperProgressPercent = settings.scraperProgressPercent;
         subPopup.update(dt);
         settings.anim.update(dt);
+        settings.updateMotion(dt);
         filesView.anim.update(dt);
         musicView.anim.update(dt);
         keyboard.anim.update(dt);
@@ -2907,12 +2940,24 @@ int main(int argc, char* argv[]) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, a);
                 MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
+                if (state == ScreenState::EmulatorGames && !currentEmuBackground.empty()) {
+                    SDL_Texture* background = texCache.getBlurred(renderer, currentEmuBackground, 160);
+                    if (background) {
+                        SDL_SetTextureAlphaMod(background, 195);
+                        SDL_Rect dst{-24, 0, 688, 480};
+                        SDL_RenderCopy(renderer, background, nullptr, &dst);
+                        SDL_SetTextureAlphaMod(background, 255);
+                    }
+                }
                 home.renderDynamicBackground(renderer, texCache, theme);
                 const std::string& hdr = (state == ScreenState::EmulatorGames) ? currentEmuTitle : currentFolderTitle;
                 const auto& itemsRef = (state == ScreenState::EmulatorGames) ? currentRoms : currentFolderItems;
-                drawText(renderer, fontLg, hdr, 32, 62, theme.textPrimary, false, false, a);
-                drawText(renderer, fontSm, "Y: Pin   ·   B: Back", 460, 70, theme.textMuted, false, false, a);
-                home.renderHorizontalCarousel(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, itemsRef, motion::CarouselY);
+                drawText(renderer, fontSm, state == ScreenState::EmulatorGames ? "Emuladores" : "Biblioteca", 16, 76, theme.focusBorder, false, true, a);
+                drawText(renderer, fontLg, hdr, 16, 108, theme.textPrimary, false, true, a);
+                home.renderHorizontalCarousel(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, itemsRef,
+                                              motion::CarouselY, state == ScreenState::EmulatorGames ? currentEmuIcon : "");
+                if (a < 0.999f)
+                    fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, (1.0f - a) * 0.65f);
             }
 
             if (state == ScreenState::FolderPicker && activeFolderIdx >= 0 && activeFolderIdx < (int)cfg.folders.size()) {
@@ -2977,7 +3022,8 @@ int main(int argc, char* argv[]) {
             }
             if (state == ScreenState::SuspendPrompt) {
                 lockView.renderSuspendPrompt(renderer, fontMd, fontSm, theme, suspendedTitle,
-                                             SystemBackend::getAvailableMemoryMB());
+                                             SystemBackend::getAvailableMemoryMB(),
+                                             !queuedLaunchItem.id.empty() || !queuedLaunchItem.launchCmd.empty());
             }
             if (keyboard.anim.active) {
                 keyboard.render(renderer, fontMd, fontSm, theme);
@@ -3037,9 +3083,9 @@ int main(int argc, char* argv[]) {
             SDL_Texture* motionIcon = iconPath.empty() ? nullptr : texCache.getRounded(renderer, iconPath, 0.20f);
             if (motionIcon) {
                 const float travel = entering ? p : (1.0f - p);
-                const float fx = transitionFromX + (320.0f - transitionFromX) * travel;
-                const float fy = transitionFromY + (220.0f - transitionFromY) * travel;
-                const float size = 48.0f + 12.0f * travel;
+                const float fx = transitionFromX;
+                const float fy = transitionFromY;
+                const float size = 96.0f + 8.0f * travel;
                 const int side = static_cast<int>(size);
                 const Uint8 iconAlpha = static_cast<Uint8>(std::max(0.0f, std::min(255.0f,
                     (entering ? (1.0f - p) : p) * 142.0f)));

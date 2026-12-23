@@ -45,6 +45,8 @@ public:
     int carouselFromIndex = -1;
     motion::CarouselMotion carouselCamera;
     std::string carouselListKey;
+    int carouselStepHint = 0;
+    void hintCarouselStep(int direction) { carouselStepHint = direction; }
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
     float dockExpansion[5]{};
@@ -169,11 +171,17 @@ public:
             const int currentTarget = static_cast<int>(std::lround(carouselCamera.target));
             int currentIndex = ((currentTarget % itemCount) + itemCount) % itemCount;
             int step = selectedIdx - currentIndex;
-            if (step > itemCount / 2) step -= itemCount;
-            if (step < -itemCount / 2) step += itemCount;
+            if (carouselStepHint != 0 && itemCount > 1 &&
+                ((currentIndex + carouselStepHint + itemCount) % itemCount) == selectedIdx)
+                step = carouselStepHint;
+            else {
+                if (step > itemCount / 2) step -= itemCount;
+                if (step < -itemCount / 2) step += itemCount;
+            }
             carouselCamera.target += static_cast<float>(step);
             carouselCamera.update(dt);
         }
+        carouselStepHint = 0;
         if (oldBgFade.current <= 0.01f && oldBgFade.target <= 0.0f) previousBgPath.clear();
 
         // Dynamic background crossfade when focused card changes
@@ -335,7 +343,8 @@ public:
 
     // The library uses the same geometry and camera as Home.
     void renderHorizontalCarousel(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
-                                  const ThemeColors& th, const std::vector<AppItem>& items, int baseY) {
+                                  const ThemeColors& th, const std::vector<AppItem>& items, int baseY,
+                                  const std::string& fallbackIcon = "") {
         if (items.empty()) {
             drawText(r, fontMd, "No hay juegos en esta biblioteca", 32, baseY + 64, th.textMuted);
             return;
@@ -346,16 +355,13 @@ public:
         drawText(r, fontTitle, items[selected].title, 16, 152, th.textPrimary);
         const SDL_Rect clip{16, baseY, 608, motion::ActiveHeight};
         SDL_RenderSetClipRect(r, &clip);
-        std::vector<int> drawn;
         const int nearStart[] = {0, 1, -1, 2, -2, 3, 4, 5, -3};
         const int nearEnd[] = {1, 0, 2, -1, 3, -2, 4, 5, -3};
         const int* offsets = fraction < 0.5f ? nearStart : nearEnd;
         const int count = static_cast<int>(items.size());
-        for (int i = 0; i < 9; ++i) {
+        for (int i = 0; i < 8; ++i) {
             const int slot = offsets[i];
             const int index = ((base + slot) % count + count) % count;
-            if (std::find(drawn.begin(), drawn.end(), index) != drawn.end()) continue;
-            drawn.push_back(index);
             const auto g = motion::cardAt(slot, fraction, baseY);
             if (g.x + g.w < 16 || g.x > 624) continue;
             const SDL_Rect card{static_cast<int>(std::lround(g.x)), static_cast<int>(std::lround(g.y)),
@@ -364,6 +370,7 @@ public:
             MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, index == selected, th);
             SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 160);
             if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 160);
+            if (!art && !fallbackIcon.empty()) art = texCache.getRounded(r, fallbackIcon, 0.0625f, 160);
             if (art) {
                 SDL_SetTextureAlphaMod(art, 255);
                 SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
@@ -448,13 +455,10 @@ public:
             const int nearStart[] = {0, 1, -1, 2, -2, 3, 4, 5, -3};
             const int nearEnd[] = {1, 0, 2, -1, 3, -2, 4, 5, -3};
             const int* offsets = fraction < 0.5f ? nearStart : nearEnd;
-            std::vector<int> drawnIndices;
-            for (int i = 0; i < 9; ++i) {
+            for (int i = 0; i < 8; ++i) {
                 const int slot = offsets[i];
                 const int count = static_cast<int>(items.size());
                 const int itemIndex = ((base + slot) % count + count) % count;
-                if (std::find(drawnIndices.begin(), drawnIndices.end(), itemIndex) != drawnIndices.end()) continue;
-                drawnIndices.push_back(itemIndex);
                 const auto geom = motion::cardAt(slot, fraction, listY);
                 if (geom.x + geom.w < 16 || geom.x > 624) continue;
                 const bool featured = itemIndex == first && dockIdx == -1 && !profileFocus;
