@@ -566,10 +566,15 @@ public:
                 const int toX = transitioning ? slotX(newSlot) : fromX;
                 const int x = static_cast<int>(fromX + (toX - fromX) * motion);
                 const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
-                const float shape = itemIndex < 128 ? std::max(0.0f, std::min(1.12f, cardExpansion[itemIndex])) : 0.0f;
+                // Position and size use the same progress so adjacent cards
+                // retain their gap throughout the transition.
+                const float phase = clamp01(motion);
+                const float fromShape = oldSlot == 0 ? 1.0f : 0.0f;
+                const float toShape = newSlot == 0 ? 1.0f : 0.0f;
+                const float shape = transitioning ? fromShape + (toShape - fromShape) * phase : fromShape;
                 const float cardW = miniSz + miniSz * shape;
                 const float cardH = miniSz + (activeH - miniSz) * shape;
-                const float cardFloat = featured ? std::sin(carouselMotionTime * 3.2f) * 3.0f : 0.0f;
+                const float cardFloat = 0.0f;
                 // Keep the layout grid for static views, but do not quantize
                 // animation frames to its 8 px cells: that made movement jump
                 // in visible steps and look like a 30 FPS transition.
@@ -592,7 +597,8 @@ public:
                 if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 160);
                 if (art) {
                     SDL_SetTextureAlphaMod(art, 255);
-                    SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
+                    const int inset = item.kind == ItemKind::EmulatorSystem ? 0 : 8;
+                    SDL_Rect dst{card.x + inset, card.y + inset, std::max(8, card.w - 2 * inset), std::max(8, card.h - 2 * inset)};
                     renderTextureFit(r, art, dst);
                     SDL_SetTextureAlphaMod(art, 255);
                 } else {
