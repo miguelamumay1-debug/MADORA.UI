@@ -254,3 +254,10 @@
 - El logotipo publicado en Releases conserva la numeración gráfica actual (v1); el nombre de esta versión de Madora es KOKONUT 2.
 - Los vídeos necesitan que la consola tenga instalado `mpv` o `ffplay`; los archivos multimedia se buscan en `EASYROMS/madora/media`, `EASYROMS/madora/images` y `EASYROMS/madora/videos`.
 - La lectura del CHANGELOG remoto necesita conexión; sin ella, Ajustes usa una copia local disponible.
+# Madora Doggy — corrección de suspensión de ports
+
+## Corrección de errores
+- Los lanzadores de ports y juegos ahora quedan bajo un supervisor que recoge los procesos que se separan o cambian de grupo.
+- Suspender, reanudar y cerrar usan los procesos identificados de la sesión activa; evitan actuar sobre un grupo ajeno si se reutiliza un PID.
+- Si la reanudación no puede completar el cambio, la sesión vuelve a quedar suspendida para que no se mezclen el juego y la interfaz.
+

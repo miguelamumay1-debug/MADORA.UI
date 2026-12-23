@@ -17,6 +17,7 @@
 #include <cerrno>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <sys/prctl.h>
 #include <signal.h>
 #endif
 
@@ -1105,7 +1106,7 @@ int main(int argc, char* argv[]) {
 
     auto resumeSuspendedGame = [&]() {
 #ifdef __linux__
-        if (suspendedPid <= 0 || !SessionManager::isSessionAlive(suspendedPid)) {
+        if (suspendedPid <= 0 || !SessionManager::isSessionAlive(suspendedPid, true)) {
             SessionManager::logEvent(cfg.romsRoot, "RESUME_GONE", "Suspended session ended before resume; returning to Home title=\"" + suspendedTitle + "\"");
             clearSuspendedState();
             showToast("El juego se cerró y ya no se puede reanudar");
@@ -1147,7 +1148,7 @@ int main(int argc, char* argv[]) {
         }
 #ifdef __linux__
         if (suspendedPid > 0) {
-            if (SessionManager::isSessionAlive(suspendedPid)) {
+            if (SessionManager::isSessionAlive(suspendedPid, true)) {
                 if (!launchItem.id.empty() && launchItem.id == suspendedId) {
                     resumeSuspendedGame();
                     return;
@@ -2615,7 +2616,7 @@ int main(int argc, char* argv[]) {
                         }
                         if (capSurf) { SDL_FreeSurface(capSurf); capSurf = nullptr; }
                         if (!capPath.empty()) { std::error_code ec; fs::remove(capPath, ec); capPath.clear(); }
-                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                        if (!SessionManager::isSessionAlive(gameGroup, true)) {
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited during suspend attempt session=" + std::to_string(gameGroup));
                             selfExited = true;
                             break;
@@ -2646,7 +2647,7 @@ int main(int argc, char* argv[]) {
                     // running behind the Madora lockscreen.
                     if (++sessionCheckCounter >= 10) {
                         sessionCheckCounter = 0;
-                        if (!SessionManager::isSessionAlive(gameGroup)) {
+                        if (!SessionManager::isSessionAlive(gameGroup, true)) {
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
                             selfExited = true;
                             break;
@@ -2771,6 +2772,11 @@ int main(int argc, char* argv[]) {
                         // Isolate the game and all its launch-script children so suspend/exit
                         // controls manage the whole session without restarting Madora.
                         if (setsid() < 0) _exit(126);
+                        // Keep a small supervisor alive if a launcher daemonizes
+                        // or detaches its game process. Linux reparents orphaned
+                        // descendants to this process, preserving the session
+                        // tree that FN suspend and FN+START close must control.
+                        if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0) _exit(126);
                         setenv("MADORA_SESSION_ID", std::to_string(getpid()).c_str(), 1);
                         if (!std::getenv("HOME") || !*std::getenv("HOME")) setenv("HOME", "/home/ark", 1);
                         if (!std::getenv("XDG_DATA_HOME") || !*std::getenv("XDG_DATA_HOME")) {
@@ -2778,17 +2784,30 @@ int main(int argc, char* argv[]) {
                             setenv("XDG_DATA_HOME", xdg.c_str(), 1);
                         }
                         if (!std::getenv("CUR_TTY") || !*std::getenv("CUR_TTY")) setenv("CUR_TTY", "/dev/tty0", 1);
-                        if (pendingIsRom) {
-                            execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
-                        } else {
-                            const fs::path script = fs::absolute(pendingLaunchCmd).lexically_normal();
-                            if (!cfg.portsDirectory.empty()) setenv("PORTS_DIR", cfg.portsDirectory.c_str(), 1);
-                            setenv("PORTMASTER_DIR", cfg.portsDirectory.c_str(), 1);
-                            std::error_code cwdError;
-                            fs::current_path(script.parent_path(), cwdError);
-                            execl("/bin/bash", "bash", script.c_str(), nullptr);
+                        const pid_t commandPid = fork();
+                        if (commandPid == 0) {
+                            if (pendingIsRom) {
+                                execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
+                            } else {
+                                const fs::path script = fs::absolute(pendingLaunchCmd).lexically_normal();
+                                if (!cfg.portsDirectory.empty()) setenv("PORTS_DIR", cfg.portsDirectory.c_str(), 1);
+                                setenv("PORTMASTER_DIR", cfg.portsDirectory.c_str(), 1);
+                                std::error_code cwdError;
+                                fs::current_path(script.parent_path(), cwdError);
+                                execl("/bin/bash", "bash", script.c_str(), nullptr);
+                            }
+                            _exit(127);
                         }
-                        _exit(127);
+                        if (commandPid < 0) _exit(127);
+
+                        // Reap the launcher and detached descendants. The
+                        // session leader stays tracked until the last one exits.
+                        int commandStatus = 0;
+                        pid_t reaped = -1;
+                        do {
+                            reaped = waitpid(-1, &commandStatus, 0);
+                        } while (reaped > 0 || (reaped < 0 && errno == EINTR));
+                        _exit(WIFEXITED(commandStatus) ? WEXITSTATUS(commandStatus) : 0);
                     } else if (pid > 0) {
                         suspendedPid = pid;
                         // Record the launcher before it can exit or detach its children.

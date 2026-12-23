@@ -202,7 +202,10 @@ public:
 
     static bool signalSessionTree(pid_t sessionId, int sig, bool includeTagged = false) {
         if (sessionId <= 1) return false;
-        bool sent = (kill(-sessionId, sig) == 0);
+        // Signal only process identities discovered for this launch. Sending
+        // to a numeric process group can hit an unrelated process group after
+        // PID reuse, and misses children that called setsid().
+        bool sent = false;
         for (const auto& p : listSessionTree(sessionId, includeTagged)) {
             if (isLiveState(p.state) && kill(p.pid, sig) == 0) sent = true;
         }
@@ -253,6 +256,9 @@ public:
             if (!anyStopped) return true;
             usleep(20000);
         }
+        // If a driver leaves one member stopped, put the whole session back
+        // into a known suspended state before returning failure to the UI.
+        signalSessionTree(sessionId, SIGSTOP, true);
         const auto finalTree = listSessionTree(sessionId, true);
         bool anyLive = false;
         for (const auto& p : finalTree) {
