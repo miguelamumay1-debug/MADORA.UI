@@ -2323,6 +2323,7 @@ int main(int argc, char* argv[]) {
                         audio.play("move");
                         break;
                     case NavAction::Select:
+                    case NavAction::B:
                         audio.play("select");
                         settings.buildCategories(cfg, audio, cfg.romsRoot);
                         settings.anim.open();
