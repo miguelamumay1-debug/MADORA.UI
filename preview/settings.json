@@ -1,0 +1,482 @@
+[
+  {
+    "id": "display",
+    "title": "Pantalla y energía",
+    "options": [
+      {
+        "id": "bright",
+        "label": "Brillo"
+      },
+      {
+        "id": "night_en",
+        "label": "Modo nocturno"
+      },
+      {
+        "id": "night_int",
+        "label": "Intensidad nocturna"
+      },
+      {
+        "id": "contrast",
+        "label": "Contraste"
+      },
+      {
+        "id": "screensaver",
+        "label": "Bloquear por inactividad"
+      },
+      {
+        "id": "power_saver",
+        "label": "Ahorro de batería"
+      },
+      {
+        "id": "vol",
+        "label": "Volumen general"
+      },
+      {
+        "id": "bgm",
+        "label": "Música de Madora"
+      },
+      {
+        "id": "sfx",
+        "label": "Sonidos de interfaz"
+      },
+      {
+        "id": "out",
+        "label": "Salida de audio"
+      }
+    ]
+  },
+  {
+    "id": "network",
+    "title": "Red",
+    "options": [
+      {
+        "id": "wifi_darkos",
+        "label": "Wi-Fi de dArkOS"
+      },
+      {
+        "id": "wifi_en",
+        "label": "Activar Wi-Fi"
+      },
+      {
+        "id": "wifi_scan",
+        "label": "Buscar y conectar"
+      },
+      {
+        "id": "ip",
+        "label": "Dirección IP"
+      },
+      {
+        "id": "hostname",
+        "label": "Nombre del equipo"
+      },
+      {
+        "id": "ssh_status",
+        "label": "SSH"
+      },
+      {
+        "id": "samba_status",
+        "label": "Samba"
+      }
+    ]
+  },
+  {
+    "id": "controllers",
+    "title": "Controles",
+    "options": [
+      {
+        "id": "controller_config",
+        "label": "Configurar mando"
+      },
+      {
+        "id": "controller_players",
+        "label": "Orden de jugadores"
+      },
+      {
+        "id": "controller_activity",
+        "label": "Indicador de mando"
+      },
+      {
+        "id": "controller_pointer",
+        "label": "Puntero / lightgun"
+      },
+      {
+        "id": "controller_hotkeys",
+        "label": "Atajos de juego"
+      },
+      {
+        "id": "controller_reconfigure",
+        "label": "Reconfigurar botones"
+      }
+    ]
+  },
+  {
+    "id": "lockscreen",
+    "title": "Pantalla de bloqueo",
+    "options": [
+      {
+        "id": "lock_distortion",
+        "label": "Efecto de distorsión"
+      },
+      {
+        "id": "lock_wallpaper",
+        "label": "Fondo de pantalla"
+      },
+      {
+        "id": "lock_clock_color",
+        "label": "Color del reloj"
+      },
+      {
+        "id": "lock_outline",
+        "label": "Estilo de contorno"
+      },
+      {
+        "id": "lock_continue_size",
+        "label": "Tamaño de Continuar"
+      },
+      {
+        "id": "lock_pin_remove",
+        "label": "Quitar PIN"
+      },
+      {
+        "id": "theme_mode",
+        "label": "Tema"
+      },
+      {
+        "id": "accent_col",
+        "label": "Color de acento"
+      },
+      {
+        "id": "bg_style",
+        "label": "Fondo"
+      },
+      {
+        "id": "clear_wp",
+        "label": "Quitar fondo"
+      },
+      {
+        "id": "icon_size",
+        "label": "Tamaño de iconos"
+      },
+      {
+        "id": "edithome",
+        "label": "Editar inicio"
+      },
+      {
+        "id": "clock24",
+        "label": "Reloj de 24 horas"
+      }
+    ]
+  },
+  {
+    "id": "portmaster",
+    "title": "PortMaster",
+    "options": [
+      {
+        "id": "pm_launch",
+        "label": "Abrir PortMaster"
+      },
+      {
+        "id": "pm_update_status",
+        "label": "Estado de ports"
+      },
+      {
+        "id": "pm_check_updates",
+        "label": "Buscar novedades"
+      },
+      {
+        "id": "pm_rescan",
+        "label": "Actualizar biblioteca"
+      },
+      {
+        "id": "pm_dir",
+        "label": "Carpeta de ports"
+      },
+      {
+        "id": "pm_cov",
+        "label": "Carátulas personalizadas"
+      },
+      {
+        "id": "wid_dir",
+        "label": "Carpeta de widgets"
+      }
+    ]
+  },
+  {
+    "id": "emulators",
+    "title": "Emuladores",
+    "options": [
+      {
+        "id": "emu_none",
+        "label": "Sin sistemas detectados"
+      }
+    ]
+  },
+  {
+    "id": "tools",
+    "title": "Herramientas dArkOS",
+    "options": [
+      {
+        "id": "no_tools",
+        "label": "No se encontraron herramientas"
+      }
+    ]
+  },
+  {
+    "id": "system",
+    "title": "Sistema",
+    "options": [
+      {
+        "id": "lang",
+        "label": "Idioma"
+      },
+      {
+        "id": "swapab",
+        "label": "Intercambiar A y B"
+      },
+      {
+        "id": "storage",
+        "label": "Espacio disponible"
+      },
+      {
+        "id": "temp",
+        "label": "Temperatura de CPU"
+      },
+      {
+        "id": "ver",
+        "label": "Versión de Madora"
+      },
+      {
+        "id": "software_guide",
+        "label": "Software y actualizaciones"
+      },
+      {
+        "id": "release_notes_template",
+        "label": "Notas de la versión"
+      },
+      {
+        "id": "updates",
+        "label": "Buscar y actualizar Madora"
+      },
+      {
+        "id": "lang",
+        "label": "Idioma"
+      },
+      {
+        "id": "swapab",
+        "label": "Intercambiar A y B"
+      },
+      {
+        "id": "fps",
+        "label": "Contador de FPS"
+      },
+      {
+        "id": "profile_avatar",
+        "label": "Foto de perfil"
+      },
+      {
+        "id": "custom_icon",
+        "label": "Cambiar icono seleccionado"
+      },
+      {
+        "id": "storage",
+        "label": "Espacio disponible"
+      },
+      {
+        "id": "temp",
+        "label": "Temperatura de CPU"
+      },
+      {
+        "id": "timezone",
+        "label": "Zona horaria"
+      },
+      {
+        "id": "backup",
+        "label": "Copias de seguridad"
+      },
+      {
+        "id": "ver",
+        "label": "Versión de Madora"
+      }
+    ]
+  },
+  {
+    "id": "quit",
+    "title": "Apagado y ajustes",
+    "options": [
+      {
+        "id": "poweroff",
+        "label": "Apagar consola"
+      },
+      {
+        "id": "reboot",
+        "label": "Reiniciar consola"
+      },
+      {
+        "id": "suspend_system",
+        "label": "Suspender consola"
+      },
+      {
+        "id": "lock",
+        "label": "Bloquear pantalla"
+      },
+      {
+        "id": "profile",
+        "label": "Cambiar usuario"
+      },
+      {
+        "id": "restart_ui",
+        "label": "Reiniciar interfaz"
+      },
+      {
+        "id": "factory_reset_ui",
+        "label": "Restablecer interfaz"
+      }
+    ]
+  },
+  {
+    "id": "collections",
+    "title": "Colecciones de juegos",
+    "options": [
+      {
+        "id": "collection_favorites",
+        "label": "Favoritos"
+      },
+      {
+        "id": "collection_recent",
+        "label": "Jugados recientemente"
+      },
+      {
+        "id": "collection_never",
+        "label": "Nunca jugados"
+      },
+      {
+        "id": "collection_multiplayer",
+        "label": "Multijugador"
+      },
+      {
+        "id": "collection_publisher",
+        "label": "Editor y fabricante"
+      },
+      {
+        "id": "custom_collections",
+        "label": "Colecciones personalizadas"
+      },
+      {
+        "id": "system_visibility",
+        "label": "Visibilidad de sistemas"
+      },
+      {
+        "id": "collection_sort",
+        "label": "Orden de sistemas"
+      },
+      {
+        "id": "collection_start",
+        "label": "Pantalla de inicio"
+      },
+      {
+        "id": "collection_group",
+        "label": "Agrupar colecciones"
+      },
+      {
+        "id": "collection_console_name",
+        "label": "Nombre de consola"
+      },
+      {
+        "id": "game_aspect",
+        "label": "Relación de aspecto"
+      },
+      {
+        "id": "game_integer_scale",
+        "label": "Escalado entero"
+      },
+      {
+        "id": "game_bilinear",
+        "label": "Filtro bilineal"
+      },
+      {
+        "id": "game_shaders",
+        "label": "Shaders"
+      },
+      {
+        "id": "game_bezels",
+        "label": "Biseles y decoraciones"
+      },
+      {
+        "id": "game_auto_save",
+        "label": "Guardado automático"
+      },
+      {
+        "id": "game_incremental",
+        "label": "Guardados incrementales"
+      },
+      {
+        "id": "game_rewind",
+        "label": "Rewind"
+      },
+      {
+        "id": "game_fast_forward",
+        "label": "Fast Forward"
+      },
+      {
+        "id": "game_run_ahead",
+        "label": "Reducción de latencia"
+      },
+      {
+        "id": "game_fps",
+        "label": "Contador FPS de RetroArch"
+      },
+      {
+        "id": "refresh_library",
+        "label": "Actualizar lista de juegos"
+      },
+      {
+        "id": "account_avatar",
+        "label": "Cambiar imagen"
+      },
+      {
+        "id": "account_name",
+        "label": "Cambiar nombre"
+      },
+      {
+        "id": "account_age",
+        "label": "Edad"
+      },
+      {
+        "id": "account_profiles",
+        "label": "Administrar usuarios"
+      },
+      {
+        "id": "scraper_source",
+        "label": "Fuente"
+      },
+      {
+        "id": "scraper_media",
+        "label": "Tipos de medios"
+      },
+      {
+        "id": "scraper_region",
+        "label": "Región e idioma"
+      },
+      {
+        "id": "scraper_mode",
+        "label": "Modo"
+      },
+      {
+        "id": "scraper_start",
+        "label": "Importar metadatos"
+      },
+      {
+        "id": "scraper_pause",
+        "label": "Pausar / reanudar"
+      },
+      {
+        "id": "scraper_cancel",
+        "label": "Cancelar importación"
+      },
+      {
+        "id": "scraper_folder",
+        "label": "Ubicación del índice"
+      }
+    ]
+  }
+]

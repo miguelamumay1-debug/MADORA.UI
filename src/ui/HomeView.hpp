@@ -1,6 +1,7 @@
 #pragma once
 #include "DrawUtils.hpp"
 #include "Animations.hpp"
+#include "MotionSpec.hpp"
 #include "TextureCache.hpp"
 #include "../core/Types.hpp"
 #include "../core/AudioManager.hpp"
@@ -53,13 +54,15 @@ public:
     float carouselMotionTime = 0.0f;
 
     static SDL_Color emulatorCardColor(const std::string& id) {
-        if (id == "snes") return {96, 79, 201, 255};
-        if (id == "gba") return {39, 156, 200, 255};
-        if (id == "nds") return {70, 133, 200, 255};
-        if (id == "psx" || id == "ps1") return {156, 98, 126, 255};
-        if (id == "psp") return {81, 109, 164, 255};
-        if (id == "n64") return {189, 120, 83, 255};
-        return {39, 42, 50, 255};
+        int rgb = 0x272a32;
+        if (id == "snes") rgb = motion::Color_snes;
+        else if (id == "gba") rgb = motion::Color_gba;
+        else if (id == "nds") rgb = motion::Color_nds;
+        else if (id == "psx" || id == "ps1") rgb = motion::Color_ps1;
+        else if (id == "psp") rgb = motion::Color_psp;
+        else if (id == "n64") rgb = motion::Color_n64;
+        return {static_cast<Uint8>((rgb >> 16) & 255), static_cast<Uint8>((rgb >> 8) & 255),
+                static_cast<Uint8>(rgb & 255), 255};
     }
 
     void initAnims() {
@@ -202,8 +205,8 @@ public:
         constexpr float springStep = 1.0f / 240.0f;
         // A firmer, near-critically damped spring settles quickly without the
         // long soft tail that made rapid D-pad navigation feel delayed.
-        constexpr float springStiffness = 1450.0f;
-        constexpr float springDamping = 72.0f;
+        constexpr float springStiffness = motion::SlideStiffness;
+        constexpr float springDamping = motion::SlideDamping;
         detailSlideAccumulator += std::min(std::max(0.0f, dt), 0.05f);
         while (detailSlideAccumulator >= springStep) {
             const float force = springStiffness * (1.0f - detailSlideProgress) - springDamping * detailSlideVelocity;
@@ -513,7 +516,7 @@ public:
             }
             return std::string("…");
         };
-        const float motion = detailSlideProgress;
+        const float slideMotion = detailSlideProgress;
         const float textMotion = clamp01(detailSlideProgress * 2.0f);
         const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
 
@@ -547,7 +550,8 @@ public:
         if (editMode) drawTextRight(r, fontSm, "A mover · B terminar", 624, 56, th.focusBorder);
 
         // 2. Horizontal carousel (strict 8px grid: active 192x128 at x=128,y=184; neighbors 96x96 at y=200; gap=16)
-        const int activeX = 128, listY = 184, activeW = 192, activeH = 128, miniSz = 96, gap = 16;
+        const int activeX = motion::ActiveX, listY = motion::CarouselY, activeW = motion::ActiveWidth,
+                  activeH = motion::ActiveHeight, miniSz = motion::MiniSize, gap = motion::Gap;
         if (items.empty()) {
             MadoraDesignEngine::drawGridPanel(r, 16, listY, 360, activeH, 16, false, th);
             drawText(r, fontSm, filter == HomeFilter::Favorites ? "Marca juegos con Y para verlos aquí" : "Tu biblioteca aparecerá aquí",
@@ -574,11 +578,11 @@ public:
                 };
                 const int fromX = slotX(oldSlot);
                 const int toX = transitioning ? slotX(newSlot) : fromX;
-                const int x = static_cast<int>(fromX + (toX - fromX) * motion);
+                const int x = static_cast<int>(fromX + (toX - fromX) * slideMotion);
                 const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
                 // Position and size use the same progress so adjacent cards
                 // retain their gap throughout the transition.
-                const float phase = clamp01(motion);
+                const float phase = clamp01(slideMotion);
                 const float fromShape = oldSlot == 0 ? 1.0f : 0.0f;
                 const float toShape = newSlot == 0 ? 1.0f : 0.0f;
                 const float shape = transitioning ? fromShape + (toShape - fromShape) * phase : fromShape;
