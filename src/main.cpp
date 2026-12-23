@@ -367,7 +367,7 @@ int main(int argc, char* argv[]) {
             windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         }
         window = SDL_CreateWindow(
-            "Madora OS 3 PITAYA",
+            "Madora Doggy",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
             windowWidth, windowHeight,
             windowFlags
@@ -654,6 +654,8 @@ int main(int argc, char* argv[]) {
     float inactivitySeconds = 0.0f;
     std::string toastMsg;
     bool notificationsOpen = false;
+    bool controlCenterOpen = false;
+    int controlCenterFocus = 0;
     int selectedNotification = 0;
     int updateCheckStatus = 0; // 0 idle, 1 checking, 2 current, 3 available, 4 offline, 5 error
     int updateCheckPid = -1;
@@ -709,7 +711,7 @@ int main(int argc, char* argv[]) {
         }
         std::reverse(notifications.begin(), notifications.end());
         if (notifications.size() > 12) notifications.resize(12);
-        if (notifications.empty()) notifications.push_back("Madora OS 3 PITAYA está lista");
+        if (notifications.empty()) notifications.push_back("Madora Doggy está lista");
     }
 
     auto persistNow = [&]() {
@@ -1233,7 +1235,7 @@ int main(int argc, char* argv[]) {
     auto refreshLockSettings = [&]() {
         settings.buildCategories(cfg, audio, cfg.romsRoot);
         for (int cat = 0; cat < static_cast<int>(settings.categories.size()); ++cat) {
-            if (settings.categories[cat].id != "lockscreen") continue;
+            if (settings.categories[cat].id != "ui") continue;
             settings.selectedCat = cat;
             settings.selectedOpt = 0;
             for (int opt = 0; opt < static_cast<int>(settings.categories[cat].options.size()); ++opt) {
@@ -1557,8 +1559,8 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::BootIntro) {
-                if ((act == NavAction::A || act == NavAction::Start) && bootTimer > 0.5f) {
-                    bootTimer = 2.0f;
+                if (act == NavAction::A) {
+                    bootTimer = 3.1f;
                 }
                 continue;
             }
@@ -2139,6 +2141,42 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
                 int count = static_cast<int>(visible.size());
+                if (controlCenterOpen) {
+                    if (act == NavAction::B || act == NavAction::X) {
+                        controlCenterOpen = false;
+                        audio.play("back");
+                    } else if (act == NavAction::Up) {
+                        controlCenterFocus = std::max(0, controlCenterFocus - 1);
+                    } else if (act == NavAction::Down) {
+                        controlCenterFocus = std::min(5, controlCenterFocus + 1);
+                    } else if (act == NavAction::Left || act == NavAction::Right) {
+                        const int delta = act == NavAction::Right ? 5 : -5;
+                        if (controlCenterFocus == 4) {
+                            cfg.brightness = std::max(10, std::min(100, cfg.brightness + delta));
+                            SystemBackend::setBrightness(cfg.brightness);
+                        } else if (controlCenterFocus == 5) {
+                            cfg.systemVolume = std::max(0, std::min(100, cfg.systemVolume + delta));
+                            audio.setMasterVolume(cfg.systemVolume);
+                            SystemBackend::setSystemVolume(cfg.systemVolume);
+                        }
+                        persistNow();
+                    } else if (act == NavAction::A) {
+                        if (controlCenterFocus == 0) {
+                            cfg.wifiEnabled = !cfg.wifiEnabled;
+                            SystemBackend::setWifiEnabled(cfg.wifiEnabled);
+                        } else if (controlCenterFocus == 1) cfg.nightMode = !cfg.nightMode;
+                        else if (controlCenterFocus == 2) {
+                            cfg.uiSoundsEnabled = !cfg.uiSoundsEnabled;
+                            audio.setSfxEnabled(cfg.uiSoundsEnabled);
+                        } else if (controlCenterFocus == 3) {
+                            cfg.powerSaver = !cfg.powerSaver;
+                            SystemBackend::setPowerSaver(cfg.powerSaver);
+                        }
+                        persistNow();
+                        audio.play("select");
+                    }
+                    continue;
+                }
                 if (notificationsOpen) {
                     const int maxFocus = std::max(0, std::min(7, static_cast<int>(notifications.size()) - 1));
                     if (act == NavAction::Up && selectedNotification > 0) { --selectedNotification; audio.play("move"); }
@@ -2179,6 +2217,18 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
                 if (act == NavAction::NotificationTap) {
+                    notificationsOpen = true;
+                    selectedNotification = 0;
+                    audio.play("select");
+                    continue;
+                }
+                if (act == NavAction::X) {
+                    controlCenterOpen = true;
+                    controlCenterFocus = 0;
+                    audio.play("select");
+                    continue;
+                }
+                if (act == NavAction::Y) {
                     notificationsOpen = true;
                     selectedNotification = 0;
                     audio.play("select");
@@ -2278,30 +2328,10 @@ int main(int argc, char* argv[]) {
                         settings.anim.open();
                         state = ScreenState::Settings;
                         break;
-                    case NavAction::X:
-                        audio.play("select");
-                        appsDrawerIdx = 0;
-                        subPopupIsDrawer = true;
-                        home.drawerScrollY.snap(0.0f);
-                        home.ensureDrawerVisible(appsDrawerIdx, static_cast<int>(drawerItems.size()), 1);
-                        subPopup.open();
-                        state = ScreenState::AppsDrawer;
-                        break;
                     case NavAction::Y:
-                        if (home.dockIdx == -1 && !home.profileFocus && home.selectedIdx < count && visible[home.selectedIdx].id != "apps_drawer") {
-                            const auto& item = visible[home.selectedIdx];
-                            auto pin = std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), item.id);
-                            if (pin == cfg.pinnedIds.end()) {
-                                cfg.pinnedIds.push_back(item.id);
-                                showToast("Fijado en Home: " + item.title);
-                            } else {
-                                cfg.pinnedIds.erase(pin);
-                                showToast("Quitado de Home: " + item.title);
-                                home.selectedIdx = 0;
-                            }
-                            persistNow();
-                            audio.play("select");
-                        }
+                        notificationsOpen = true;
+                        selectedNotification = 0;
+                        audio.play("select");
                         break;
                     case NavAction::Start:
                         audio.play("select");
@@ -2707,7 +2737,7 @@ int main(int argc, char* argv[]) {
 
         if (state == ScreenState::BootIntro) {
             bootTimer += dt;
-            if (bootTimer >= 2.6f) {
+            if (bootTimer >= 3.4f) {
                 audio.startBgm();
                 if (isFirstBoot) {
                     lockView.setOobeStep(0);
@@ -2864,22 +2894,29 @@ int main(int argc, char* argv[]) {
 
         // Render
         if (state == ScreenState::BootIntro) {
-            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            SDL_SetRenderDrawColor(renderer, 14, 18, 26, 255);
             SDL_RenderClear(renderer);
-            const float fadeIn = clamp01(bootTimer / 0.42f);
-            const float fadeOut = 1.0f - clamp01((bootTimer - 2.08f) / 0.42f);
-            const float fade = fadeIn * fadeOut;
-            const float scale = 0.96f + 0.04f * easeOutCubic(fadeIn);
-            SDL_Texture* r36s = texCache.get(renderer, assetsRoot + "/icons/r36s_logo.png");
-            if (r36s) {
-                SDL_SetTextureAlphaMod(r36s, static_cast<Uint8>(255 * fade));
-                SDL_Rect dst{0, 0, static_cast<int>(640 * scale), static_cast<int>(480 * scale)};
-                dst.x = (640 - dst.w) / 2;
-                dst.y = (480 - dst.h) / 2;
-                SDL_RenderCopy(renderer, r36s, nullptr, &dst);
-                SDL_SetTextureAlphaMod(r36s, 255);
-            } else drawText(renderer, fontLg, "R36S", 320, 220, {245, 248, 255, 255}, true, true, fade);
-            drawText(renderer, fontSm, "Powered by", 320, 292, {220, 228, 241, 255}, true, true, fade);
+            constexpr SDL_Color bootColors[] = {
+                {255, 93, 115, 255}, {255, 176, 0, 255}, {20, 184, 122, 255},
+                {47, 155, 255, 255}, {123, 97, 255, 255}
+            };
+            const float fadeOut = 1.0f - clamp01((bootTimer - 3.0f) / 0.4f);
+            for (int i = 0; i < 5; ++i) {
+                const float fall = clamp01((bootTimer - i * 0.1f) / 0.72f);
+                const float bounce = fall > 0.78f ? std::sin((fall - 0.78f) * 20.0f) * (1.0f - fall) * 32.0f : 0.0f;
+                const float disappear = i == 2 ? 1.0f : 1.0f - clamp01((bootTimer - 1.5f) / 0.28f);
+                const float expand = i == 2 ? easeOutCubic(clamp01((bootTimer - 1.0f) / 0.72f)) : 0.0f;
+                const int w = static_cast<int>(38 + 150 * expand);
+                const int h = static_cast<int>(38 + 86 * expand);
+                const int x = i == 2 ? 301 - (w - 38) / 2 : 189 + i * 56;
+                const int y = i == 2 ? 198 - (h - 38) / 2 : 184 + static_cast<int>((1.0f - easeOutCubic(fall)) * -100.0f + bounce);
+                fillRoundedRect(renderer, x, y, w, h, 8 + static_cast<int>(16 * expand), bootColors[i], disappear * fadeOut);
+            }
+            const float logoFade = clamp01((bootTimer - 1.65f) / 0.48f) * fadeOut;
+            const float logoRise = 24.0f * (1.0f - easeOutCubic(clamp01((bootTimer - 1.65f) / 0.55f)));
+            drawText(renderer, fontLg, "madora", 320, static_cast<int>(294 + logoRise), {239, 243, 252, 255}, true, true, logoFade);
+            drawText(renderer, fontSm, "Madora Doggy · powered by Madora", 320, 326, {165, 177, 199, 255}, true, true,
+                     clamp01((bootTimer - 2.05f) / 0.35f) * fadeOut);
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
@@ -2998,6 +3035,40 @@ int main(int argc, char* argv[]) {
                 if (notifications.empty())
                     drawText(renderer, fontMd, "No hay notificaciones nuevas", 320, 244, theme.textMuted, true, true);
                 drawText(renderer, fontSm, "↑ / ↓ recorrer   ·   A ver actividad   ·   B volver", 320, 394, theme.textMuted, true, true);
+            }
+
+            if (controlCenterOpen && state == ScreenState::Home) {
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.60f);
+                const int px = 44, py = 166, pw = 552, ph = 270;
+                MadoraDesignEngine::drawPanel(renderer, px, py, pw, ph, 28, true, theme);
+                drawText(renderer, fontLg, "Centro de control", px + 24, py + 18, theme.textPrimary);
+                drawText(renderer, fontSm, "X / B cerrar · Cruceta elegir · A activar", px + pw - 24, py + 28, theme.textMuted, true, true);
+                const char* labels[] = {"Wi-Fi", "Noche", "Sonidos", "Ahorro"};
+                const std::string states[] = {
+                    cfg.wifiEnabled ? "Activado" : "Desactivado",
+                    cfg.nightMode ? "Activado" : "Desactivado",
+                    cfg.uiSoundsEnabled ? "Activados" : "Desactivados",
+                    cfg.powerSaver ? "Activado" : "Desactivado"
+                };
+                for (int i = 0; i < 4; ++i) {
+                    const int bx = px + 20 + i * 130;
+                    const SDL_Color tint = i == controlCenterFocus ? theme.focusBorder : theme.panel;
+                    MadoraDesignEngine::drawPanel(renderer, bx, py + 55, 120, 64, 18,
+                                                   i == controlCenterFocus, theme, 1.0f, tint);
+                    drawText(renderer, fontMd, labels[i], bx + 60, py + 70, theme.textPrimary, true, true);
+                    drawText(renderer, fontSm, states[i], bx + 60, py + 94, theme.textMuted, true, true);
+                }
+                auto drawControlLevel = [&](int index, const char* label, int value, int y) {
+                    const int x = px + 28, width = pw - 56;
+                    if (controlCenterFocus == index)
+                        MadoraDesignEngine::drawPanel(renderer, x - 8, y - 8, width + 16, 52, 16, true, theme);
+                    drawText(renderer, fontSm, label, x, y, theme.textPrimary);
+                    drawTextRight(renderer, fontSm, std::to_string(value) + "%", x + width, y, theme.textMuted);
+                    fillRoundedRect(renderer, x, y + 20, width, 16, 8, theme.panel);
+                    fillRoundedRect(renderer, x, y + 20, width * std::max(0, std::min(100, value)) / 100, 16, 8, theme.focusBorder);
+                };
+                drawControlLevel(4, "Brillo", cfg.brightness, py + 138);
+                drawControlLevel(5, "Volumen", cfg.systemVolume, py + 198);
             }
 
             if (settings.anim.active) {

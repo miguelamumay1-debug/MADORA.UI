@@ -1,9 +1,7 @@
-# Madora virtual
+# Madora Doggy · vista virtual
 
-Desde la raíz del proyecto, ejecuta `python -m http.server 8765 --bind 127.0.0.1` y abre http://127.0.0.1:8765/preview/ .
+Abre `index.html` en el navegador. El prototipo usa la pantalla 640 × 480 y escala al tamaño disponible. Incluye el arranque animado, la biblioteca, el carrusel, diez categorías de ajustes, centro de control, notificaciones y una vista de apertura de apps.
 
-La vista usa las carátulas de assets y lee las medidas y el resorte de src/ui/MotionSpec.hpp. Las etiquetas de ajustes se exportan desde SettingsView.hpp con `python preview/sync-settings.py`. Actualiza settings.json al cambiar los menús nativos.
+Teclado: flechas, Enter, Escape, Q/E para pestañas, X centro de control, Y notificaciones y Tab ajustes. Los botones en pantalla y mandos compatibles usan el mismo manejo. La lectura del Gamepad API está protegida por `try/catch`.
 
-Se puede navegar con botones en pantalla, teclado y mandos compatibles con Gamepad API. FN suspende la sesión virtual, FN + Start la cierra y FN + R3 descarga una captura. R2 abre notificaciones, Select abre ajustes y L1/R1 cambia las pestañas.
-
-La vista está implementada en Canvas. Las sesiones, la red, las actualizaciones, el apagado y los archivos son ejemplos locales. El renderizador SDL de la consola sigue siendo independiente y el indicador de FPS de la vista mide el navegador.
+Las acciones del navegador son una simulación local. En la consola, los ajustes y las acciones disponibles siguen conectados a los servicios de Madora y dArkOS.

@@ -1,7 +1,7 @@
 [
   {
     "id": "display",
-    "title": "Pantalla y energía",
+    "title": "Pantalla y audio",
     "options": [
       {
         "id": "bright",
@@ -47,7 +47,7 @@
   },
   {
     "id": "network",
-    "title": "Red",
+    "title": "Red y Wi-Fi",
     "options": [
       {
         "id": "wifi_darkos",
@@ -110,33 +110,9 @@
     ]
   },
   {
-    "id": "lockscreen",
-    "title": "Pantalla de bloqueo",
+    "id": "ui",
+    "title": "Personalización",
     "options": [
-      {
-        "id": "lock_distortion",
-        "label": "Efecto de distorsión"
-      },
-      {
-        "id": "lock_wallpaper",
-        "label": "Fondo de pantalla"
-      },
-      {
-        "id": "lock_clock_color",
-        "label": "Color del reloj"
-      },
-      {
-        "id": "lock_outline",
-        "label": "Estilo de contorno"
-      },
-      {
-        "id": "lock_continue_size",
-        "label": "Tamaño de Continuar"
-      },
-      {
-        "id": "lock_pin_remove",
-        "label": "Quitar PIN"
-      },
       {
         "id": "theme_mode",
         "label": "Tema"
@@ -164,12 +140,52 @@
       {
         "id": "clock24",
         "label": "Reloj de 24 horas"
+      },
+      {
+        "id": "lock_distortion",
+        "label": "Efecto de distorsión"
+      },
+      {
+        "id": "lock_wallpaper",
+        "label": "Fondo de pantalla"
+      },
+      {
+        "id": "lock_clock_color",
+        "label": "Color del reloj"
+      },
+      {
+        "id": "lock_outline",
+        "label": "Estilo de contorno"
+      },
+      {
+        "id": "lock_continue_size",
+        "label": "Tamaño de Continuar"
+      },
+      {
+        "id": "lock_pin_remove",
+        "label": "Quitar PIN"
+      },
+      {
+        "id": "account_avatar",
+        "label": "Cambiar imagen"
+      },
+      {
+        "id": "account_name",
+        "label": "Cambiar nombre"
+      },
+      {
+        "id": "account_age",
+        "label": "Edad"
+      },
+      {
+        "id": "account_profiles",
+        "label": "Administrar usuarios"
       }
     ]
   },
   {
     "id": "portmaster",
-    "title": "PortMaster",
+    "title": "PortMaster y ports",
     "options": [
       {
         "id": "pm_launch",
@@ -212,8 +228,138 @@
     ]
   },
   {
+    "id": "games",
+    "title": "Más ajustes",
+    "options": [
+      {
+        "id": "game_aspect",
+        "label": "Relación de aspecto"
+      },
+      {
+        "id": "game_integer_scale",
+        "label": "Escalado entero"
+      },
+      {
+        "id": "game_bilinear",
+        "label": "Filtro bilineal"
+      },
+      {
+        "id": "game_shaders",
+        "label": "Shaders"
+      },
+      {
+        "id": "game_bezels",
+        "label": "Biseles y decoraciones"
+      },
+      {
+        "id": "game_auto_save",
+        "label": "Guardado automático"
+      },
+      {
+        "id": "game_incremental",
+        "label": "Guardados incrementales"
+      },
+      {
+        "id": "game_rewind",
+        "label": "Rewind"
+      },
+      {
+        "id": "game_fast_forward",
+        "label": "Fast Forward"
+      },
+      {
+        "id": "game_run_ahead",
+        "label": "Reducción de latencia"
+      },
+      {
+        "id": "game_fps",
+        "label": "Contador FPS de RetroArch"
+      },
+      {
+        "id": "refresh_library",
+        "label": "Actualizar lista de juegos"
+      },
+      {
+        "id": "collection_favorites",
+        "label": "Favoritos"
+      },
+      {
+        "id": "collection_recent",
+        "label": "Jugados recientemente"
+      },
+      {
+        "id": "collection_never",
+        "label": "Nunca jugados"
+      },
+      {
+        "id": "collection_multiplayer",
+        "label": "Multijugador"
+      },
+      {
+        "id": "collection_publisher",
+        "label": "Editor y fabricante"
+      },
+      {
+        "id": "custom_collections",
+        "label": "Colecciones personalizadas"
+      },
+      {
+        "id": "system_visibility",
+        "label": "Visibilidad de sistemas"
+      },
+      {
+        "id": "collection_sort",
+        "label": "Orden de sistemas"
+      },
+      {
+        "id": "collection_start",
+        "label": "Pantalla de inicio"
+      },
+      {
+        "id": "collection_group",
+        "label": "Agrupar colecciones"
+      },
+      {
+        "id": "collection_console_name",
+        "label": "Nombre de consola"
+      },
+      {
+        "id": "scraper_source",
+        "label": "Fuente"
+      },
+      {
+        "id": "scraper_media",
+        "label": "Tipos de medios"
+      },
+      {
+        "id": "scraper_region",
+        "label": "Región e idioma"
+      },
+      {
+        "id": "scraper_mode",
+        "label": "Modo"
+      },
+      {
+        "id": "scraper_start",
+        "label": "Importar metadatos"
+      },
+      {
+        "id": "scraper_pause",
+        "label": "Pausar / reanudar"
+      },
+      {
+        "id": "scraper_cancel",
+        "label": "Cancelar importación"
+      },
+      {
+        "id": "scraper_folder",
+        "label": "Ubicación del índice"
+      }
+    ]
+  },
+  {
     "id": "tools",
-    "title": "Herramientas dArkOS",
+    "title": "Ajustes dArkOS",
     "options": [
       {
         "id": "no_tools",
@@ -301,7 +447,7 @@
   },
   {
     "id": "quit",
-    "title": "Apagado y ajustes",
+    "title": "Apagado",
     "options": [
       {
         "id": "poweroff",
@@ -330,152 +476,6 @@
       {
         "id": "factory_reset_ui",
         "label": "Restablecer interfaz"
-      }
-    ]
-  },
-  {
-    "id": "collections",
-    "title": "Colecciones de juegos",
-    "options": [
-      {
-        "id": "collection_favorites",
-        "label": "Favoritos"
-      },
-      {
-        "id": "collection_recent",
-        "label": "Jugados recientemente"
-      },
-      {
-        "id": "collection_never",
-        "label": "Nunca jugados"
-      },
-      {
-        "id": "collection_multiplayer",
-        "label": "Multijugador"
-      },
-      {
-        "id": "collection_publisher",
-        "label": "Editor y fabricante"
-      },
-      {
-        "id": "custom_collections",
-        "label": "Colecciones personalizadas"
-      },
-      {
-        "id": "system_visibility",
-        "label": "Visibilidad de sistemas"
-      },
-      {
-        "id": "collection_sort",
-        "label": "Orden de sistemas"
-      },
-      {
-        "id": "collection_start",
-        "label": "Pantalla de inicio"
-      },
-      {
-        "id": "collection_group",
-        "label": "Agrupar colecciones"
-      },
-      {
-        "id": "collection_console_name",
-        "label": "Nombre de consola"
-      },
-      {
-        "id": "game_aspect",
-        "label": "Relación de aspecto"
-      },
-      {
-        "id": "game_integer_scale",
-        "label": "Escalado entero"
-      },
-      {
-        "id": "game_bilinear",
-        "label": "Filtro bilineal"
-      },
-      {
-        "id": "game_shaders",
-        "label": "Shaders"
-      },
-      {
-        "id": "game_bezels",
-        "label": "Biseles y decoraciones"
-      },
-      {
-        "id": "game_auto_save",
-        "label": "Guardado automático"
-      },
-      {
-        "id": "game_incremental",
-        "label": "Guardados incrementales"
-      },
-      {
-        "id": "game_rewind",
-        "label": "Rewind"
-      },
-      {
-        "id": "game_fast_forward",
-        "label": "Fast Forward"
-      },
-      {
-        "id": "game_run_ahead",
-        "label": "Reducción de latencia"
-      },
-      {
-        "id": "game_fps",
-        "label": "Contador FPS de RetroArch"
-      },
-      {
-        "id": "refresh_library",
-        "label": "Actualizar lista de juegos"
-      },
-      {
-        "id": "account_avatar",
-        "label": "Cambiar imagen"
-      },
-      {
-        "id": "account_name",
-        "label": "Cambiar nombre"
-      },
-      {
-        "id": "account_age",
-        "label": "Edad"
-      },
-      {
-        "id": "account_profiles",
-        "label": "Administrar usuarios"
-      },
-      {
-        "id": "scraper_source",
-        "label": "Fuente"
-      },
-      {
-        "id": "scraper_media",
-        "label": "Tipos de medios"
-      },
-      {
-        "id": "scraper_region",
-        "label": "Región e idioma"
-      },
-      {
-        "id": "scraper_mode",
-        "label": "Modo"
-      },
-      {
-        "id": "scraper_start",
-        "label": "Importar metadatos"
-      },
-      {
-        "id": "scraper_pause",
-        "label": "Pausar / reanudar"
-      },
-      {
-        "id": "scraper_cancel",
-        "label": "Cancelar importación"
-      },
-      {
-        "id": "scraper_folder",
-        "label": "Ubicación del índice"
       }
     ]
   }

@@ -653,7 +653,7 @@ namespace MadoraInstaller
                     {
                         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.SelectedProfile == null) throw new OperationCanceledException("No se seleccionó un perfil DTB; no se escribió la SD.");
 
-                        Log("Preparando los archivos de Madora OS 3 PITAYA...");
+                        Log("Preparando los archivos de Madora Doggy...");
                         PrepareMadoraBundle(bundle);
                         SetInstallProgress(35);
                         var confirm = MessageBox.Show(this,
@@ -665,7 +665,7 @@ namespace MadoraInstaller
                         if (confirm != DialogResult.Yes) throw new OperationCanceledException("Grabación cancelada. La SD no se modificó.");
 
                         image.ApplyToDisk(disk, dialog.SelectedProfile, bundle, Log, SetInstallProgress);
-                        lblDoneSummary.Text = "ArkOS4Clone y Madora OS 3 PITAYA quedaron instalados en la SD.\n\n" +
+                        lblDoneSummary.Text = "ArkOS4Clone y Madora Doggy quedaron instalados en la SD.\n\n" +
                             "Se eligió el perfil DTB: " + dialog.SelectedProfile + "\n\n" +
                             "Al encender la consola, EASYROMS se expandirá. El primer arranque preservará los archivos de Madora, instalará la interfaz y reiniciará automáticamente. No retires la tarjeta durante ese proceso.";
                     }

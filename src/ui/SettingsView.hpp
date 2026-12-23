@@ -36,15 +36,28 @@ public:
     float categoryScroll = 0.0f;
     float optionScroll = 0.0f;
     int scrollCategory = -1;
+    float selectionY = 0.0f;
+    float selectionVelocity = 0.0f;
+    float selectionAccumulator = 0.0f;
     void updateMotion(float dt) {
         if (!anim.active) return;
         if (scrollCategory != selectedCat) {
             scrollCategory = selectedCat;
             optionScroll = 0.0f;
+            selectionY = selectedOpt * motion::SettingsOptionStep;
+            selectionVelocity = 0.0f;
         }
         const float k = 1.0f - std::exp(-24.0f * std::max(0.0f, dt));
         categoryScroll += (std::max(0, selectedCat - 6) - categoryScroll) * k;
         optionScroll += (std::max(0, selectedOpt - 5) - optionScroll) * k;
+        constexpr float fixedStep = 1.0f / 240.0f;
+        selectionAccumulator += std::min(0.05f, std::max(0.0f, dt));
+        while (selectionAccumulator >= fixedStep) {
+            const float error = selectedOpt * motion::SettingsOptionStep - selectionY;
+            selectionVelocity += (380.0f * error - 28.0f * selectionVelocity) * fixedStep;
+            selectionY += selectionVelocity * fixedStep;
+            selectionAccumulator -= fixedStep;
+        }
     }
     std::string searchQuery;
     std::vector<WifiNetwork> wifiList;
@@ -112,8 +125,11 @@ public:
     }
 
     bool openCategory(const std::string& id) {
+        const std::string requested = id == "lockscreen" || id == "account" ? "ui" :
+            id == "collections" || id == "scraper" ? "games" :
+            id == "advanced" ? "system" : id;
         for (int i = 0; i < static_cast<int>(categories.size()); ++i) {
-            if (categories[i].id != id) continue;
+            if (categories[i].id != requested) continue;
             selectedCat = i;
             selectedOpt = 0;
             inOptionsPane = true;
@@ -292,7 +308,7 @@ public:
             }});
         sys.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
         sys.options.push_back({"temp", "Temperatura de CPU", "Temperatura del procesador", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
-        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora OS 3 PITAYA", nullptr});
+        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora Doggy", nullptr});
         categories.push_back(sys);
 
         SettingCategory quit{"quit", "Apagado y ajustes", "Apagar, reiniciar, bloqueo y usuarios", {}};
@@ -521,7 +537,7 @@ public:
 #endif
         }});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "EASYROMS/madora/users", nullptr});
-        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora OS 3 PITAYA", nullptr});
+        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora Doggy", nullptr});
         categories.push_back(advanced);
 
         // Match the new Stitch information architecture. Move existing options
@@ -539,11 +555,11 @@ public:
                     std::make_move_iterator(source->options.end()));
         };
         mergeCategory("sound", "display");
-        mergeCategory("ui", "lockscreen");
+        mergeCategory("lockscreen", "ui");
+        mergeCategory("account", "ui");
         mergeCategory("advanced", "system");
-        mergeCategory("games", "collections");
-        mergeCategory("account", "collections");
-        mergeCategory("scraper", "collections");
+        mergeCategory("collections", "games");
+        mergeCategory("scraper", "games");
 
         auto setTitle = [&](const std::string& id, const std::string& title, const std::string& subtitle) {
             if (auto* category = findCategory(id)) {
@@ -554,16 +570,16 @@ public:
         setTitle("display", "Pantalla y audio", "Brillo, sonido, tema, fondo y accesibilidad");
         setTitle("network", "Red y Wi-Fi", "Conexión, dirección IP y servicios de red");
         setTitle("controllers", "Controles", "Mandos, jugadores y atajos de juego");
-        setTitle("lockscreen", "Fondo y personalización", "Tema, iconos, fondo y pantalla de bloqueo");
+        setTitle("ui", "Personalización", "Tema, iconos, fondo y pantalla de bloqueo");
         setTitle("portmaster", "PortMaster y ports", "Actualizaciones, novedades y material gráfico");
         setTitle("tools", "Ajustes dArkOS", "Herramientas disponibles en este sistema");
-        setTitle("system", "Sistema y actualizaciones", "Idioma, versión, actualizaciones y mantenimiento");
-        setTitle("quit", "Apagado y avanzados", "Suspender, reiniciar, apagar y cambiar de usuario");
-        setTitle("collections", "Más ajustes", "Juegos, colecciones, scraper y cuenta local");
+        setTitle("system", "Sistema", "Idioma, versión, actualizaciones y mantenimiento");
+        setTitle("quit", "Apagado", "Suspender, reiniciar, apagar y cambiar de usuario");
+        setTitle("games", "Más ajustes", "Juegos, colecciones, scraper y biblioteca");
 
         const std::vector<std::string> desiredOrder = {
-            "display", "network", "controllers", "lockscreen", "portmaster",
-            "emulators", "tools", "system", "quit", "collections"
+            "display", "network", "controllers", "ui", "portmaster",
+            "emulators", "games", "tools", "system", "quit"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());
@@ -775,11 +791,15 @@ public:
         const int firstOpt = std::max(0, static_cast<int>(std::floor(optionScroll)) - 1);
         const SDL_Rect optionClip{rx + 8, ry + 64, rw - 16, 296};
         SDL_RenderSetClipRect(r, &optionClip);
+        if (inOptionsPane && !opts.empty()) {
+            const int focusY = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround(selectionY - optionScroll * motion::SettingsOptionStep));
+            MadoraDesignEngine::drawPanel(r, rx + 12, focusY, rw - 24, 40, 12, true, th, a);
+        }
         for (int i = firstOpt; i < static_cast<int>(opts.size()) && i <= firstOpt + visibleRows + 2; ++i) {
             const int x = rx + 12, y = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround((i - optionScroll) * motion::SettingsOptionStep));
             const int width = rw - 24;
             const bool selected = inOptionsPane && i == selectedOpt;
-            MadoraDesignEngine::drawPanel(r, x, y, width, 40, 12, selected, th, a);
+            if (!selected) MadoraDesignEngine::drawPanel(r, x, y, width, 40, 12, false, th, a);
             drawTextWrapped(r, fontMd, opts[i].label, x + 12, y + 9, width - 126, 1, th.textPrimary, a);
             std::string value;
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Sí" : "No";
@@ -822,7 +842,7 @@ public:
             MadoraDesignEngine::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
             const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
             drawText(r, fontMd, title, mx + 24, my + 16, th.textPrimary, false, false, a);
-            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora OS 3 · PITAYA · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
+            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora Doggy · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
             const char* releaseSections[] = {"Novedades", "Mejoras", "Errores", "Avisos"};
             const SDL_Color releaseColors[] = {{96,155,222,255},{92,184,148,255},{230,127,114,255},{217,174,79,255}};
             for (int i = 0; i < 4; ++i) {

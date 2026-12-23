@@ -439,7 +439,7 @@ public:
         }
         if (editMode) drawTextRight(r, fontSm, "A mover · B terminar", 624, 56, th.focusBorder);
 
-        // 2. Horizontal carousel (strict 8px grid: active 192x128 at x=128,y=184; neighbors 96x96 at y=200; gap=16)
+        // 2. Horizontal carousel (strict 8px grid: active 188x124 centered at x=226,y=184; neighbors 94x94 at y=200; gap=16)
         const int activeX = motion::ActiveX, listY = motion::CarouselY, activeW = motion::ActiveWidth,
                   activeH = motion::ActiveHeight, miniSz = motion::MiniSize, gap = motion::Gap;
         if (items.empty()) {

@@ -19,12 +19,15 @@ for category in groups.values():
     for other in groups.values():
         if other["id"] == category["id"]:
             break
-order = ["display", "network", "controllers", "lockscreen", "portmaster", "emulators", "tools", "system", "quit", "collections"]
+order = ["display", "network", "controllers", "ui", "portmaster", "emulators", "games", "tools", "system", "quit"]
 by_id = {group["id"]: group for group in groups.values()}
-for dest, sources in {"display":["sound"], "lockscreen":["ui"], "system":["advanced"], "collections":["games","account","scraper"]}.items():
+for dest, sources in {"display":["sound"], "ui":["lockscreen","account"], "system":["advanced"], "games":["collections","scraper"]}.items():
     if dest in by_id:
         for source_id in sources:
             if source_id in by_id:
                 by_id[dest]["options"].extend(by_id[source_id]["options"])
+titles = {"display":"Pantalla y audio", "network":"Red y Wi-Fi", "controllers":"Controles", "ui":"Personalización", "portmaster":"PortMaster y ports", "games":"Más ajustes", "tools":"Ajustes dArkOS", "system":"Sistema", "quit":"Apagado"}
+for key, title in titles.items():
+    if key in by_id: by_id[key]["title"] = title
 output = [by_id[key] for key in order if key in by_id]
 (root / "preview/settings.json").write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")

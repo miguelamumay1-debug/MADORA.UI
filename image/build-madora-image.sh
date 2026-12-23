@@ -55,7 +55,7 @@ done
 if [[ "$SOURCE" == "$OUTPUT" ]]; then echo "La salida no puede sobrescribir la base." >&2; exit 1; fi
 mkdir -p "$(dirname -- "$OUTPUT")"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/madora-image.XXXXXXXX")"
-RAW="$WORK/madora-os-3-pitaya.img"
+RAW="$WORK/madora-doggy.img"
 MNT="$WORK/mnt"
 mkdir -p "$MNT/boot" "$MNT/root" "$MNT/easyroms"
 LOOP=""
@@ -107,7 +107,7 @@ if [[ -z "$ES_REL" ]]; then
     exit 1
 fi
 
-echo "Instalando Madora OS 3 PITAYA en la copia de trabajo..."
+echo "Instalando Madora Doggy en la copia de trabajo..."
 install -d "$MNT/root/opt/madora" "$MNT/easyroms/madora"
 install -m 0755 "$MADORA_BIN" "$MNT/root/opt/madora/madora-ui"
 mkdir -p "$MNT/root/opt/madora/assets"
@@ -122,7 +122,7 @@ sed "s|@EMULATIONSTATION_LAUNCHER@|/$ES_REL|g" "$SCRIPT_DIR/madora-launcher.sh" 
 chmod --reference="$ES_PATH.bak" "$ES_PATH"
 
 cat > "$MNT/easyroms/madora/IMAGE-INFO.txt" <<EOF
-Madora OS 3 PITAYA
+Madora Doggy
 Base: ArkOS4Clone 20261126 (RK3326)
 Construida desde: $SOURCE_NAME
 Se conservó la selección de modelo/DTB del firmware base.

@@ -1,4 +1,12 @@
-# Madora OS 3 PITAYA
+# Madora Doggy
+
+## Nueva interfaz Madora Doggy
+
+- Incorpora el prototipo navegable 640 × 480 con arranque animado, carrusel horizontal, paneles, notificaciones y centro de control.
+- Cambia la interfaz nativa a diez categorías de ajustes en el orden solicitado y mantiene sus opciones conectadas a los servicios del sistema.
+- Asigna X al centro de control y Y a las notificaciones. Start conserva el menú de aplicaciones.
+- Actualiza el arranque de la consola con las cinco piezas de color, la expansión central, la marca Madora y el fundido de salida.
+- Publica el paquete y el instalador como Madora Doggy con su logotipo de versión.
 
 ## Sesiones y movimiento
 
@@ -23,12 +31,12 @@
 - Acompasa el renderizador de respaldo a 60 Hz; el renderizador acelerado conserva VSync.
 - Conserva la expansión elástica de la barra inferior y la flotación suave de la tarjeta activa.
 
-## Madora OS 3 PITAYA — 22 de diciembre de 2026
+## Madora Doggy — 22 de diciembre de 2026
 
 - Sustituye las seis carátulas genéricas de GBA, N64, NDS, PS1, PSP y SNES por iconos 3D a color con fondo transparente.
 - Actualiza sus fondos con seis paisajes suaves coordinados, recortados y ajustados a 640×480.
 - Conserva las hojas originales generadas en `assets/emulators/source/` y usa los recortes directamente desde las rutas de arte existentes.
-- Identifica la versión actual como Madora OS 3 PITAYA en la interfaz, los ajustes, el instalador y el constructor de imagen.
+- Identifica la versión actual como Madora Doggy en la interfaz, los ajustes, el instalador y el constructor de imagen.
 - Comprueba automáticamente las actualizaciones de Madora y el catálogo oficial de PortMaster al iniciar y cada seis horas, sin abrir su ventana gráfica.
 - Notifica ports nuevos del catálogo y compara el MD5 remoto con el guardado por PortMaster para indicar qué ports instalados tienen actualización disponible.
 - Conserva las notificaciones recientes entre sesiones y permite abrir la sección de actualizaciones correspondiente al seleccionar una alerta.

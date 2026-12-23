@@ -1,6 +1,6 @@
 # Imagen Madora para consolas RK3326
 
-La salida de este constructor es una imagen cruda de tarjeta SD, comprimida como `.img.xz`; **no es una ISO**. Parte de una imagen ArkOS4Clone ya descargada y agrega Madora OS 3 PITAYA como interfaz principal. Conserva el firmware de arranque, el selector de consola/DTB y el contenido existente de EASYROMS. No graba ni modifica una tarjeta física.
+La salida de este constructor es una imagen cruda de tarjeta SD, comprimida como `.img.xz`; **no es una ISO**. Parte de una imagen ArkOS4Clone ya descargada y agrega Madora Doggy como interfaz principal. Conserva el firmware de arranque, el selector de consola/DTB y el contenido existente de EASYROMS. No graba ni modifica una tarjeta física.
 
 ## Crear la imagen
 
@@ -9,7 +9,7 @@ La salida de este constructor es una imagen cruda de tarjeta SD, comprimida como
 3. Conserva una copia de la base original y ejecuta:
 
    ```sh
-   sudo ./image/build-madora-image.sh /ruta/ArkOS4Clone-20261126.img.xz /ruta/Madora-OS-3-PITAYA.img.xz
+   sudo ./image/build-madora-image.sh /ruta/ArkOS4Clone-20261126.img.xz /ruta/Madora-Doggy.img.xz
    ```
 
 El proceso verifica la base comprimida, trabaja sobre una copia, agrega la UI y el iniciador de Madora y verifica los sistemas de archivos antes de comprimir. La imagen original no cambia. El archivo `.sha256` se genera junto a la salida.

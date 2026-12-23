@@ -51,7 +51,7 @@ namespace MadoraInstaller
             long freeBytes = new DriveInfo(tempRoot).AvailableFreeSpace;
             if (!rawImage && freeBytes < 15L * 1024 * 1024 * 1024)
                 throw new IOException("Se necesitan al menos 15 GB libres en " + tempRoot + " para descomprimir la imagen de 12 GB.");
-            imagePath = rawImage ? source : Path.Combine(workDir, "madora-os-3-pitaya.img");
+            imagePath = rawImage ? source : Path.Combine(workDir, "madora-doggy.img");
             bootPartitionPath = Path.Combine(workDir, "arkos-boot-partition.bin");
             if (rawImage)
             {
@@ -268,7 +268,7 @@ namespace MadoraInstaller
             string activation = Path.Combine(bundle, "Activar Madora UI.sh");
             if (!File.Exists(activation)) throw new FileNotFoundException("No se encontró el activador de Madora.", activation);
             File.Copy(activation, Path.Combine(payload, "Activar Madora UI.sh"));
-            File.WriteAllText(Path.Combine(payload, "version.txt"), "Madora OS 3 PITAYA\n", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(payload, "version.txt"), "Madora Doggy\n", new UTF8Encoding(false));
         }
 
         public static void PatchFirstBoot(string bootRoot, Action<string> log)

@@ -131,7 +131,7 @@ def write_status(path, status, message="", event_id="", counts=(0, 0, 0)):
 
 
 def fetch_catalog(etag):
-    headers = {"User-Agent": "Madora-OS-3-PITAYA", "Accept": "application/json"}
+    headers = {"User-Agent": "Madora-Doggy", "Accept": "application/json"}
     if etag:
         headers["If-None-Match"] = etag
     request = urllib.request.Request(CATALOG_URL, headers=headers)

@@ -78,7 +78,7 @@ if [ -f "\$MADORA_SRC/update.flag" ] && [ -f "\$MADORA_SRC/update-staging/madora
     echo "============================================="
     echo " INSTALANDO ACTUALIZACIONES DE MADORA"
     echo "============================================="
-    echo "Aplicando Madora OS 3 PITAYA; espera, por favor..."
+    echo "Aplicando Madora Doggy; espera, por favor..."
     sudo mkdir -p /opt/madora
     sudo rm -rf /opt/madora/assets.new /opt/madora/assets.previous /opt/madora/madora-ui.previous
     if sudo cp "\$MADORA_SRC/update-staging/madora-ui" /opt/madora/madora-ui.new && \

@@ -51,9 +51,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION_TAG="madora-os-3-pitaya"
-          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Madora UI Latest" --notes "Auto-built ARM64 release for RK3326"
-          gh release view "$VERSION_TAG" >/dev/null 2>&1 || gh release create "$VERSION_TAG" --title "Madora OS 3 PITAYA" --notes "Madora OS 3 PITAYA para consolas RK3326"
+          VERSION_TAG="madora-doggy"
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Madora Doggy" --notes "Auto-built ARM64 release for RK3326"
+          gh release view "$VERSION_TAG" >/dev/null 2>&1 || gh release create "$VERSION_TAG" --title "Madora Doggy" --notes "Madora Doggy para consolas RK3326"
           RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
           gh release upload latest dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
           gh release upload "$VERSION_TAG" dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
@@ -61,8 +61,8 @@ jobs:
             cat dist/CHANGELOG.md
             printf '\n\n![Logo de Madora, actualización %s](https://github.com/%s/releases/download/latest/madora-update-logo-v%s.png)\n' "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_VERSION"
           } > dist/release-notes.md
-          gh release edit latest --title "Madora OS 3 PITAYA" --notes-file dist/release-notes.md
-          gh release edit "$VERSION_TAG" --title "Madora OS 3 PITAYA" --notes-file dist/release-notes.md
+          gh release edit latest --title "Madora Doggy" --notes-file dist/release-notes.md
+          gh release edit "$VERSION_TAG" --title "Madora Doggy" --notes-file dist/release-notes.md
 
   build-installer:
     needs: build-arm64
@@ -77,11 +77,11 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: madora-installer-pitaya-3
+          name: madora-installer-doggy
           path: dist/installer/MADORA INSTALLER.exe
-      - name: Publish installer for Madora OS 3 PITAYA
+      - name: Publish installer for Madora Doggy
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload latest "dist/installer/MADORA INSTALLER.exe" --clobber
-          gh release upload madora-os-3-pitaya "dist/installer/MADORA INSTALLER.exe" --clobber
+          gh release upload madora-doggy "dist/installer/MADORA INSTALLER.exe" --clobber
