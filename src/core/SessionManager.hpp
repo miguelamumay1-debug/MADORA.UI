@@ -135,7 +135,7 @@ public:
 
     // Finds every process belonging to the game session, including descendants
     // that changed process group or session.
-    static std::vector<SessionProcInfo> listSessionTree(pid_t sessionId) {
+    static std::vector<SessionProcInfo> listSessionTree(pid_t sessionId, bool includeTagged = false) {
         std::vector<SessionProcInfo> matched;
         if (sessionId <= 1) return matched;
         const auto all = scanAllProcs();
@@ -157,7 +157,7 @@ public:
             return p.pid == sessionId && (!leaderReused || remembered.find(p.pid) == remembered.end() ||
                                            remembered[p.pid] == p.startTime);
         });
-        if (!leaderPresent) {
+        if (includeTagged || !leaderPresent) {
             for (const auto& p : all)
                 if (isLiveState(p.state) && hasSessionTag(p.pid, sessionId)) tracked.insert(p.pid);
         }
@@ -193,27 +193,27 @@ public:
         return state == 'T' || state == 't';
     }
 
-    static bool isSessionAlive(pid_t sessionId) {
-        for (const auto& p : listSessionTree(sessionId)) {
+    static bool isSessionAlive(pid_t sessionId, bool includeTagged = false) {
+        for (const auto& p : listSessionTree(sessionId, includeTagged)) {
             if (isLiveState(p.state)) return true;
         }
         return false;
     }
 
-    static bool signalSessionTree(pid_t sessionId, int sig) {
+    static bool signalSessionTree(pid_t sessionId, int sig, bool includeTagged = false) {
         if (sessionId <= 1) return false;
         bool sent = (kill(-sessionId, sig) == 0);
-        for (const auto& p : listSessionTree(sessionId)) {
+        for (const auto& p : listSessionTree(sessionId, includeTagged)) {
             if (isLiveState(p.state) && kill(p.pid, sig) == 0) sent = true;
         }
         return sent;
     }
 
     static bool suspendSession(pid_t sessionId) {
-        if (sessionId <= 1 || !isSessionAlive(sessionId)) return false;
-        signalSessionTree(sessionId, SIGSTOP);
+        if (sessionId <= 1 || !isSessionAlive(sessionId, true)) return false;
+        signalSessionTree(sessionId, SIGSTOP, true);
         for (int attempt = 0; attempt < 35; ++attempt) {
-            const auto tree = listSessionTree(sessionId);
+            const auto tree = listSessionTree(sessionId, true);
             bool anyLive = false;
             bool allStopped = true;
             for (const auto& p : tree) {
@@ -230,15 +230,15 @@ public:
         }
         // A partial stop can leave a port frozen while the UI believes it
         // failed to suspend. Roll back every stopped child on failure.
-        signalSessionTree(sessionId, SIGCONT);
+        signalSessionTree(sessionId, SIGCONT, true);
         return false;
     }
 
     static bool resumeSession(pid_t sessionId) {
-        if (sessionId <= 1 || !isSessionAlive(sessionId)) return false;
-        signalSessionTree(sessionId, SIGCONT);
+        if (sessionId <= 1 || !isSessionAlive(sessionId, true)) return false;
+        signalSessionTree(sessionId, SIGCONT, true);
         for (int attempt = 0; attempt < 25; ++attempt) {
-            const auto tree = listSessionTree(sessionId);
+            const auto tree = listSessionTree(sessionId, true);
             bool anyLive = false;
             bool anyStopped = false;
             for (const auto& p : tree) {
@@ -253,7 +253,7 @@ public:
             if (!anyStopped) return true;
             usleep(20000);
         }
-        const auto finalTree = listSessionTree(sessionId);
+        const auto finalTree = listSessionTree(sessionId, true);
         bool anyLive = false;
         for (const auto& p : finalTree) {
             if (!isLiveState(p.state)) continue;
@@ -269,7 +269,7 @@ public:
         // the launch script exits. Never signal a reused PID.
         std::unordered_map<int, unsigned long long> tracked;
         auto refresh = [&]() {
-            for (const auto& p : listSessionTree(sessionId))
+            for (const auto& p : listSessionTree(sessionId, true))
                 if (p.startTime && p.pid != getpid()) tracked[p.pid] = p.startTime;
             std::vector<int> live;
             for (const auto& p : scanAllProcs()) {
