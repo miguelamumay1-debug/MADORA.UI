@@ -2896,27 +2896,22 @@ int main(int argc, char* argv[]) {
         if (state == ScreenState::BootIntro) {
             SDL_SetRenderDrawColor(renderer, 14, 18, 26, 255);
             SDL_RenderClear(renderer);
-            constexpr SDL_Color bootColors[] = {
-                {255, 93, 115, 255}, {255, 176, 0, 255}, {20, 184, 122, 255},
-                {47, 155, 255, 255}, {123, 97, 255, 255}
-            };
             const float fadeOut = 1.0f - clamp01((bootTimer - 3.0f) / 0.4f);
-            for (int i = 0; i < 5; ++i) {
-                const float fall = clamp01((bootTimer - i * 0.1f) / 0.72f);
-                const float bounce = fall > 0.78f ? std::sin((fall - 0.78f) * 20.0f) * (1.0f - fall) * 32.0f : 0.0f;
-                const float disappear = i == 2 ? 1.0f : 1.0f - clamp01((bootTimer - 1.5f) / 0.28f);
-                const float expand = i == 2 ? easeOutCubic(clamp01((bootTimer - 1.0f) / 0.72f)) : 0.0f;
-                const int w = static_cast<int>(38 + 150 * expand);
-                const int h = static_cast<int>(38 + 86 * expand);
-                const int x = i == 2 ? 301 - (w - 38) / 2 : 189 + i * 56;
-                const int y = i == 2 ? 198 - (h - 38) / 2 : 184 + static_cast<int>((1.0f - easeOutCubic(fall)) * -100.0f + bounce);
-                fillRoundedRect(renderer, x, y, w, h, 8 + static_cast<int>(16 * expand), bootColors[i], disappear * fadeOut);
+            const float fadeIn = easeOutCubic(clamp01(bootTimer / 0.62f));
+            const float scale = 0.98f + 0.025f * easeOutCubic(clamp01(bootTimer / 2.4f));
+            SDL_Texture* doggyBoot = texCache.get(renderer, assetsRoot + "/boot/madora-doggy-splash.png");
+            if (doggyBoot) {
+                SDL_SetTextureAlphaMod(doggyBoot, static_cast<Uint8>(255.0f * fadeIn * fadeOut));
+                SDL_Rect dst{0, 0, static_cast<int>(640 * scale), static_cast<int>(480 * scale)};
+                dst.x = (640 - dst.w) / 2;
+                dst.y = (480 - dst.h) / 2;
+                SDL_RenderCopy(renderer, doggyBoot, nullptr, &dst);
+                SDL_SetTextureAlphaMod(doggyBoot, 255);
+            } else {
+                drawText(renderer, fontLg, "madora", 320, 238, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
             }
-            const float logoFade = clamp01((bootTimer - 1.65f) / 0.48f) * fadeOut;
-            const float logoRise = 24.0f * (1.0f - easeOutCubic(clamp01((bootTimer - 1.65f) / 0.55f)));
-            drawText(renderer, fontLg, "madora", 320, static_cast<int>(294 + logoRise), {239, 243, 252, 255}, true, true, logoFade);
-            drawText(renderer, fontSm, "Madora Doggy · powered by Madora", 320, 326, {165, 177, 199, 255}, true, true,
-                     clamp01((bootTimer - 2.05f) / 0.35f) * fadeOut);
+            drawText(renderer, fontSm, "powered by Madora", 320, 342, {165, 177, 199, 255}, true, true,
+                     clamp01((bootTimer - 1.2f) / 0.5f) * fadeOut);
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);

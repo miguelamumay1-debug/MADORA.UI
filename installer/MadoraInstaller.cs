@@ -819,7 +819,7 @@ namespace MadoraInstaller
             return result.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
-        private void ApplyInstalledDtbProfile(string bootRoot, BootProfile profile)
+        private void ApplyInstalledDtbProfile(string bootRoot, BootProfile profile, string bootPackageRoot)
         {
             string dstIni = Path.Combine(bootRoot, "boot.ini");
             string dstDtb = Path.Combine(bootRoot, profile.Dtb);
@@ -832,7 +832,11 @@ namespace MadoraInstaller
             WriteUnixLf(profile.BootIni, dstIni);
             File.Copy(srcDtb, dstDtb, true);
 
-            string logoSource = Path.Combine(bootRoot, "consoles", "logo", "480P", "logo.bmp");
+            string profileLogo = Path.Combine(bootRoot, "consoles", "logo", "480P", "logo.bmp");
+            string logoSource = Path.Combine(bootPackageRoot, "madora-doggy.bmp");
+            if (!File.Exists(logoSource) || !File.Exists(profileLogo) ||
+                !ImageInstaller.HasBmpDimensions(File.ReadAllBytes(logoSource), File.ReadAllBytes(profileLogo)))
+                logoSource = profileLogo;
             string dstLogo = Path.Combine(bootRoot, "logo.bmp");
             if (File.Exists(logoSource))
             {
@@ -964,7 +968,7 @@ namespace MadoraInstaller
                     if (selectedInstalledProfile != null)
                     {
                         Log("[1/4] Aplicando el DTB que elegiste desde la BOOT instalada...");
-                        ApplyInstalledDtbProfile(boot, selectedInstalledProfile);
+                        ApplyInstalledDtbProfile(boot, selectedInstalledProfile, bootSrc);
                         bootApplied = true;
                     }
                     else

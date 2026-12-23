@@ -17,7 +17,8 @@ El proceso verifica la base comprimida, trabaja sobre una copia, agrega la UI y 
 ## Compatibilidad y límites
 
 - El constructor exige la estructura de tres particiones BOOT, Linux y EASYROMS y busca el iniciador de EmulationStation en las dos rutas usadas por el instalador de Madora.
-- Los `boot.ini`, logos, kernels y DTB del firmware base se preservan, ya que son específicos de cada modelo y panel. El selector que trae ArkOS4Clone sigue siendo responsable de elegir el perfil correcto.
+- El constructor conserva los `boot.ini`, kernels y DTB del firmware base porque identifican el modelo y el panel. El selector de ArkOS4Clone sigue eligiendo el perfil correcto. El logo de BOOT se reemplaza cuando el formato coincide y se guarda una copia `.bak`.
+- Para perfiles cuya pantalla use la misma resolución y profundidad BMP que el logo Madora, el constructor instala el logo estático Doggy en la partición BOOT y guarda `logo.bmp.bak`. El arranque animado aparece después, al iniciar la interfaz Madora. U-Boot no puede ejecutar la animación HTML.
 - No se copian juegos ni BIOS. La imagen adjunta contiene varias herramientas y recursos del firmware base; antes de distribuir públicamente una imagen derivada hay que conservar los avisos de licencia de sus componentes y revisar los derechos de cada recurso incluido.
 - Para instalarla en una SD hay que escribir la imagen completa con una herramienta de grabación de discos. Eso borra el contenido de la SD elegida; este constructor no realiza esa operación.
 

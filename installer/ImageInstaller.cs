@@ -177,7 +177,7 @@ namespace MadoraInstaller
                 WaitForFile(Path.Combine(bootRoot, "firstboot.sh"));
                 if (!File.Exists(Path.Combine(bootRoot, "expandtoexfat.sh"))) throw new InvalidDataException("La SD se escribió, pero no aparece expandtoexfat.sh en BOOT.");
                 log("Aplicando perfil DTB: " + profile + "...");
-                ApplyBootProfile(bootRoot, profile);
+                ApplyBootProfile(bootRoot, profile, Path.Combine(madoraBundle, "assets", "boot", "madora-doggy.bmp"));
                 InstallMadoraBootstrap(bootRoot, madoraBundle);
                 PatchFirstBoot(bootRoot, log);
                 progress(98);
@@ -229,7 +229,7 @@ namespace MadoraInstaller
             return total;
         }
 
-        private void ApplyBootProfile(string bootRoot, BootProfile profile)
+        private void ApplyBootProfile(string bootRoot, BootProfile profile, string madoraLogoPath)
         {
             string stem = profile.Directory.TrimEnd('/');
             string ini = bootFat.ReadText(stem + "/boot.ini");
@@ -238,6 +238,18 @@ namespace MadoraInstaller
             string logoPath = "consoles/logo/480P/logo.bmp";
             byte[] logo = bootFat.ReadAllBytes(logoPath);
             if (dtb.Length < 4096 || logo.Length < 10000) throw new InvalidDataException("Los archivos DTB/logo del perfil elegido están incompletos.");
+            if (File.Exists(madoraLogoPath))
+            {
+                byte[] customLogo = File.ReadAllBytes(madoraLogoPath);
+                if (customLogo.Length < 10000 || customLogo[0] != (byte)'B' || customLogo[1] != (byte)'M')
+                    throw new InvalidDataException("El logo Madora del paquete no es un BMP válido.");
+                if (HasBmpDimensions(customLogo, logo))
+                {
+                    logo = customLogo;
+                    log("Logo Madora Doggy compatible con la resolución del perfil " + profile.Name + ".");
+                }
+                else log("Este perfil usa otro tamaño de pantalla; se conserva el logo de arranque original.");
+            }
 
             WriteBackup(bootRoot, "boot.ini", Encoding.UTF8.GetBytes(ini.Replace("\r\n", "\n").Replace("\r", "\n")));
             WriteBackup(bootRoot, "logo.bmp", logo);
@@ -245,6 +257,15 @@ namespace MadoraInstaller
             File.WriteAllText(Path.Combine(bootRoot, "boot.ini"), ini.Replace("\r\n", "\n").Replace("\r", "\n"), new UTF8Encoding(false));
             File.WriteAllBytes(Path.Combine(bootRoot, "logo.bmp"), logo);
             File.WriteAllBytes(Path.Combine(bootRoot, dtbName), dtb);
+        }
+
+        internal static bool HasBmpDimensions(byte[] candidate, byte[] reference)
+        {
+            if (candidate.Length < 54 || reference.Length < 54 || candidate[0] != (byte)'B' || candidate[1] != (byte)'M' ||
+                reference[0] != (byte)'B' || reference[1] != (byte)'M') return false;
+            return BitConverter.ToInt32(candidate, 18) == BitConverter.ToInt32(reference, 18) &&
+                   BitConverter.ToInt32(candidate, 22) == BitConverter.ToInt32(reference, 22) &&
+                   BitConverter.ToInt16(candidate, 28) == BitConverter.ToInt16(reference, 28);
         }
 
         private static void WriteBackup(string root, string name, byte[] bytes)

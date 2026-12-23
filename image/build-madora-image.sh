@@ -108,6 +108,19 @@ if [[ -z "$ES_REL" ]]; then
 fi
 
 echo "Instalando Madora Doggy en la copia de trabajo..."
+if [[ -f "$REPO_DIR/boot/madora-doggy.bmp" && -f "$MNT/boot/logo.bmp" ]]; then
+    read -r custom_width custom_height < <(od -An -tu4 -j18 -N8 "$REPO_DIR/boot/madora-doggy.bmp")
+    read -r source_width source_height < <(od -An -tu4 -j18 -N8 "$MNT/boot/logo.bmp")
+    read -r custom_depth < <(od -An -tu2 -j28 -N2 "$REPO_DIR/boot/madora-doggy.bmp")
+    read -r source_depth < <(od -An -tu2 -j28 -N2 "$MNT/boot/logo.bmp")
+    if [[ "$custom_width" == "$source_width" && "$custom_height" == "$source_height" && "$custom_depth" == "$source_depth" ]]; then
+        if [[ ! -f "$MNT/boot/logo.bmp.bak" ]]; then cp -a "$MNT/boot/logo.bmp" "$MNT/boot/logo.bmp.bak"; fi
+        install -m 0644 "$REPO_DIR/boot/madora-doggy.bmp" "$MNT/boot/logo.bmp"
+        echo "Se aplicó el logo de arranque Madora Doggy (${custom_width}×${custom_height}, ${custom_depth} bit)."
+    else
+        echo "Se conserva el logo base porque el perfil usa ${source_width}×${source_height}, ${source_depth} bit."
+    fi
+fi
 install -d "$MNT/root/opt/madora" "$MNT/easyroms/madora"
 install -m 0755 "$MADORA_BIN" "$MNT/root/opt/madora/madora-ui"
 mkdir -p "$MNT/root/opt/madora/assets"

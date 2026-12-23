@@ -7,6 +7,8 @@
 - Asigna X al centro de control y Y a las notificaciones. Start conserva el menú de aplicaciones.
 - Actualiza el arranque de la consola con las cinco piezas de color, la expansión central, la marca Madora y el fundido de salida.
 - Publica el paquete y el instalador como Madora Doggy con su logotipo de versión.
+- Reemplaza la imagen estática de arranque ArkOS en perfiles BOOT de 640×480 con el logotipo Madora Doggy basado en el HTML adjunto; el instalador conserva el logo original como `logo.bmp.bak`.
+- Usa el mismo arte en el inicio animado de la interfaz y mantiene el kernel, el DTB y el arranque base requeridos por cada consola.
 
 ## Sesiones y movimiento
 
