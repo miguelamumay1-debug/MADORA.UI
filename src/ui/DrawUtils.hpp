@@ -2,6 +2,7 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <sstream>
@@ -169,6 +170,61 @@ inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad
 // outline, keeping rendering inexpensive and consistent on embedded hardware.
 class MadoraDesignEngine {
 public:
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    // Batch the rounded silhouette and its outline instead of issuing a draw
+    // call for every corner scanline on each animation frame.
+    static bool drawBatchedPanel(SDL_Renderer* r, int x, int y, int w, int h, int radius,
+                                 SDL_Color body, SDL_Color border, float alpha, float borderAlpha) {
+        constexpr int segments = 8;
+        constexpr int count = 4 * (segments + 1);
+        struct Unit { float x, y; };
+        static const auto arc = [] {
+            std::array<Unit, segments + 1> a{};
+            for (int i = 0; i <= segments; ++i) {
+                const float t = 1.57079632679f * i / segments;
+                a[i] = {std::cos(t), std::sin(t)};
+            }
+            return a;
+        }();
+        auto color = [](SDL_Color c, float a) {
+            c.a = static_cast<Uint8>(std::max(0.0f, std::min(255.0f, c.a * a)));
+            return c;
+        };
+        SDL_Vertex fill[count + 1]{}, ring[count * 2]{};
+        int fillIndices[count * 3]{}, ringIndices[count * 6]{};
+        fill[0].position = {x + w / 2.0f, y + h / 2.0f};
+        fill[0].color = color(body, alpha);
+        const SDL_Color edge = color(border, borderAlpha);
+        int n = 0;
+        for (int corner = 0; corner < 4; ++corner) {
+            const float cx = (corner == 0 || corner == 3) ? x + radius : x + w - radius;
+            const float cy = corner < 2 ? y + radius : y + h - radius;
+            for (int i = 0; i <= segments; ++i) {
+                // Walk clockwise from the top edge.
+                const Unit u = arc[i];
+                const float dx = corner == 0 ? -u.x : corner == 1 ? u.y : corner == 2 ? u.x : -u.y;
+                const float dy = corner == 0 ? -u.y : corner == 1 ? -u.x : corner == 2 ? u.y : u.x;
+                const float px = cx + radius * dx, py = cy + radius * dy;
+                fill[n + 1].position = {px, py};
+                fill[n + 1].color = color(body, alpha);
+                ring[2*n].position = {px, py};
+                ring[2*n+1].position = {cx + std::max(0.0f, radius - 1.5f) * dx,
+                                       cy + std::max(0.0f, radius - 1.5f) * dy};
+                ring[2*n].color = ring[2*n+1].color = edge;
+                ++n;
+            }
+        }
+        for (int i = 0; i < count; ++i) {
+            const int next = (i + 1) % count;
+            fillIndices[3*i] = 0; fillIndices[3*i+1] = i+1; fillIndices[3*i+2] = next+1;
+            ringIndices[6*i] = 2*i; ringIndices[6*i+1] = 2*next; ringIndices[6*i+2] = 2*i+1;
+            ringIndices[6*i+3] = 2*i+1; ringIndices[6*i+4] = 2*next; ringIndices[6*i+5] = 2*next+1;
+        }
+        if (SDL_RenderGeometry(r, nullptr, fill, count + 1, fillIndices, count * 3) != 0) return false;
+        SDL_RenderGeometry(r, nullptr, ring, count * 2, ringIndices, count * 6);
+        return true;
+    }
+#endif
     static void drawPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
                           const ThemeColors& th, float alphaMul = 1.0f, SDL_Color tintFill = {0, 0, 0, 0}) {
         if (w <= 0 || h <= 0) return;
@@ -176,8 +232,12 @@ public:
         SDL_Color body = customFill ? tintFill : (focused ? th.cardSurface : th.cardBg);
         body.a = 255;
         const int radius = consistentCornerRadius(w, h, rad);
-        fillRoundedRect(r, x, y, w, h, radius, body, alphaMul);
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+        if (radius > 0 && drawBatchedPanel(r, x, y, w, h, radius, body, border,
+                                          alphaMul, alphaMul * (focused ? 1.0f : 0.44f))) return;
+#endif
+        fillRoundedRect(r, x, y, w, h, radius, body, alphaMul);
         drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 1.0f : 0.44f));
     }
 

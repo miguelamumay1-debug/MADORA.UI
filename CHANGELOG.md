@@ -1,5 +1,12 @@
 # Madora OS 3 PITAYA
 
+## Fluidez del carrusel y biblioteca
+
+- Sincroniza desplazamiento y tamaño con una cámara continua que conserva velocidad al cambiar de dirección.
+- Unifica el carrusel de juegos del emulador con la pantalla de inicio.
+- Reduce las llamadas de dibujo de paneles redondeados en SDL2 compatible y evita redibujar la vista virtual cuando está quieta.
+- Reutiliza imágenes reducidas en la vista virtual para disminuir el coste de cada cuadro.
+
 ## Animaciones rápidas y nítidas
 
 - Acorta la respuesta del carrusel con un resorte fijo más rápido y una parada estable.

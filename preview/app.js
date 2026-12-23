@@ -4,8 +4,9 @@ const colors={bg:'#11131b',panel:'#1d1f27',surface:'#272a32',border:'#424654',te
 let spec={ActiveX:128,CarouselY:184,ActiveWidth:192,ActiveHeight:128,MiniSize:96,Gap:16,SlideStiffness:1450,SlideDamping:72};
 fetch('../src/ui/MotionSpec.hpp').then(r=>r.text()).then(t=>{for(const k in spec){const line=t.split('\n').find(l=>l.includes(k+' ='));if(line)spec[k]=parseFloat(line.split('=')[1]);}
  for(const line of t.split('\n')){let m=line.match(/Color_(\w+) = 0x([\da-f]+)/i);if(m)palette[m[1]]='#'+m[2]}}).catch(()=>{});
-const assets={};
-function load(key,path){let im=new Image();im.src='../assets/'+path;assets[key]=im;}
+const assets={},scaledAssets=new Map();
+let needsDraw=true;
+function load(key,path){let im=new Image();im.onload=()=>{needsDraw=true};im.src='../assets/'+path;assets[key]=im;}
 const emus=[['snes','SNES9x'],['gba','mGBA'],['nds','Nintendo DS'],['ps1','PlayStation'],['psp','PSP'],['n64','Nintendo 64']];
 const palette={snes:'#604fc9',gba:'#279cc8',nds:'#4685c8',ps1:'#9c627e',psp:'#516da4',n64:'#bd7853'};
 for(const [id] of emus){load(id,'emulators/covers/'+id+'.png');load(id+'bg','emulators/backgrounds/'+id+'.png');}
@@ -46,24 +47,58 @@ function reset(){s={screen:'home',tab:1,idx:0,previous:0,direction:1,progress:1,
 reset();
 function rr(x,y,w,h,r,fill,stroke){if(w<=0||h<=0)return;ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(r,w/2,h/2));if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.5;ctx.stroke()}}
 function txt(t,x,y,size=16,col=colors.text,align='left',weight=400){ctx.fillStyle=col;ctx.font=weight+' '+size+'px Poppins,system-ui,sans-serif';ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(String(t),x,y);ctx.textAlign='left'}
-function image(id,x,y,w,h,round=0){const im=assets[id];if(!im?.complete||!im.naturalWidth)return false;ctx.save();if(round){ctx.beginPath();ctx.roundRect(x,y,w,h,round);ctx.clip()}ctx.drawImage(im,x,y,w,h);ctx.restore();return true}
-function fitImage(id,x,y,w,h){const im=assets[id];if(!im?.complete||!im.naturalWidth)return false;const z=Math.min(w/im.width,h/im.height);return image(id,x+(w-im.width*z)/2,y+(h-im.height*z)/2,im.width*z,im.height*z)}
+function image(id,x,y,w,h,round=0){const im=assets[id];if(!im?.complete||!im.naturalWidth||w<=0||h<=0)return false;
+ // Decode and resize large artwork once. Scaling full-size PNGs each frame
+ // was particularly expensive in embedded browsers.
+ const bg=id.endsWith('bg'),key=id+(bg?'|bg':'|cover');let cached=scaledAssets.get(key);
+ if(!cached){cached=document.createElement('canvas');const max=bg?640:224,scale=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight));cached.width=Math.max(1,Math.round(im.naturalWidth*scale));cached.height=Math.max(1,Math.round(im.naturalHeight*scale));const c=cached.getContext('2d');c.imageSmoothingQuality='medium';c.drawImage(im,0,0,cached.width,cached.height);scaledAssets.set(key,cached)}
+ ctx.save();if(round){ctx.beginPath();ctx.roundRect(x,y,w,h,round);ctx.clip()}ctx.drawImage(cached,x,y,w,h);ctx.restore();return true}
+function fitImage(id,x,y,w,h){const im=assets[id];if(!im?.complete||!im.naturalWidth)return false;const z=Math.min(w/im.naturalWidth,h/im.naturalHeight);return image(id,x+(w-im.naturalWidth*z)/2,y+(h-im.naturalHeight*z)/2,im.naturalWidth*z,im.naturalHeight*z)}
 function items(){if(s.tab===1)return s.items.filter(i=>i.kind==='Emulador');if(s.tab===2)return s.items.filter(i=>s.settings['fav_'+i.id]);return s.items}
 function selected(){let a=items();return a[s.idx]||a[0]}
 function panel(x,y,w,h,active=false){rr(x,y,w,h,16,active?colors.surface:colors.panel,active?colors.accent:colors.border)}
 function top(){txt('12:00',16,32,18);rr(74,20,76,24,12,colors.panel,colors.border);txt('Madora',112,32,13,colors.muted,'center');txt('◉   Wi-Fi   ▰ '+s.brightness+'%',620,32,14,colors.muted,'right')}
 function bottom(){rr(0,448,640,32,0,colors.bg);rr(16,452,72,24,12,colors.text);txt('MADORA',52,464,12,colors.bg,'center',600);txt('Menú',96,464,13);txt('FN + X  Buscar     SELECT / B  Ajustes     A  Seleccionar',624,464,13,colors.muted,'right')}
 function slot(n){return n===0?spec.ActiveX:n<0?spec.ActiveX+n*(spec.MiniSize+spec.Gap):spec.ActiveX+spec.ActiveWidth+spec.Gap+(n-1)*(spec.MiniSize+spec.Gap)}
-function carousel(){let a=items(),it=selected();if(!it)return;
- txt(it.kind,16,124,14,colors.accent);txt(it.title,16,152,27,colors.text,'left',600);rr(528,128,96,32,16,colors.green);txt(s.suspended===it.id?'Seguir':'▶ Jugar',576,144,15,'#102214','center',600);
+// One continuous camera drives both position and size during rapid input.
+const homeMotion={pos:0,target:0,velocity:0},systemMotion={pos:0,target:0,velocity:0};
+function resetMotion(m,index=0){m.pos=m.target=index;m.velocity=0;needsDraw=true}
+function advanceMotion(m,dt){
+ const e=m.pos-m.target,v=m.velocity,k=spec.SlideStiffness,d=spec.SlideDamping;
+ if(Math.abs(e)<.0005&&Math.abs(v)<.01){m.pos=m.target;m.velocity=0;return false}
+ const omega=Math.sqrt(Math.max(.01,k-d*d/4)),decay=Math.exp(-d*dt/2),c=Math.cos(omega*dt),sn=Math.sin(omega*dt);
+ m.pos=m.target+decay*(e*c+(v+d*e/2)*sn/omega);
+ m.velocity=decay*(v*c-(d*v/2+k*e)*sn/omega);
+ return true;
+}
+function wrap(n,count){return ((n%count)+count)%count}
+function cards(a,m,system=false){
+ if(!a.length)return;
+ const base=Math.floor(m.pos),p=m.pos-base,seen=new Set();
  ctx.save();ctx.beginPath();ctx.rect(16,spec.CarouselY,608,spec.ActiveHeight);ctx.clip();
- let moving=s.progress<0.995, p=Math.max(0,Math.min(1,s.progress)),dir=moving?s.direction:0,base=moving?s.previous:s.idx;
- for(let n=-2;n<=5;n++){let id=(base+n+a.length*4)%a.length, dest=n-dir, x=slot(n)+(slot(dest)-slot(n))*p, shape=moving?((n===0?1:0)*(1-p)+(dest===0?1:0)*p):(n===0?1:0);
- let w=spec.MiniSize+(spec.ActiveWidth-spec.MiniSize)*shape,h=spec.MiniSize+(spec.ActiveHeight-spec.MiniSize)*shape,y=spec.CarouselY+(spec.ActiveHeight-h)/2,item=a[id];
- rr(x,y,w,h,16,palette[item.id]||colors.panel,dest===0?colors.accent:colors.border);
- ctx.save();ctx.beginPath();ctx.roundRect(x,y,w,h,16);ctx.clip();if(!fitImage(item.id,x,y,w,h)){image(item.id,x+16,y+12,w-32,h-24,8)}ctx.restore();
- if(s.suspended===item.id&&shape>.75){rr(x+8,y+8,82,22,11,colors.green);txt('Suspendido',x+49,y+19,12,'white','center')}
- }ctx.restore();}
+ for(const n of (p<.5?[0,1,-1,2,-2,3,4,5,-3]:[1,0,2,-1,3,-2,4,5,-3])){
+  const id=wrap(base+n,a.length);if(seen.has(id))continue;seen.add(id);
+  const x=slot(n)+(slot(n-1)-slot(n))*p;
+  const shape=(n===0?1-p:0)+(n===1?p:0);
+  const w=spec.MiniSize+(spec.ActiveWidth-spec.MiniSize)*shape,h=spec.MiniSize+(spec.ActiveHeight-spec.MiniSize)*shape;
+  const y=spec.CarouselY+(spec.ActiveHeight-h)/2,item=a[id];
+  if(x+w<16||x>624)continue;
+  const focus=id===(system?s.rom:s.idx);
+  rr(x,y,w,h,16,palette[item.id]||colors.panel,focus?colors.accent:colors.border);
+  ctx.save();ctx.beginPath();ctx.roundRect(x,y,w,h,16);ctx.clip();
+  if(!(system?false:fitImage(item.id,x,y,w,h))){
+   if(system)fitImage(s.system.id,x+16,y+12,w-32,h-24);
+   else txt(item.title.slice(0,2).toUpperCase(),x+w/2,y+h/2,22,colors.text,'center',600);
+  }
+  ctx.restore();
+  if(!system&&s.suspended===item.id&&shape>.75){rr(x+8,y+8,82,22,11,colors.green);txt('Suspendido',x+49,y+19,12,'white','center')}
+ }
+ ctx.restore();
+}
+function carousel(){let it=selected();if(!it)return;
+ txt(it.kind,16,124,14,colors.accent);txt(it.title,16,152,27,colors.text,'left',600);rr(528,128,96,32,16,colors.green);txt(s.suspended===it.id?'Seguir':'▶ Jugar',576,144,15,'#102214','center',600);
+ cards(items(),homeMotion);
+}
 function home(){top();txt('‹ L1',160,70,13,colors.muted);['Inicio','Emuladores','Favoritos'].forEach((v,i)=>{let x=[198,272,370][i],w=[68,94,82][i];rr(x,56,w,28,14,s.tab===i?colors.blue:colors.panel,colors.border);txt(v,x+w/2,70,13,colors.text,'center')});txt('R1 ›',476,70,13,colors.muted);
  if(s.tab===2){let fav=s.items.filter(i=>s.settings['fav_'+i.id]);if(!fav.length){txt('Marca un elemento con Y para verlo aquí',320,234,17,colors.muted,'center');bottom();return;}}
  carousel();let dockX=16;['Perfil','Buscar','Multimedia','Mandos','Ajustes'].forEach((v,i)=>{let active=s.dock===i,w=active?112:40;rr(dockX,424,w,40,20,active?colors.surface:colors.panel,active?colors.accent:colors.border);txt(['●','⌕','▣','✥','⚙'][i],dockX+20,444,20,active?colors.accent:colors.muted,'center');if(active)txt(v,dockX+66,444,13,colors.text,'center');dockX+=w+8});txt('A Iniciar   + Opciones',624,444,13,colors.muted,'right');}
@@ -112,16 +147,24 @@ function oobe(){top();let i=s.oobe;txt('Configuración inicial · '+(i+1)+'/13',
 function game(){rr(0,0,640,480,0,'#182337');txt(s.game||'Juego',320,160,32,colors.text,'center',600);txt('Sesión virtual',320,208,16,colors.muted,'center');txt('FN · Suspender     FN + START · Cerrar',320,420,16,colors.muted,'center')}
 function overlay(){if(!s.modal)return;rr(0,0,640,480,0,'#090c16bb');panel(76,108,488,264,true);txt(s.modal,104,144,23,colors.text,'left',600);let lines=s.modal==='Notificaciones'?s.notifications:s.modal==='Buscar'?['Buscar en la biblioteca',s.search||'Usa X para escribir']:s.modal==='Emulador'?[s.editSystem,'Núcleo: '+(s.settings['core_'+s.editSystem]||'Predeterminado'),'Izquierda / derecha para cambiar','B para volver']:s.modal==='PIN'?['Introduce un PIN de prueba','A para confirmar · B para volver']:s.modal==='Sesión suspendida'?['Continuar','Cerrar sesión']:s.modal==='Actualización'?['Comprobación virtual completada','A para volver']:['A para confirmar · B para volver'];
  lines.slice(0,5).forEach((v,i)=>txt(v,104,190+i*30,16,colors.muted));}
-function roms(){return [s.system?.title+' · Juego de ejemplo 1',s.system?.title+' · Juego de ejemplo 2',s.system?.title+' · Juego de ejemplo 3']}
+function roms(){return [1,2,3].map(n=>({id:s.system.id+'_rom_'+n,title:'Juego de ejemplo '+n,kind:'Juego'}))}
+function systemView(){
+ top();txt('Emuladores / '+s.system.title,16,76,14,colors.accent);
+ txt(s.system.title,16,108,25,colors.text,'left',600);
+ txt(roms()[s.rom].title,16,152,22,colors.text,'left',600);
+ rr(528,128,96,32,16,colors.green);txt('▶ Jugar',576,144,15,'#102214','center',600);
+ cards(roms(),systemMotion,true);
+ txt('← → Navegar     A Jugar     B Volver',624,404,14,colors.muted,'right');bottom();
+}
 let bgId='',oldBg='',bgBlend=1;
-function background(){let id=s.screen==='home'?selected()?.id:'';if(!assets[id+'bg'])id='';if(id!==bgId){oldBg=bgId;bgId=id;bgBlend=0}if(bgBlend<1)bgBlend=Math.min(1,bgBlend+1/60*40);
+function background(){let id=s.screen==='home'?selected()?.id:s.screen==='system'?s.system?.id:'';if(!assets[id+'bg'])id='';if(id!==bgId){oldBg=bgId;bgId=id;bgBlend=0;needsDraw=true}
  function layer(k,a){if(!k||a<=0)return;ctx.save();ctx.globalAlpha=a*.76;image(k+'bg',-24,0,688,480);ctx.restore()}
  layer(oldBg,1-bgBlend);layer(bgId,bgBlend);if(bgBlend>=1)oldBg='';if(bgId||oldBg){ctx.save();ctx.globalAlpha=.45;rr(0,0,640,480,0,colors.bg);ctx.restore()}}
-function draw(){rr(0,0,640,480,0,colors.bg);background();if(s.screen==='home')home();else if(s.screen==='settings')settings();else if(s.screen==='lock')lock();else if(s.screen==='profile')profile();else if(s.screen==='oobe')oobe();else if(s.screen==='game')game();else if(s.screen==='system')list(s.system.title,roms(),s.rom,'Biblioteca del emulador');else if(s.screen==='files')list('Archivos',['Biblioteca','Imágenes','Música','Vídeos','EASYROMS'],s.files);else if(s.screen==='media')list('Multimedia',['Música','Imágenes','Vídeos','Reproducir','Siguiente pista'],s.media);else if(s.screen==='drawer')list('Biblioteca',s.items.map(i=>i.title),s.idx);overlay();if(s.enabledFps){rr(568,450,68,24,12,colors.panel);txt(Math.round(s.fps||60)+' FPS',602,462,11,colors.muted,'center')}}
-function move(d){let a=items();if(!a.length)return;s.previous=s.idx;s.idx=(s.idx+d+a.length)%a.length;s.direction=d;s.progress=0;s.velocity=0;}
+function draw(){rr(0,0,640,480,0,colors.bg);background();if(s.screen==='home')home();else if(s.screen==='settings')settings();else if(s.screen==='lock')lock();else if(s.screen==='profile')profile();else if(s.screen==='oobe')oobe();else if(s.screen==='game')game();else if(s.screen==='system')systemView();else if(s.screen==='files')list('Archivos',['Biblioteca','Imágenes','Música','Vídeos','EASYROMS'],s.files);else if(s.screen==='media')list('Multimedia',['Música','Imágenes','Vídeos','Reproducir','Siguiente pista'],s.media);else if(s.screen==='drawer')list('Biblioteca',s.items.map(i=>i.title),s.idx);overlay();if(s.enabledFps){rr(568,450,68,24,12,colors.panel);txt(Math.round(s.fps||60)+' FPS',602,462,11,colors.muted,'center')}}
+function move(d){let a=items();if(!a.length)return;s.idx=wrap(s.idx+d,a.length);homeMotion.target+=d;needsDraw=true}
 function back(){if(s.modal){s.modal='';return}if(s.screen==='settings'&&s.pane){s.pane=false;return}if(s.screen==='oobe'&&s.oobe>0){s.oobe--;return}if(s.screen==='game'){s.modal='Sesión suspendida';return}s.screen='home';s.pane=false;}
-function launch(){let it=selected();if(!it)return;if(s.suspended===it.title||s.suspended===it.id){s.game=it.title;s.screen='game';return}if(it.id==='settings'){s.screen='settings';s.cat=0;s.pane=false}else if(it.id==='media'){s.screen='media';s.media=0}else if(it.id==='files'){s.screen='files';s.files=0}else if(it.kind==='Emulador'){s.system=it;s.screen='system';s.rom=0}else{s.game=it.title;s.screen='game';s.suspended=''}}
-function press(k){try{handlePress(k)}finally{save()}}
+function launch(){let it=selected();if(!it)return;if(s.suspended===it.title||s.suspended===it.id){s.game=it.title;s.screen='game';return}if(it.id==='settings'){s.screen='settings';s.cat=0;s.pane=false}else if(it.id==='media'){s.screen='media';s.media=0}else if(it.id==='files'){s.screen='files';s.files=0}else if(it.kind==='Emulador'){s.system=it;s.screen='system';s.rom=0;resetMotion(systemMotion)}else{s.game=it.title;s.screen='game';s.suspended=''}}
+function press(k){try{handlePress(k)}finally{needsDraw=true;save()}}
 function handlePress(k){if(k==='FN'){s.fn=!s.fn;if(s.screen==='lock'){if(++s.lockCount>=2){s.screen='home';s.lockCount=0;s.fn=false}}else if(s.screen==='game'){s.suspended=s.game;s.screen='home';s.fn=false}return}
  if(k==='FNStart'||(k==='Start'&&s.fn)){if(s.screen==='game'){s.screen='home';s.suspended='';s.game=''}s.fn=false;return}
  if(k==='Power'){s.sleep=!s.sleep;if(s.sleep){s.screen='lock';s.lockCount=0}else{s.screen='lock'}return}
@@ -136,7 +179,7 @@ function handlePress(k){if(k==='FN'){s.fn=!s.fn;if(s.screen==='lock'){if(++s.loc
  if(s.screen==='oobe'){if(k==='Left'||k==='Right')s.avatar=(s.avatar+(k==='Right'?1:5))%6;else if(k==='A'||k==='Start'){if(s.oobe===12)s.screen='home';else s.oobe++}return}
  if(s.screen==='game'){if(k==='Start'&&s.fn){s.screen='home';s.suspended='';s.fn=false}return}
  if(s.screen==='profile'){if(k==='Left'||k==='Right')s.avatar=(s.avatar+(k==='Right'?1:5))%6;else if(k==='A')s.screen='home';return}
- if(s.screen==='system'){if(k==='Up'||k==='Down')s.rom=(s.rom+(k==='Down'?1:2))%3;else if(k==='A'){s.game=roms()[s.rom];s.screen='game'}return}
+ if(s.screen==='system'){if(k==='Left'||k==='Right'){let d=k==='Right'?1:-1;s.rom=wrap(s.rom+d,3);systemMotion.target+=d}else if(k==='A'){s.game=roms()[s.rom].title;s.screen='game'}return}
  if(s.screen==='settings'){if(k==='Up'||k==='Down'){let d=k==='Down'?1:-1;if(s.pane)s.opt=Math.max(0,Math.min((s.cat===5?emus.length:categories[s.cat][1].length)-1,s.opt+d));else s.cat=(s.cat+d+categories.length)%categories.length;return}
  if(s.pane&&(k==='Left'||k==='Right')){let v=(s.cat===5?emus.map(e=>e[1]):categories[s.cat][1])[s.opt];if(adjust(v,k==='Right'?1:-1))return;if(k==='Right')return;s.pane=false;return}
  if(k==='Left'&&s.pane){s.pane=false;return}if(k==='Right'||k==='A'){if(!s.pane){s.pane=true;s.opt=0;return}let v=(s.cat===5?emus.map(e=>e[1]):categories[s.cat][1])[s.opt];settingAction(v);return}}
@@ -148,22 +191,31 @@ function handlePress(k){if(k==='FN'){s.fn=!s.fn;if(s.screen==='lock'){if(++s.loc
   if(k==='A'){let d=s.dock;s.dock=null;if(d===0)s.screen='profile';else if(d===1)openEntry('Buscar',s.search);else if(d===2)s.screen='media';else if(d===3){s.screen='settings';s.cat=2;s.pane=false}else{s.screen='settings';s.cat=0;s.pane=false}return}
  }
  if(k==='Left'||k==='Right'){move(k==='Right'?1:-1);return}
- if(k==='L1'||k==='R1'){s.tab=(s.tab+(k==='R1'?1:2))%3;s.idx=0;s.previous=0;s.progress=1;return}
+ if(k==='L1'||k==='R1'){s.tab=(s.tab+(k==='R1'?1:2))%3;s.idx=0;resetMotion(homeMotion);return}
  if(k==='Select'){s.screen='settings';s.cat=0;s.pane=false;return}
  if(k==='Start'){s.screen='drawer';s.idx=0;return}
  if(k==='Y'){let it=selected();if(it)s.settings['fav_'+it.id]=!s.settings['fav_'+it.id];return}
  if(k==='A'){launch();return}
  if(k==='Down'){s.dock=0;return}
 }
-let last=performance.now(),avg=16.67;
-function frame(now){pollPads(now);let raw=Math.max(0,now-last);last=now;avg=avg*.94+Math.min(raw,100)*.06;s.fps=1000/avg;s.clock+=raw/1000;
- let remaining=Math.min(.05,raw/1000);while(remaining>0){let h=Math.min(remaining,1/240);s.velocity+=(spec.SlideStiffness*(1-s.progress)-spec.SlideDamping*s.velocity)*h;s.progress+=s.velocity*h;remaining-=h}if(Math.abs(1-s.progress)<.002&&Math.abs(s.velocity)<.1){s.progress=1;s.velocity=0}
- draw();status.textContent='Vista virtual · '+Math.round(s.fps)+' FPS';requestAnimationFrame(frame)}
+let last=performance.now(),avg=16.67,lastStatus=0;
+function frame(now){
+ pollPads(now);const raw=Math.max(0,now-last);last=now;
+ if(raw>0&&raw<250)avg=avg*.94+raw*.06;
+ s.fps=1000/avg;
+ const dt=Math.min(.05,raw/1000);
+ const moving=advanceMotion(homeMotion,dt)|advanceMotion(systemMotion,dt);
+ if(bgBlend<1){bgBlend=Math.min(1,bgBlend+dt*12);needsDraw=true}
+ if(moving||needsDraw){needsDraw=false;draw()}
+ if(now-lastStatus>500){const label='Vista virtual · '+Math.round(s.fps)+' FPS';if(status.textContent!==label){status.textContent=label;if(s.enabledFps)needsDraw=true}lastStatus=now}
+ requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange',()=>{last=performance.now();needsDraw=true});
 const mapping={ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Enter:'A',Escape:'B',Backspace:'B',a:'A',b:'B',x:'X',y:'Y',f:'FN',p:'Power',q:'L1',e:'R1',Tab:'Select',r:'R2',F12:'FNR3'};
 document.addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement)return;let k=mapping[e.key]||mapping[e.key.toLowerCase()];if(k){e.preventDefault();if(e.repeat&&['FN','Power','A','B'].includes(k))return;if(k==='X'&&s.fn)press('FNX');else press(k)}});
 document.querySelectorAll('[data-key]').forEach(b=>b.addEventListener('click',()=>press(b.dataset.key)));
-document.querySelector('#reset').onclick=reset;document.querySelector('#fps').onchange=e=>s.enabledFps=e.target.checked;
-document.querySelector('#setup').onclick=()=>{s.screen='oobe';s.oobe=0;s.modal=''};
+document.querySelector('#reset').onclick=()=>{reset();resetMotion(homeMotion);resetMotion(systemMotion)};document.querySelector('#fps').onchange=e=>{s.enabledFps=e.target.checked;needsDraw=true};
+document.querySelector('#setup').onclick=()=>{s.screen='oobe';s.oobe=0;s.modal='';needsDraw=true};
 // Standard browser gamepad mapping. Repeat directional input while held.
 const padMap={0:'A',1:'B',2:'X',3:'Y',4:'L1',5:'R1',7:'R2',8:'Select',9:'Start',11:'FNR3',12:'Up',13:'Down',14:'Left',15:'Right'};
 const padHeld=new Map();

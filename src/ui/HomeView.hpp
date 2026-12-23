@@ -43,6 +43,8 @@ public:
     float detailSlideAccumulator = 0.0f;
     int detailSlideSteps = 1;
     int carouselFromIndex = -1;
+    motion::CarouselMotion carouselCamera;
+    std::string carouselListKey;
     AnimValue cardScales[128];
     AnimValue cardLifts[128];
     float dockExpansion[5]{};
@@ -158,73 +160,21 @@ public:
                 dockExpansionVelocity[i] = 0.0f;
             }
         }
-        cardSpringAccumulator += std::min(std::max(0.0f, dt), 0.05f);
-        while (cardSpringAccumulator >= dockStep) {
-            for (int i = 0; i < 128; ++i) {
-                const float target = dockIdx == -1 && !profileFocus && i == selectedIdx && i < itemCount ? 1.0f : 0.0f;
-                const float force = 1180.0f * (target - cardExpansion[i]) - 58.0f * cardExpansionVelocity[i];
-                cardExpansionVelocity[i] += force * dockStep;
-                cardExpansion[i] += cardExpansionVelocity[i] * dockStep;
-            }
-            cardSpringAccumulator -= dockStep;
-        }
-        for (int i = 0; i < 128; ++i) {
-            const float target = dockIdx == -1 && !profileFocus && i == selectedIdx && i < itemCount ? 1.0f : 0.0f;
-            if (std::fabs(target - cardExpansion[i]) < 0.02f && std::fabs(cardExpansionVelocity[i]) < 0.5f) {
-                cardExpansion[i] = target;
-                cardExpansionVelocity[i] = 0.0f;
-            }
+        const std::string listKey = visibleItems.empty() ? "" :
+            visibleItems.front().id + ":" + std::to_string(itemCount);
+        if (listKey != carouselListKey || selectedIdx < 0 || selectedIdx >= itemCount) {
+            carouselListKey = listKey;
+            carouselCamera.snap(static_cast<float>(std::max(0, selectedIdx)));
+        } else {
+            const int currentTarget = static_cast<int>(std::lround(carouselCamera.target));
+            int currentIndex = ((currentTarget % itemCount) + itemCount) % itemCount;
+            int step = selectedIdx - currentIndex;
+            if (step > itemCount / 2) step -= itemCount;
+            if (step < -itemCount / 2) step += itemCount;
+            carouselCamera.target += static_cast<float>(step);
+            carouselCamera.update(dt);
         }
         if (oldBgFade.current <= 0.01f && oldBgFade.target <= 0.0f) previousBgPath.clear();
-
-        if (dockIdx == -1 && !profileFocus && selectedIdx >= 0 && selectedIdx < static_cast<int>(visibleItems.size())) {
-            const std::string& selectedId = visibleItems[selectedIdx].id;
-            if (selectedId != detailItemId) {
-                carouselFromIndex = detailPreviousIndex;
-                if (detailPreviousIndex >= 0) {
-                    int step = selectedIdx - detailPreviousIndex;
-                    const int midpoint = static_cast<int>(visibleItems.size()) / 2;
-                    if (step > midpoint || step < -midpoint)
-                        step = step > 0 ? -1 : 1;
-                    detailSlideDirection = step >= 0 ? 1.0f : -1.0f;
-                    detailSlideSteps = std::max(-3, std::min(3, step));
-                    if (detailSlideSteps == 0) detailSlideSteps = step >= 0 ? 1 : -1;
-                    if (std::abs(step) > 3) carouselFromIndex = -1;
-                }
-                detailItemId = selectedId;
-                detailPreviousIndex = selectedIdx;
-                detailSlideProgress = 0.0f;
-                detailSlideVelocity = 0.0f;
-                detailSlideAccumulator = 0.0f;
-            } else {
-                detailPreviousIndex = selectedIdx;
-            }
-        }
-        // Fixed-step spring integration keeps the carousel response consistent
-        // on 60 Hz displays and avoids frame-rate-dependent easing jumps.
-        constexpr float springStep = 1.0f / 240.0f;
-        // A firmer, near-critically damped spring settles quickly without the
-        // long soft tail that made rapid D-pad navigation feel delayed.
-        constexpr float springStiffness = motion::SlideStiffness;
-        constexpr float springDamping = motion::SlideDamping;
-        detailSlideAccumulator += std::min(std::max(0.0f, dt), 0.05f);
-        while (detailSlideAccumulator >= springStep) {
-            const float force = springStiffness * (1.0f - detailSlideProgress) - springDamping * detailSlideVelocity;
-            detailSlideVelocity += force * springStep;
-            detailSlideProgress += detailSlideVelocity * springStep;
-            detailSlideAccumulator -= springStep;
-        }
-        if (std::fabs(1.0f - detailSlideProgress) < 0.02f && std::fabs(detailSlideVelocity) < 0.5f) {
-            detailSlideProgress = 1.0f;
-            detailSlideVelocity = 0.0f;
-            detailSlideAccumulator = 0.0f;
-        }
-        for (int i = 0; i < 128 && i < itemCount; ++i) {
-            cardScales[i].target = 1.0f;
-            cardLifts[i].target = 0.0f;
-            cardScales[i].update(dt);
-            cardLifts[i].update(dt);
-        }
 
         // Dynamic background crossfade when focused card changes
         std::string nextBg;
@@ -383,114 +333,48 @@ public:
         drawMaterialIcon(r, iconFont, "battery_full", 608, 32, th.success, alphaMul, 20);
     }
 
-    // Horizontal single-row 60 FPS carousel (matching 8.png & 9.png)
+    // The library uses the same geometry and camera as Home.
     void renderHorizontalCarousel(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontTitle, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
                                   const ThemeColors& th, const std::vector<AppItem>& items, int baseY) {
-        const int cardSize = (iconSizeMode == 0) ? 112 : ((iconSizeMode == 2) ? 160 : 136);
-        const int gap = 16;
-        const int startX = 16;
-        int scrollOff = static_cast<int>(scrollX.current);
-        const AppItem* focusedItem = nullptr;
-        int focusedCenterX = 320;
-        int focusedTop = baseY;
-        int focusedSize = cardSize;
-
-        for (int i = 0; i < (int)items.size(); ++i) {
-            int bx = startX + i * (cardSize + gap) - scrollOff;
-            if (bx + cardSize < -40 || bx > 680) continue;
-
-            float s = (i < 128) ? cardScales[i].current : 1.0f;
-            int lift = (i < 128) ? static_cast<int>(cardLifts[i].current) : 0;
-            int cw = static_cast<int>(cardSize * s);
-            int ch = static_cast<int>(cardSize * s);
-            int cx = bx - (cw - cardSize) / 2;
-            int cy = baseY + lift - (ch - cardSize) / 2;
-
-            bool focused = (dockIdx == -1 && !profileFocus && i == selectedIdx);
-            if (focused) {
-                const float floatOffset = std::sin(carouselMotionTime * 3.2f) * 3.0f;
-                cy += static_cast<int>(std::lround(floatOffset));
-            }
-            if (focused) {
-                focusedItem = &items[i];
-                focusedCenterX = cx + cw / 2;
-                focusedTop = cy;
-                focusedSize = ch;
-            }
-            bool grabbed = (editMode && i == grabIdx);
-            const std::string& imgPath = items[i].coverPath;
-            const bool hasArtwork = !items[i].coverPath.empty();
-            MadoraDesignEngine::drawGridPanel(r, cx, cy, cw, ch, 16, focused || grabbed, th);
-            // Match the art mask to the 8 px inset of the 16 px card frame.
-            SDL_Texture* tex = texCache.getRounded(r, imgPath, 0.0625f, 160);
-            if (tex) {
-                SDL_SetTextureAlphaMod(tex, 255);
-                if (hasArtwork || items[i].kind == ItemKind::CustomWidget) {
-                    SDL_Rect dst{cx + 8, cy + 8, cw - 16, ch - 16};
-                    renderTextureFit(r, tex, dst);
-                } else {
-                    int iconSz = (cw * 82) / 100;
-                    SDL_Rect dst{cx + (cw - iconSz) / 2, cy + (ch - iconSz) / 2, iconSz, iconSz};
-                    SDL_RenderCopy(r, tex, nullptr, &dst);
-                }
+        if (items.empty()) {
+            drawText(r, fontMd, "No hay juegos en esta biblioteca", 32, baseY + 64, th.textMuted);
+            return;
+        }
+        const int selected = std::max(0, std::min(selectedIdx, static_cast<int>(items.size()) - 1));
+        const int base = static_cast<int>(std::floor(carouselCamera.position));
+        const float fraction = carouselCamera.position - base;
+        drawText(r, fontTitle, items[selected].title, 16, 152, th.textPrimary);
+        const SDL_Rect clip{16, baseY, 608, motion::ActiveHeight};
+        SDL_RenderSetClipRect(r, &clip);
+        std::vector<int> drawn;
+        const int nearStart[] = {0, 1, -1, 2, -2, 3, 4, 5, -3};
+        const int nearEnd[] = {1, 0, 2, -1, 3, -2, 4, 5, -3};
+        const int* offsets = fraction < 0.5f ? nearStart : nearEnd;
+        const int count = static_cast<int>(items.size());
+        for (int i = 0; i < 9; ++i) {
+            const int slot = offsets[i];
+            const int index = ((base + slot) % count + count) % count;
+            if (std::find(drawn.begin(), drawn.end(), index) != drawn.end()) continue;
+            drawn.push_back(index);
+            const auto g = motion::cardAt(slot, fraction, baseY);
+            if (g.x + g.w < 16 || g.x > 624) continue;
+            const SDL_Rect card{static_cast<int>(std::lround(g.x)), static_cast<int>(std::lround(g.y)),
+                                static_cast<int>(std::lround(g.w)), static_cast<int>(std::lround(g.h))};
+            const AppItem& item = items[index];
+            MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 16, index == selected, th);
+            SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 160);
+            if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 160);
+            if (art) {
+                SDL_SetTextureAlphaMod(art, 255);
+                SDL_Rect dst{card.x + 8, card.y + 8, std::max(8, card.w - 16), std::max(8, card.h - 16)};
+                renderTextureFit(r, art, dst);
             } else {
-                drawMaterialIcon(r, iconFont, materialIconFor(items[i]), cx + cw / 2, cy + ch / 2, th.textMuted);
-            }
-
-        }
-
-        if (!focusedItem) return;
-
-        const float open = clamp01(detailSlideProgress);
-        const float alpha = 0.98f * open;
-        const int plateW = 416;
-        const int plateX = Grid640x480::snap(std::max(16, std::min(640 - plateW - 16, focusedCenterX - plateW / 2)));
-        const int plateY = Grid640x480::snap(focusedTop + focusedSize + 24);
-
-        std::string subtitle;
-        const bool pinnedRom = focusedItem->id.rfind("rom_", 0) == 0;
-        if (pinnedRom) {
-            subtitle = focusedItem->subtitle.empty() ? "Juego" : "Juego · " + focusedItem->subtitle;
-        } else {
-            switch (focusedItem->kind) {
-                case ItemKind::RomGame:
-                    subtitle = focusedItem->subtitle.empty() ? "Juego" : "Juego · " + focusedItem->subtitle;
-                    break;
-                case ItemKind::PortGame:
-                    subtitle = focusedItem->subtitle.empty() ? "Port · PortMaster" : "Port · " + focusedItem->subtitle;
-                    break;
-                case ItemKind::EmulatorSystem:
-                    subtitle = "Emulador";
-                    break;
-                case ItemKind::UserFolder:
-                    subtitle = "Carpeta";
-                    break;
-                case ItemKind::CustomWidget:
-                    subtitle = focusedItem->subtitle.empty() ? "Widget" : "Widget · " + focusedItem->subtitle;
-                    break;
-                case ItemKind::SystemApp:
-                    subtitle = focusedItem->subtitle.empty() ? "Aplicación" : "Aplicación · " + focusedItem->subtitle;
-                    break;
-                default:
-                    subtitle = focusedItem->subtitle;
-                    break;
+                drawMaterialIcon(r, iconFont, materialIconFor(item), card.x + card.w / 2,
+                                 card.y + card.h / 2, index == selected ? th.focusBorder : th.textMuted);
             }
         }
-
-        std::string title = focusedItem->title;
-        int textWidth = 0, textHeight = 0;
-        if (fontMd && TTF_SizeUTF8(fontMd, title.c_str(), &textWidth, &textHeight) == 0) {
-            while (textWidth > plateW - 36 && title.size() > 4) {
-                size_t cut = title.size() - 1;
-                while (cut > 0 && (static_cast<unsigned char>(title[cut]) & 0xC0) == 0x80) --cut;
-                title.resize(cut);
-                if (TTF_SizeUTF8(fontMd, (title + "...").c_str(), &textWidth, &textHeight) != 0) break;
-            }
-            if (title != focusedItem->title) title += "...";
-        }
-        drawText(r, fontMd, title, plateX + 2, plateY, th.textPrimary, false, true, alpha);
-        if (!subtitle.empty())
-            drawText(r, fontSm, subtitle, plateX + 2, plateY + 22, th.textMuted, false, true, alpha);
+        SDL_RenderSetClipRect(r, nullptr);
+        drawText(r, fontSm, "Y: Fijar  ·  B: Volver", 16, 376, th.textMuted);
     }
 
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
@@ -516,8 +400,7 @@ public:
             }
             return std::string("…");
         };
-        const float slideMotion = detailSlideProgress;
-        const float textMotion = clamp01(detailSlideProgress * 2.0f);
+        const float textMotion = 1.0f;
         const int direction = detailSlideDirection >= 0.0f ? 1 : -1;
 
         // 1. Hero info ABOVE the carousel (strict 8px grid: y = 112..168, x = 16..624)
@@ -557,46 +440,27 @@ public:
             drawText(r, fontSm, filter == HomeFilter::Favorites ? "Marca juegos con Y para verlos aquí" : "Tu biblioteca aparecerá aquí",
                      196, listY + activeH / 2, th.textMuted, true, true);
         } else {
-            const bool transitioning = carouselFromIndex >= 0 && carouselFromIndex != first &&
-                (std::fabs(1.0f - detailSlideProgress) >= 0.01f || std::fabs(detailSlideVelocity) >= 0.12f);
-            const int visibleCards = std::min(4, static_cast<int>(items.size()));
-            const int delta = transitioning ? detailSlideSteps : 0;
-            const int startSlot = transitioning ? std::min(-1, delta) : (visibleCards == 4 ? -1 : 0);
-            const int endSlot = transitioning ? std::max(3, delta) : startSlot + visibleCards - 1;
-            const int slotCount = std::max(0, endSlot - startSlot + 1);
+            const int base = static_cast<int>(std::floor(carouselCamera.position));
+            const float fraction = carouselCamera.position - base;
             const SDL_Rect carouselClip{16, listY, 608, activeH};
             SDL_RenderSetClipRect(r, &carouselClip);
-            for (int order = 0; order < slotCount; ++order) {
-                const int oldSlot = transitioning && direction < 0 ? endSlot - order : startSlot + order;
-                const int idx = (transitioning ? carouselFromIndex + oldSlot : first + oldSlot) % static_cast<int>(items.size());
-                const int itemIndex = (idx + static_cast<int>(items.size())) % static_cast<int>(items.size());
-                const int newSlot = oldSlot - delta;
-                auto slotX = [&](int slot) {
-                    if (slot == 0) return activeX;
-                    if (slot < 0) return activeX + slot * (miniSz + gap);
-                    return activeX + activeW + gap + (slot - 1) * (miniSz + gap);
-                };
-                const int fromX = slotX(oldSlot);
-                const int toX = transitioning ? slotX(newSlot) : fromX;
-                const int x = static_cast<int>(fromX + (toX - fromX) * slideMotion);
-                const bool featured = (transitioning ? newSlot == 0 : oldSlot == 0) && dockIdx == -1 && !profileFocus;
-                // Position and size use the same progress so adjacent cards
-                // retain their gap throughout the transition.
-                const float phase = clamp01(slideMotion);
-                const float fromShape = oldSlot == 0 ? 1.0f : 0.0f;
-                const float toShape = newSlot == 0 ? 1.0f : 0.0f;
-                const float shape = transitioning ? fromShape + (toShape - fromShape) * phase : fromShape;
-                const float cardW = miniSz + miniSz * shape;
-                const float cardH = miniSz + (activeH - miniSz) * shape;
-                const float cardFloat = 0.0f;
-                // Keep the layout grid for static views, but do not quantize
-                // animation frames to its 8 px cells: that made movement jump
-                // in visible steps and look like a 30 FPS transition.
+            // Each logical slot is drawn once, even for a short library.
+            const int nearStart[] = {0, 1, -1, 2, -2, 3, 4, 5, -3};
+            const int nearEnd[] = {1, 0, 2, -1, 3, -2, 4, 5, -3};
+            const int* offsets = fraction < 0.5f ? nearStart : nearEnd;
+            std::vector<int> drawnIndices;
+            for (int i = 0; i < 9; ++i) {
+                const int slot = offsets[i];
+                const int count = static_cast<int>(items.size());
+                const int itemIndex = ((base + slot) % count + count) % count;
+                if (std::find(drawnIndices.begin(), drawnIndices.end(), itemIndex) != drawnIndices.end()) continue;
+                drawnIndices.push_back(itemIndex);
+                const auto geom = motion::cardAt(slot, fraction, listY);
+                if (geom.x + geom.w < 16 || geom.x > 624) continue;
+                const bool featured = itemIndex == first && dockIdx == -1 && !profileFocus;
                 const SDL_Rect card{
-                    static_cast<int>(std::lround(x)),
-                    static_cast<int>(std::lround(listY + (activeH - cardH) / 2.0f + cardFloat)),
-                    std::max(8, static_cast<int>(std::lround(cardW))),
-                    std::max(8, static_cast<int>(std::lround(cardH)))
+                    static_cast<int>(std::lround(geom.x)), static_cast<int>(std::lround(geom.y)),
+                    static_cast<int>(std::lround(geom.w)), static_cast<int>(std::lround(geom.h))
                 };
                 const AppItem& item = items[itemIndex];
                 const bool isSuspended = !suspendedTitle.empty() && suspendedTitle == item.title;

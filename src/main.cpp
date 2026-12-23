@@ -2912,7 +2912,7 @@ int main(int argc, char* argv[]) {
                 const auto& itemsRef = (state == ScreenState::EmulatorGames) ? currentRoms : currentFolderItems;
                 drawText(renderer, fontLg, hdr, 32, 62, theme.textPrimary, false, false, a);
                 drawText(renderer, fontSm, "Y: Pin   ·   B: Back", 460, 70, theme.textMuted, false, false, a);
-                home.renderHorizontalCarousel(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, itemsRef, 150);
+                home.renderHorizontalCarousel(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, itemsRef, motion::CarouselY);
             }
 
             if (state == ScreenState::FolderPicker && activeFolderIdx >= 0 && activeFolderIdx < (int)cfg.folders.size()) {
