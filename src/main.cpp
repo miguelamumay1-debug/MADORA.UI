@@ -17,7 +17,6 @@
 #include <cerrno>
 #include <unistd.h>
 #include <sys/wait.h>
-#include <sys/prctl.h>
 #include <signal.h>
 #endif
 
@@ -520,9 +519,6 @@ int main(int argc, char* argv[]) {
     ScreenState queuedReturnState = ScreenState::Home;
 
     auto clearSuspendedState = [&]() {
-#ifdef __linux__
-        if (suspendedPid > 0) SessionManager::forgetSession(suspendedPid);
-#endif
         if (suspendedFrameTex) {
             SDL_DestroyTexture(suspendedFrameTex);
             suspendedFrameTex = nullptr;
@@ -1113,7 +1109,7 @@ int main(int argc, char* argv[]) {
 
     auto resumeSuspendedGame = [&]() {
 #ifdef __linux__
-        if (suspendedPid <= 0 || !SessionManager::isSessionAlive(suspendedPid, true)) {
+        if (suspendedPid <= 0 || !SessionManager::isSessionAlive(suspendedPid)) {
             SessionManager::logEvent(cfg.romsRoot, "RESUME_GONE", "Suspended session ended before resume; returning to Home title=\"" + suspendedTitle + "\"");
             clearSuspendedState();
             showToast("El juego se cerró y ya no se puede reanudar");
@@ -1155,7 +1151,7 @@ int main(int argc, char* argv[]) {
         }
 #ifdef __linux__
         if (suspendedPid > 0) {
-            if (SessionManager::isSessionAlive(suspendedPid, true)) {
+            if (SessionManager::isSessionAlive(suspendedPid)) {
                 if (!launchItem.id.empty() && launchItem.id == suspendedId) {
                     resumeSuspendedGame();
                     return;
@@ -1928,12 +1924,6 @@ int main(int argc, char* argv[]) {
                             const pid_t oldGameGroup = suspendedPid;
                             SessionManager::logEvent(cfg.romsRoot, "TERMINATE", "Closing suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(oldGameGroup));
                             bool terminated = SessionManager::terminateSession(oldGameGroup);
-                            std::string closingId = suspendedId;
-                            std::transform(closingId.begin(), closingId.end(), closingId.begin(), [](unsigned char c) {
-                                return static_cast<char>(std::tolower(c));
-                            });
-                            if (terminated && closingId == "port_audiofilus")
-                                terminated = SessionManager::terminateCommand("audiofilusd");
                             if (!terminated) {
                                 SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to terminate session=" + std::to_string(oldGameGroup));
                                 audio.play("error");
@@ -2642,12 +2632,6 @@ int main(int argc, char* argv[]) {
             }
             if (suspendedPid > 0) {
                 const pid_t gameGroup = suspendedPid;
-                std::string normalizedSessionId = suspendedId;
-                std::transform(normalizedSessionId.begin(), normalizedSessionId.end(), normalizedSessionId.begin(), [](unsigned char c) {
-                    return static_cast<char>(std::tolower(c));
-                });
-                const bool audiofilusSession = normalizedSessionId == "port_audiofilus";
-                const std::string suspendKeepAliveCommand = audiofilusSession ? "audiofilusd" : std::string{};
                 InputManager supInput;
                 supInput.init();
                 supInput.resetStartSelectChord();
@@ -2655,7 +2639,6 @@ int main(int argc, char* argv[]) {
                 bool suspendFailed = false;
                 bool selfExited = false;
                 bool leaderExited = false;
-                bool powerSleepRequested = false;
                 SDL_Surface* capSurf = nullptr;
                 std::string capPath;
                 const Uint32 gameStartedAt = SDL_GetTicks();
@@ -2674,13 +2657,10 @@ int main(int argc, char* argv[]) {
                     if (supInput.fnPressedThisPoll && !supInput.startHeld)
                         fnSuspendPressedAt = SDL_GetTicks();
 
-                    const bool powerRequested = std::find(sa.begin(), sa.end(), NavAction::PowerTap) != sa.end();
                     if (supInput.pollForceCloseTrigger()) {
                         fnSuspendPressedAt = 0;
                         SessionManager::logEvent(cfg.romsRoot, "FORCE_CLOSE", "FN+START pressed; terminating title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
                         bool terminated = SessionManager::terminateSession(gameGroup);
-                        if (terminated && audiofilusSession)
-                            terminated = SessionManager::terminateCommand("audiofilusd");
                         if (terminated) {
                             selfExited = true;
                             break;
@@ -2688,23 +2668,19 @@ int main(int argc, char* argv[]) {
                         SessionManager::logEvent(cfg.romsRoot, "ERROR", "FN+START failed to terminate session=" + std::to_string(gameGroup));
                         suspendFailed = true;
                         break;
-                    } else if (supInput.pollSuspendTrigger() || powerRequested ||
+                    } else if (supInput.pollSuspendTrigger() ||
                                (fnSuspendPressedAt != 0 && supInput.fnHeld && !supInput.startHeld &&
                                 static_cast<Uint32>(SDL_GetTicks() - fnSuspendPressedAt) >= 180)) {
-                        powerSleepRequested = powerRequested;
                         fnSuspendPressedAt = 0;
-                        // Audiofilus keeps its music engine in a separate service. Freeze
-                        // its UI and launcher while leaving that service alive, so returning
-                        // to Madora does not kill the music or interrupt its audio device.
                         capSurf = SessionManager::captureFramebufferSurface(gameGroup, capPath);
-                        if (SessionManager::suspendSession(gameGroup, suspendKeepAliveCommand)) {
-                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capSurf ? "yes" : "no") + (audiofilusSession ? " audio-service=running" : ""));
+                        if (SessionManager::suspendSession(gameGroup)) {
+                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capSurf ? "yes" : "no"));
                             suspendedNow = true;
                             break;
                         }
                         if (capSurf) { SDL_FreeSurface(capSurf); capSurf = nullptr; }
                         if (!capPath.empty()) { std::error_code ec; fs::remove(capPath, ec); capPath.clear(); }
-                        if (!SessionManager::isSessionAlive(gameGroup, true)) {
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited during suspend attempt session=" + std::to_string(gameGroup));
                             selfExited = true;
                             break;
@@ -2729,13 +2705,6 @@ int main(int argc, char* argv[]) {
                             leaderExited = true;
                         else if (res < 0 && errno == ECHILD)
                             leaderExited = true;
-                    }
-                    // Audiofilus owns a detached audio service. Once its UI
-                    // launcher exits, the service is background playback, not
-                    // a live game session that should keep Madora away from Home.
-                    if (audiofilusSession && leaderExited) {
-                        selfExited = true;
-                        break;
                     }
                     // Normal monitoring only needs the process/session tree.
                     // Tagged-environment discovery reads /proc/*/environ for
@@ -2796,10 +2765,6 @@ int main(int argc, char* argv[]) {
 
                 if (suspendedNow) {
                     enterLockscreen();
-                    if (powerSleepRequested) {
-                        powerFadeAlpha = 0.0f;
-                        state = ScreenState::SystemSuspendFadeOut;
-                    }
                 } else if (suspendFailed) {
                     showToast("No se pudo suspender el juego; puedes cerrarlo aquí");
                     queuedLaunchItem = AppItem{};
@@ -2872,62 +2837,25 @@ int main(int argc, char* argv[]) {
                         // Isolate the game and all its launch-script children so suspend/exit
                         // controls manage the whole session without restarting Madora.
                         if (setsid() < 0) _exit(126);
-                        // Keep a small supervisor alive if a launcher daemonizes
-                        // or detaches its game process. Linux reparents orphaned
-                        // descendants to this process, preserving the session
-                        // tree that FN suspend and FN+START close must control.
-                        if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0) _exit(126);
-                        setenv("MADORA_SESSION_ID", std::to_string(getpid()).c_str(), 1);
                         if (!std::getenv("HOME") || !*std::getenv("HOME")) setenv("HOME", "/home/ark", 1);
                         if (!std::getenv("XDG_DATA_HOME") || !*std::getenv("XDG_DATA_HOME")) {
                             std::string xdg = std::string(std::getenv("HOME")) + "/.local/share";
                             setenv("XDG_DATA_HOME", xdg.c_str(), 1);
                         }
                         if (!std::getenv("CUR_TTY") || !*std::getenv("CUR_TTY")) setenv("CUR_TTY", "/dev/tty0", 1);
-                        const pid_t commandPid = fork();
-                        if (commandPid == 0) {
-                            if (pendingIsRom) {
-                                execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
-                            } else {
-                                const fs::path script = fs::absolute(pendingLaunchCmd).lexically_normal();
-                                if (!cfg.portsDirectory.empty()) setenv("PORTS_DIR", cfg.portsDirectory.c_str(), 1);
-                                setenv("PORTMASTER_DIR", cfg.portsDirectory.c_str(), 1);
-                                std::error_code cwdError;
-                                fs::current_path(script.parent_path(), cwdError);
-                                execl("/bin/bash", "bash", script.c_str(), nullptr);
-                            }
-                            _exit(127);
+                        if (pendingIsRom) {
+                            execl("/bin/sh", "sh", "-c", pendingLaunchCmd.c_str(), nullptr);
+                        } else {
+                            const fs::path script = fs::absolute(pendingLaunchCmd).lexically_normal();
+                            if (!cfg.portsDirectory.empty()) setenv("PORTS_DIR", cfg.portsDirectory.c_str(), 1);
+                            setenv("PORTMASTER_DIR", cfg.portsDirectory.c_str(), 1);
+                            std::error_code cwdError;
+                            fs::current_path(script.parent_path(), cwdError);
+                            execl("/bin/bash", "bash", script.c_str(), nullptr);
                         }
-                        if (commandPid < 0) _exit(127);
-
-                        std::string normalizedLaunchId = pendingLaunchId;
-                        std::transform(normalizedLaunchId.begin(), normalizedLaunchId.end(), normalizedLaunchId.begin(), [](unsigned char c) {
-                            return static_cast<char>(std::tolower(c));
-                        });
-                        if (normalizedLaunchId == "port_audiofilus") {
-                            // Audiofilus deliberately daemonizes its player so
-                            // playback survives the UI. Let the supervisor end
-                            // with the launcher instead of waiting for the daemon.
-                            int commandStatus = 0;
-                            pid_t reaped = -1;
-                            do {
-                                reaped = waitpid(commandPid, &commandStatus, 0);
-                            } while (reaped < 0 && errno == EINTR);
-                            _exit(reaped == commandPid && WIFEXITED(commandStatus) ? WEXITSTATUS(commandStatus) : 0);
-                        }
-
-                        // Reap the launcher and detached descendants. The
-                        // session leader stays tracked until the last one exits.
-                        int commandStatus = 0;
-                        pid_t reaped = -1;
-                        do {
-                            reaped = waitpid(-1, &commandStatus, 0);
-                        } while (reaped > 0 || (reaped < 0 && errno == EINTR));
-                        _exit(WIFEXITED(commandStatus) ? WEXITSTATUS(commandStatus) : 0);
+                        _exit(127);
                     } else if (pid > 0) {
                         suspendedPid = pid;
-                        // Record the launcher before it can exit or detach its children.
-                        SessionManager::listSessionTree(pid);
                         suspendedId = pendingLaunchId;
                         suspendedTitle = pendingLaunchTitle;
                         SessionManager::logEvent(cfg.romsRoot, "START", "Launched title=\"" + suspendedTitle + "\" id=\"" + suspendedId + "\" session=" + std::to_string(pid));

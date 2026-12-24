@@ -1,5 +1,10 @@
 # Madora Doggy
 
+## Restablecimiento de suspensión
+
+- Recupera el manejo de sesiones de la versión del 22 de diciembre (`ea81432`), con lanzamiento directo, pausa, reanudación y cierre por árbol de procesos.
+- Retira la supervisión adicional y las excepciones de Audiofilus introducidas después de esa versión. Se conservan las animaciones y el diseño actuales.
+
 ## Audiofilus, sonido y navegación
 
 - Audiofilus ahora conserva su servicio de reproducción mientras Madora deja su interfaz en segundo plano; cerrar su interfaz devuelve el control a Inicio sin detener la música.
