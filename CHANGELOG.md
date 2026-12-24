@@ -9,6 +9,12 @@
 - Refuerza el contraste y la lectura de las categorías y opciones seleccionadas en Ajustes.
 - Al cerrar Audiofilus de forma explícita, detiene también su servicio de audio aunque haya quedado independiente de la sesión de su interfaz.
 
+## Consistencia completa en Ajustes
+
+- Aplica la misma base de tarjetas redondeadas, separaciones y contraste a todas las categorías y filas de Ajustes.
+- Da a cada tipo de opción un control alineado: interruptores, barras deslizantes, selectores y acciones.
+- Mantiene el foco visible con una marca de acento y superficies más claras, sin depender solo de un contorno fino.
+
 ## Ajustes, Software y paneles
 
 - Reordena la cabecera de Ajustes para quitar el logotipo duplicado; la marca Madora queda reservada para Inicio.

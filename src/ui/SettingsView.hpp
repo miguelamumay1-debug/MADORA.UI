@@ -775,11 +775,9 @@ public:
         for (int i = catStart; i < static_cast<int>(categories.size()) && i <= catStart + catVisible + 2; ++i) {
             const int y = ly + 56 + static_cast<int>(std::lround((i - categoryScroll) * motion::SettingsCategoryStep));
             const bool selected = i == selectedCat;
-            if (selected) {
-                fillRoundedRect(r, lx + 8, y + 4, lw - 16, 32, 12, th.cardBg, a);
-                fillRoundedRect(r, lx + 8, y + 8, 4, 24, 2, th.focusBorder, a);
-            }
-            drawTextWrapped(r, fontSm, categories[i].title, lx + 16, y + 10, lw - 32, 1,
+            fillRoundedRect(r, lx + 8, y + 4, lw - 16, 32, 12, th.cardBg, a * (selected ? 0.92f : 0.28f));
+            if (selected) fillRoundedRect(r, lx + 8, y + 8, 4, 24, 2, th.focusBorder, a);
+            drawTextWrapped(r, fontMd, categories[i].title, lx + 16, y + 10, lw - 32, 1,
                             selected ? th.textPrimary : th.textMuted, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
@@ -805,23 +803,47 @@ public:
         SDL_RenderSetClipRect(r, &optionClip);
         if (inOptionsPane && !opts.empty()) {
             const int focusY = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround(selectionY - optionScroll * motion::SettingsOptionStep));
-            fillRoundedRect(r, rx + 4, focusY, rw - 8, 40, 12, th.cardBg, a);
+            fillRoundedRect(r, rx + 4, focusY, rw - 8, 38, 12, th.cardBg, a * 0.92f);
             fillRoundedRect(r, rx + 4, focusY + 8, 4, 24, 2, th.focusBorder, a);
         }
         for (int i = firstOpt; i < static_cast<int>(opts.size()) && i <= firstOpt + visibleRows + 2; ++i) {
             const int x = rx, y = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround((i - optionScroll) * motion::SettingsOptionStep));
             const int width = rw;
             const bool selected = inOptionsPane && i == selectedOpt;
-            if (!selected) fillRoundedRect(r, x, y + 39, width, 1, 0, th.cardBorder, a * 0.42f);
-            drawTextWrapped(r, fontMd, opts[i].label, x + 12, y + 9, width - 126, 1, th.textPrimary, a);
-            std::string value;
-            if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Sí" : "No";
-            else if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty())
-                value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
-            else if (opts[i].type == SettingType::Slider) value = std::to_string(opts[i].intVal) + "%";
-            else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
-            else value = opts[i].id == "updates" && !opts[i].infoText.empty() ? opts[i].infoText : "Abrir ›";
-            drawTextRight(r, fontSm, value, x + width - 12, y + 12, selected ? th.focusBorder : th.textMuted, a);
+            if (!selected) fillRoundedRect(r, x + 4, y + 1, width - 8, 38, 12, th.cardBg, a * 0.25f);
+            drawTextWrapped(r, fontMd, opts[i].label, x + 16, y + 10, width - 184, 1,
+                            selected ? th.textPrimary : th.textMuted, a);
+            const int controlX = x + width - 164;
+            if (opts[i].type == SettingType::Toggle) {
+                const int trackX = x + width - 76;
+                const int trackY = y + 9;
+                fillRoundedRect(r, trackX, trackY, 36, 20, 10,
+                                opts[i].boolVal ? th.focusBorder : th.cardBorder, a);
+                fillRoundedRect(r, trackX + (opts[i].boolVal ? 18 : 2), trackY + 2, 16, 16, 8,
+                                th.bgTop, a);
+                drawTextRight(r, fontSm, opts[i].boolVal ? "Sí" : "No", x + width - 14, y + 12,
+                              selected ? th.focusBorder : th.textMuted, a);
+            } else if (opts[i].type == SettingType::Slider) {
+                const int barX = controlX + 12, barY = y + 17, barW = 92;
+                fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
+                const int range = std::max(1, opts[i].maxVal - opts[i].minVal);
+                const float ratio = std::max(0.0f, std::min(1.0f,
+                    static_cast<float>(opts[i].intVal - opts[i].minVal) / static_cast<float>(range)));
+                fillRoundedRect(r, barX, barY, std::max(4, static_cast<int>(barW * ratio)), 6, 3, th.focusBorder, a);
+                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + width - 14, y + 12,
+                              selected ? th.focusBorder : th.textMuted, a);
+            } else {
+                std::string value;
+                if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty())
+                    value = "‹ " + opts[i].choices[opts[i].intVal % opts[i].choices.size()] + " ›";
+                else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
+                else if (opts[i].id == "updates") value = "Revisar ›";
+                else value = opts[i].infoText.empty() ? "Abrir ›" : opts[i].infoText;
+                if (opts[i].type == SettingType::Cycle || opts[i].type == SettingType::Action)
+                    fillRoundedRect(r, controlX, y + 6, 148, 26, 13, th.bgTop, a * (selected ? 0.9f : 0.54f));
+                drawTextRight(r, fontSm, value, x + width - 14, y + 12,
+                              selected ? th.focusBorder : th.textMuted, a);
+            }
         }
         SDL_RenderSetClipRect(r, nullptr);
         if (wifiModalOpen) {
