@@ -261,3 +261,20 @@
 - Suspender, reanudar y cerrar usan los procesos identificados de la sesión activa; evitan actuar sobre un grupo ajeno si se reutiliza un PID.
 - Si la reanudación no puede completar el cambio, la sesión vuelve a quedar suspendida para que no se mezclen el juego y la interfaz.
 
+# Madora Doggy — actualización de interfaz
+
+## Novedades
+- Centro de control y notificaciones en una hoja inferior inspirada en el prototipo, con entrada y salida animadas.
+- Pantalla de bloqueo con reloj, avisos y fondo animado en bucle.
+- Nueva sección **Software** con búsqueda de actualizaciones, versión, commit y notas.
+
+## Mejoras
+- Ajustes a pantalla completa, sin tarjetas exteriores y con una cabecera legible sobre las opciones desplazables.
+- El avatar se muestra en la configuración de la cuenta, no en la cabecera general de Ajustes.
+- El fondo de bloqueo se reduce a cuadros de 320×240 para bajar el coste de memoria y renderizado.
+
+## Corrección de errores
+- El acceso a la comprobación de actualizaciones desde una notificación abre ahora la sección Software.
+
+## Avisos importantes
+- Los cuadros del fondo animado se generan en GitHub Actions a partir de `assets/lockscreen/madora-fondo.mp4`.

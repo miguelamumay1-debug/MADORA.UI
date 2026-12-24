@@ -9,6 +9,7 @@
 #include <string>
 #include <algorithm>
 #include <unordered_map>
+#include <ctime>
 
 namespace madora {
 
@@ -259,7 +260,8 @@ public:
                           const std::string& nowPlaying, int availableMemoryMb, SDL_Texture* wallpaperTex = nullptr,
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
                           float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
-                          int outlineStyle = 0, int continueScale = 100, bool hasPin = false) {
+                          int outlineStyle = 0, int continueScale = 100, bool hasPin = false,
+                          const std::vector<std::string>& notifications = {}, float unlockProgress = 0.0f) {
         (void)recommendations;
         (void)availableMemoryMb; (void)assetsRoot;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
@@ -308,12 +310,15 @@ public:
             }
         };
 
-        // Top bar pills: [Bloqueado] [Madora] on left, status on right
-        MadoraDesignEngine::drawPanel(r, 18, 12 + rise, 98, 26, 13, false, th, alpha);
-        drawText(r, fontSm, "Bloqueado", 67, 25 + rise, th.textPrimary, true, true, alpha);
-        MadoraDesignEngine::drawPanel(r, 124, 12 + rise, 72, 26, 13, false, th, alpha);
-        drawText(r, fontSm, "Madora", 160, 25 + rise, th.textMuted, true, true, alpha);
-        drawLockClock(clockStr, 566, 25 + rise, alpha, distortionStyle);
+        // The clean lock design keeps the large clock/date central. Suspended
+        // games and PIN entry retain their compact status bar.
+        if (isSuspended || hasPin) {
+            MadoraDesignEngine::drawPanel(r, 18, 12 + rise, 98, 26, 13, false, th, alpha);
+            drawText(r, fontSm, "Bloqueado", 67, 25 + rise, th.textPrimary, true, true, alpha);
+            MadoraDesignEngine::drawPanel(r, 124, 12 + rise, 72, 26, 13, false, th, alpha);
+            drawText(r, fontSm, "Madora", 160, 25 + rise, th.textMuted, true, true, alpha);
+            drawLockClock(clockStr, 566, 25 + rise, alpha, distortionStyle);
+        }
 
         if (isSuspended) {
             // Game suspended: simple, clean screen with "Desbloquear consola con FN"
@@ -331,6 +336,41 @@ public:
             drawText(r, fontMd, "Desbloquear consola con FN", 320, 266 + rise, {255, 255, 255, 255}, true, true, alpha * intro);
             drawText(r, fontSm, "X · Cerrar juego     B · Ir a Inicio", 320, 310 + rise, th.textMuted, true, true, alpha * intro);
             if (!nowPlaying.empty()) drawText(r, fontSm, "♫ " + nowPlaying, 320, 446, th.textMuted, true, true, alpha);
+            return;
+        }
+
+        if (!hasPin) {
+            drawLockClock(clockStr, 320, 94 + rise, alpha * intro, distortionStyle);
+            std::time_t now = std::time(nullptr);
+            std::tm local{};
+#ifdef _WIN32
+            localtime_s(&local, &now);
+#else
+            localtime_r(&now, &local);
+#endif
+            char dateText[64]{};
+            std::strftime(dateText, sizeof(dateText), "%d/%m/%Y", &local);
+            drawText(r, fontMd, dateText, 320, 142 + rise, th.textPrimary, true, true, alpha * intro);
+            const int count = std::min(2, static_cast<int>(notifications.size()));
+            if (count == 0) {
+                MadoraDesignEngine::drawPanel(r, 120, 202 + rise, 400, 54, 22, false, th, alpha * intro);
+                drawText(r, fontSm, "Todo al día ✨", 320, 229 + rise, th.textPrimary, true, true, alpha * intro);
+            } else {
+                for (int i = 0; i < count; ++i) {
+                    const int y = 190 + i * 62 + rise;
+                    MadoraDesignEngine::drawPanel(r, 88, y, 464, 54, 22, false, th, alpha * intro);
+                    drawTextWrapped(r, fontSm, notifications[i], 108, y + 10, 424, 1, th.textPrimary, alpha * intro);
+                    drawTextRight(r, fontSm, "Madora · ahora", 532, y + 34, th.textMuted, alpha * intro);
+                }
+            }
+            const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 2.6f);
+            const int buttonY = 392 + rise;
+            MadoraDesignEngine::drawPanel(r, 294, buttonY - 31, 52, 52, 26, true, th,
+                                          alpha * intro, {th.focusBorder.r, th.focusBorder.g, th.focusBorder.b, 120});
+            drawText(r, fontSm, "A", 320, buttonY - 5, th.textPrimary, true, true,
+                     alpha * intro * (0.84f + 0.16f * pulse));
+            fillRoundedRect(r, 296, buttonY + 26, static_cast<int>(48 * std::max(0.0f, std::min(1.0f, unlockProgress))), 3, 2, th.focusBorder, alpha * intro);
+            drawText(r, fontSm, "Mantén A para desbloquear", 320, 432 + rise, th.textMuted, true, true, alpha * intro);
             return;
         }
 

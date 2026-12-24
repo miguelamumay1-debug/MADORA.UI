@@ -18,7 +18,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake pkg-config g++ \
-            libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev
+            libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev ffmpeg
 
       - name: Configure & Build
         run: |
@@ -28,6 +28,12 @@ jobs:
 
       - name: Package Madora UI Bundle
         run: |
+          mkdir -p assets/lockscreen/frames
+          ffmpeg -hide_banner -loglevel error -y -i assets/lockscreen/madora-fondo.mp4 \
+            -vf "fps=8,scale=320:240:force_original_aspect_ratio=increase,crop=320:240" \
+            -q:v 7 assets/lockscreen/frames/frame-%04d.jpg
+          test -s assets/lockscreen/frames/frame-0001.jpg
+          echo "${{ github.sha }}" > assets/version.txt
           mkdir -p dist/madora
           cp build/madora-ui dist/madora/
           cp -r assets dist/madora/
@@ -40,6 +46,7 @@ jobs:
           (cd dist/madora && zip -qr ../madora-assets.zip assets)
           (cd dist/madora && zip -qr ../madora-boot.zip boot)
           echo "${{ github.sha }}" > dist/version.txt
+          cp dist/version.txt dist/madora/version.txt
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4

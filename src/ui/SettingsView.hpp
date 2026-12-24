@@ -69,6 +69,7 @@ public:
     int softwareGuideScroll = 0;
     std::string profileName;
     std::string profileAvatarPath;
+    std::string softwareCommitText;
     int lockContinuePreviewScale = 100;
     std::string scraperProgressText = "Listo para importar metadatos de EmulationStation";
     int scraperProgressPercent = 0;
@@ -124,8 +125,18 @@ public:
         }
     }
 
+    void setSoftwareUpdateStatus(const std::string& text) {
+        for (auto& category : categories) for (auto& option : category.options)
+            if (option.id == "updates") option.infoText = text;
+    }
+    void setSoftwareCommit(const std::string& text) {
+        softwareCommitText = text.empty() ? "No disponible" : text.substr(0, 12);
+        for (auto& category : categories) for (auto& option : category.options)
+            if (option.id == "software_commit") option.infoText = softwareCommitText;
+    }
+
     bool openCategory(const std::string& id) {
-        const std::string requested = id == "lockscreen" || id == "account" ? "ui" :
+        const std::string requested = id == "lockscreen" ? "ui" :
             id == "collections" || id == "scraper" ? "games" :
             id == "advanced" ? "system" : id;
         for (int i = 0; i < static_cast<int>(categories.size()); ++i) {
@@ -503,13 +514,6 @@ public:
         categories.push_back(scraper);
 
         SettingCategory advanced{"advanced", "Sistema y opciones avanzadas", "Consola, herramientas, actualizaciones y mantenimiento", {}};
-        advanced.options.push_back({"software_guide", "Software y actualizaciones", "Preparación, pasos y solución de problemas", SettingType::Action, false, 0, 0, 0, {}, "Ver guía", [this]() {
-            softwareGuidePage = 0; softwareGuideScroll = 0; softwareGuideOpen = true;
-        }});
-        advanced.options.push_back({"release_notes_template", "Notas de la versión", "Plantilla para publicar cada actualización", SettingType::Action, false, 0, 0, 0, {}, "Ver plantilla", [this]() {
-            softwareGuidePage = 1; softwareGuideScroll = 0; softwareGuideOpen = true; startChangelogFetch();
-        }});
-        advanced.options.push_back({"updates", "Buscar y actualizar Madora", "Descarga y valida la versión; prepara la instalación y reinicia", SettingType::Action, false, 0, 0, 0, {}, "Requiere internet", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
         advanced.options.push_back({"lang", "Idioma", "Idioma de la interfaz", SettingType::Cycle, false, cfg.language == "English" ? 1 : 0, 0, 0,
             {"Español", "English"}, "", [&cfg, this]() { cfg.language = optionIntValue("lang") == 1 ? "English" : "Español"; }});
         advanced.options.push_back({"swapab", "Intercambiar A y B", "Invertir confirmar y volver", SettingType::Toggle, cfg.swapAB, 0, 0, 0, {}, "",
@@ -519,8 +523,6 @@ public:
             }});
         advanced.options.push_back({"fps", "Contador de FPS", "Mostrar velocidad de la interfaz", SettingType::Toggle, cfg.showFps, 0, 0, 0, {}, "",
             [&cfg, this]() { cfg.showFps = optionBoolValue("fps"); }});
-        advanced.options.push_back({"profile_avatar", "Foto de perfil", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onOpenSetAvatar) onOpenSetAvatar(); }});
         advanced.options.push_back({"custom_icon", "Cambiar icono seleccionado", "Elegir una imagen desde Archivos", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onOpenSetIcon) onOpenSetIcon(); }});
         advanced.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
@@ -537,8 +539,23 @@ public:
 #endif
         }});
         advanced.options.push_back({"backup", "Copias de seguridad", "Los perfiles están en EASYROMS/madora/users", SettingType::Info, false, 0, 0, 0, {}, "EASYROMS/madora/users", nullptr});
-        advanced.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora Doggy", nullptr});
         categories.push_back(advanced);
+
+        SettingCategory software{"software", "Software", "Actualizaciones y versión instalada", {}};
+        software.options.push_back({"updates", "Buscar actualizaciones", "Comprueba si hay una versión nueva de Madora", SettingType::Action, false, 0, 0, 0, {}, "Revisar", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
+        software.options.push_back({"software_version", "Versión actual", "Versión instalada", SettingType::Info, false, 0, 0, 0, {}, "Madora Doggy", nullptr});
+        std::string commit = softwareCommitText.empty() ? "No disponible" : softwareCommitText;
+        for (const auto& path : {"/opt/madora/version.txt", "/roms/madora/version.txt", "/roms2/madora/version.txt", "/roms/EASYROMS/madora/version.txt"}) {
+            if (!softwareCommitText.empty()) break;
+            std::ifstream file(path);
+            std::string value;
+            if (file && std::getline(file, value) && !value.empty()) { commit = value.substr(0, 12); break; }
+        }
+        software.options.push_back({"software_commit", "Número de commit", "Identificador de esta compilación", SettingType::Info, false, 0, 0, 0, {}, commit, nullptr});
+        software.options.push_back({"software_notes", "Notas de la versión", "Cambios incluidos en Madora Doggy", SettingType::Action, false, 0, 0, 0, {}, "Abrir notas", [this]() {
+            softwareGuidePage = 1; softwareGuideScroll = 0; softwareGuideOpen = true; startChangelogFetch();
+        }});
+        categories.push_back(std::move(software));
 
         // Match the new Stitch information architecture. Move existing options
         // intact so their callbacks and persisted values remain unchanged.
@@ -556,7 +573,6 @@ public:
         };
         mergeCategory("sound", "display");
         mergeCategory("lockscreen", "ui");
-        mergeCategory("account", "ui");
         mergeCategory("advanced", "system");
         mergeCategory("collections", "games");
         mergeCategory("scraper", "games");
@@ -579,7 +595,7 @@ public:
 
         const std::vector<std::string> desiredOrder = {
             "display", "network", "controllers", "ui", "portmaster",
-            "emulators", "games", "tools", "system", "quit"
+            "account", "emulators", "games", "tools", "system", "software", "quit"
         };
         std::vector<SettingCategory> ordered;
         ordered.reserve(desiredOrder.size());
@@ -761,20 +777,12 @@ public:
         drawMaterialIcon(r, iconFont, "wifi", 480, sy + 16, th.textPrimary, a, 17);
         drawMaterialIcon(r, iconFont, "battery_full", 512, sy + 16, th.success, a, 18);
         if (!clockStr.empty()) drawText(r, fontSm, clockStr, 552, sy + 9, th.textPrimary, false, false, a);
-        SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f);
-        if (accountAvatar) {
-            SDL_Rect avatarDst{592, sy, 32, 32};
-            SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst);
-        } else {
-            drawMaterialIcon(r, iconFont, "account_circle", 608, sy + 16, th.textMuted, a, 24);
-        }
-
         // Layout shared with the virtual console through MotionSpec.
-        const int lx = motion::SettingsLeft, ly = motion::SettingsTop + offsetY;
-        const int lw = motion::SettingsLeftWidth, lh = motion::SettingsHeight;
-        const int rx = motion::SettingsRight, ry = ly;
-        const int rw = motion::SettingsRightWidth;
-        MadoraDesignEngine::drawPanel(r, lx, ly, lw, lh, 16, false, th, a);
+        const int lx = 0, ly = motion::SettingsTop + offsetY;
+        const int lw = 192, lh = 480 - motion::SettingsTop;
+        const int rx = 200, ry = ly;
+        const int rw = 440;
+        fillRoundedRect(r, lx, ly, lw, lh, 0, th.cardBg, a * 0.42f);
         drawText(r, fontMd, "Ajustes", lx + 16, ly + 16, th.textPrimary, false, false, a);
         const int catVisible = 7;
         const int catStart = std::max(0, static_cast<int>(std::floor(categoryScroll)) - 1);
@@ -789,26 +797,34 @@ public:
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontSm, profileName.empty() ? "Jugador 1" : profileName, lx + 16, ly + lh - 28, th.textMuted, false, false, a);
-        MadoraDesignEngine::drawPanel(r, rx, ry, rw, lh, 16, inOptionsPane, th, a);
         if (categories.empty()) return;
         selectedCat = std::max(0, std::min(selectedCat, static_cast<int>(categories.size()) - 1));
         const auto& category = categories[selectedCat];
         const auto& opts = category.options;
+        // Fixed translucent title shelf stays above the scrolling rows so long
+        // labels remain legible as options move underneath it.
+        fillRoundedRect(r, rx, ry, rw, 76, 0, th.bgTop, a * 0.94f);
+        fillRoundedRect(r, rx, ry + 74, rw, 2, 0, th.cardBorder, a * 0.45f);
         drawTextWrapped(r, fontLg, category.title, rx + 16, ry + 12, rw - 32, 1, th.textPrimary, a);
         drawText(r, fontSm, inOptionsPane ? "B Categorías · A Editar" : "A Abrir opciones", rx + 16, ry + 48, th.textMuted, false, false, a);
+        if (category.id == "account") {
+            SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f, 96);
+            if (accountAvatar) { SDL_Rect avatarDst{rx + rw - 60, ry + 10, 42, 42}; SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst); }
+            else { MadoraDesignEngine::drawPanel(r, rx + rw - 56, ry + 8, 40, 40, 20, false, th, a); drawText(r, fontMd, profileName.empty() ? "M" : profileName.substr(0, 1), rx + rw - 36, ry + 28, th.textPrimary, true, true, a); }
+        }
         const int visibleRows = 6;
         const int firstOpt = std::max(0, static_cast<int>(std::floor(optionScroll)) - 1);
-        const SDL_Rect optionClip{rx + 8, ry + 64, rw - 16, 296};
+        const SDL_Rect optionClip{rx, ry + 76, rw, lh - 76};
         SDL_RenderSetClipRect(r, &optionClip);
         if (inOptionsPane && !opts.empty()) {
             const int focusY = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround(selectionY - optionScroll * motion::SettingsOptionStep));
-            MadoraDesignEngine::drawPanel(r, rx + 12, focusY, rw - 24, 40, 12, true, th, a);
+            MadoraDesignEngine::drawPanel(r, rx, focusY, rw, 40, 0, true, th, a);
         }
         for (int i = firstOpt; i < static_cast<int>(opts.size()) && i <= firstOpt + visibleRows + 2; ++i) {
-            const int x = rx + 12, y = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround((i - optionScroll) * motion::SettingsOptionStep));
-            const int width = rw - 24;
+            const int x = rx, y = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround((i - optionScroll) * motion::SettingsOptionStep));
+            const int width = rw;
             const bool selected = inOptionsPane && i == selectedOpt;
-            if (!selected) MadoraDesignEngine::drawPanel(r, x, y, width, 40, 12, false, th, a);
+            if (!selected) fillRoundedRect(r, x, y + 39, width, 1, 0, th.cardBorder, a * 0.42f);
             drawTextWrapped(r, fontMd, opts[i].label, x + 12, y + 9, width - 126, 1, th.textPrimary, a);
             std::string value;
             if (opts[i].type == SettingType::Toggle) value = opts[i].boolVal ? "Sí" : "No";
@@ -816,7 +832,7 @@ public:
                 value = opts[i].choices[opts[i].intVal % opts[i].choices.size()];
             else if (opts[i].type == SettingType::Slider) value = std::to_string(opts[i].intVal) + "%";
             else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
-            else value = "Abrir ›";
+            else value = opts[i].id == "updates" && !opts[i].infoText.empty() ? opts[i].infoText : "Abrir ›";
             drawTextRight(r, fontSm, value, x + width - 12, y + 12, selected ? th.focusBorder : th.textMuted, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
@@ -849,17 +865,9 @@ public:
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.82f * a);
             const int mx = 12, my = 8, mw = 616, mh = 464;
             MadoraDesignEngine::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
-            const std::string title = softwareGuidePage == 0 ? "Software y actualizaciones" : "Plantilla de notas de versión";
+            const std::string title = softwareGuidePage == 0 ? "Software" : "Notas de la versión";
             drawText(r, fontMd, title, mx + 24, my + 16, th.textPrimary, false, false, a);
-            drawText(r, fontSm, softwareGuidePage == 0 ? "GUÍA PARA Madora en dArkOS" : "Madora Doggy · Release Notes", mx + 24, my + 44, th.textMuted, false, false, a);
-            const char* releaseSections[] = {"Novedades", "Mejoras", "Errores", "Avisos"};
-            const SDL_Color releaseColors[] = {{96,155,222,255},{92,184,148,255},{230,127,114,255},{217,174,79,255}};
-            for (int i = 0; i < 4; ++i) {
-                const int bx = mx + 24 + i * 126;
-                MadoraDesignEngine::drawPanel(r, bx, my + 66, 116, 34, 14, false, th, a);
-                fillRoundedRect(r, bx + 9, my + 77, 12, 12, 6, releaseColors[i], a);
-                drawText(r, fontSm, releaseSections[i], bx + 29, my + 76, th.textPrimary, false, false, a);
-            }
+            drawText(r, fontSm, softwareGuidePage == 0 ? "Madora Doggy" : "Cambios incluidos en esta versión", mx + 24, my + 44, th.textMuted, false, false, a);
             if (softwareGuidePage == 1) {
                 std::ifstream versionFile(assetsRoot + "/release-logos/current-version.txt");
                 std::string version = "1";

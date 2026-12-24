@@ -49,6 +49,7 @@ enum class NavAction {
 class InputManager {
 public:
     bool fnHeld = false;
+    bool confirmHeld = false;
     bool r2Held = false;
     bool r3Held = false;
     bool startHeld = false;
@@ -185,10 +186,12 @@ public:
                 if (e.key.keysym.sym == SDLK_SPACE) { startHeld = true; startPressedThisPoll = true; }
                 if (e.key.keysym.sym == SDLK_BACKSPACE) { selectHeld = true; selectPressedThisPoll = true; }
                 NavAction a = mapKeyboard(e.key.keysym.sym);
+                if (a == NavAction::A) confirmHeld = true;
                 if (a != NavAction::None) outActions.push_back(a);
             } else if (e.type == SDL_KEYUP) {
                 if (e.key.keysym.sym == SDLK_SPACE) startHeld = false;
                 if (e.key.keysym.sym == SDLK_BACKSPACE) selectHeld = false;
+                if (mapKeyboard(e.key.keysym.sym) == NavAction::A) confirmHeld = false;
             }
             if (e.type == SDL_CONTROLLERBUTTONDOWN) {
                 if ((e.cbutton.button == SDL_CONTROLLER_BUTTON_START || e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) && onStartSelectPress)
@@ -207,12 +210,14 @@ public:
 #endif
                 ) {
                     NavAction a = mapControllerBtn(e.cbutton.button);
+                    if (a == NavAction::A) confirmHeld = true;
                     if (a != NavAction::None) outActions.push_back(a);
                 }
             } else if (e.type == SDL_CONTROLLERBUTTONUP) {
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) startHeld = false;
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) selectHeld = false;
                 if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) r3Held = false;
+                if (mapControllerBtn(e.cbutton.button) == NavAction::A) confirmHeld = false;
             } else if (e.type == SDL_JOYHATMOTION) {
                 if (
 #ifdef __linux__
@@ -426,6 +431,7 @@ private:
                             setDirHeld(3, down, out); break;
 
                         case 305: // 0x131 HGPIO BTN-A (BTN_EAST)
+                            confirmHeld = down;
                             if (down) out.push_back(applyAB(NavAction::A));
                             break;
                         case 304: // 0x130 HGPIO BTN-B (BTN_SOUTH)

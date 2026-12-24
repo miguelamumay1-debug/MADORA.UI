@@ -656,6 +656,10 @@ int main(int argc, char* argv[]) {
     std::string toastMsg;
     bool notificationsOpen = false;
     bool controlCenterOpen = false;
+    float bottomSheetProgress = 0.0f;
+    float bottomSheetVelocity = 0.0f;
+    float lockUnlockHoldProgress = 0.0f;
+    bool lockUnlockHoldFired = false;
     int controlCenterFocus = 0;
     int selectedNotification = 0;
     int updateCheckStatus = 0; // 0 idle, 1 checking, 2 current, 3 available, 4 offline, 5 error
@@ -1491,8 +1495,24 @@ int main(int argc, char* argv[]) {
     };
 
     settings.buildCategories(cfg, audio, cfg.romsRoot);
+    {
+        std::ifstream commitFile(assetsRoot + "/version.txt");
+        std::string commit;
+        if (commitFile && std::getline(commitFile, commit)) settings.setSoftwareCommit(commit);
+    }
     startUpdateCheck(false);
     startPortCheck(false);
+
+    std::vector<std::string> lockVideoFrames;
+    const std::string lockFramesDir = assetsRoot + "/lockscreen/frames";
+    std::error_code lockFrameEc;
+    if (fs::is_directory(lockFramesDir, lockFrameEc)) {
+        for (const auto& entry : fs::directory_iterator(lockFramesDir, lockFrameEc))
+            if (entry.is_regular_file() && entry.path().extension() == ".jpg") lockVideoFrames.push_back(entry.path().string());
+        std::sort(lockVideoFrames.begin(), lockVideoFrames.end());
+    }
+    float lockFrameTimer = 0.0f;
+    size_t lockFrameIndex = 0;
 
     Uint64 lastTick = SDL_GetPerformanceCounter();
     Uint64 freq = SDL_GetPerformanceFrequency();
@@ -1513,6 +1533,22 @@ int main(int argc, char* argv[]) {
         if (dt > 0.05f) dt = 0.05f;
         lastTick = now;
 
+        const float sheetTarget = (notificationsOpen || controlCenterOpen) ? 1.0f : 0.0f;
+        bottomSheetVelocity += (230.0f * (sheetTarget - bottomSheetProgress) - 22.0f * bottomSheetVelocity) * dt;
+        bottomSheetProgress = std::max(0.0f, std::min(1.08f, bottomSheetProgress + bottomSheetVelocity * dt));
+        if (std::fabs(sheetTarget - bottomSheetProgress) < 0.002f && std::fabs(bottomSheetVelocity) < 0.02f) {
+            bottomSheetProgress = sheetTarget;
+            bottomSheetVelocity = 0.0f;
+        }
+        if (state == ScreenState::Lockscreen && suspendedPid <= 0 && !lockVideoFrames.empty()) {
+            lockFrameTimer += dt;
+            if (lockFrameTimer >= 0.125f) {
+                const int steps = static_cast<int>(lockFrameTimer / 0.125f);
+                lockFrameIndex = (lockFrameIndex + static_cast<size_t>(steps)) % lockVideoFrames.size();
+                lockFrameTimer = std::fmod(lockFrameTimer, 0.125f);
+            }
+        }
+
         statusPollTimer += dt;
         updateAutoCheckTimer += dt;
         portAutoCheckTimer += dt;
@@ -1524,6 +1560,10 @@ int main(int argc, char* argv[]) {
             portAutoCheckTimer = 0.0f;
             startPortCheck(false);
         }
+        const char* softwareStatus = updateCheckStatus == 1 ? "Buscando…" :
+            updateCheckStatus == 2 ? "Actualizada" : updateCheckStatus == 3 ? "Actualización disponible" :
+            updateCheckStatus == 4 ? "Sin conexión" : updateCheckStatus == 5 ? "No se pudo comprobar" : "Buscar";
+        settings.setSoftwareUpdateStatus(softwareStatus);
         if (statusPollTimer >= 5.0f) {
             statusPollTimer = 0.0f;
             wifiConnected = SystemBackend::isWifiConnected(wifiSsid);
@@ -1532,6 +1572,21 @@ int main(int argc, char* argv[]) {
 
         bool quitEv = false;
         input.poll(dt, actions, quitEv);
+        if (state == ScreenState::Lockscreen && suspendedPid <= 0 && cfg.pinCode.empty()) {
+            if (input.confirmHeld) {
+                lockUnlockHoldProgress = std::min(1.0f, lockUnlockHoldProgress + dt / 0.85f);
+                if (lockUnlockHoldProgress >= 1.0f && !lockUnlockHoldFired) {
+                    actions.push_back(NavAction::A);
+                    lockUnlockHoldFired = true;
+                }
+            } else {
+                lockUnlockHoldProgress = 0.0f;
+                lockUnlockHoldFired = false;
+            }
+        } else {
+            lockUnlockHoldProgress = 0.0f;
+            lockUnlockHoldFired = false;
+        }
         if (quitEv) running = false;
         if (!actions.empty() || quitEv) inactivitySeconds = 0.0f;
         else if (state == ScreenState::Home) inactivitySeconds += dt;
@@ -1781,7 +1836,7 @@ int main(int argc, char* argv[]) {
                 };
 
                 if (cfg.pinCode.empty()) {
-                    if (act == NavAction::A || act == NavAction::FunctionTap || act == NavAction::Start) {
+                    if ((act == NavAction::A && lockUnlockHoldProgress >= 1.0f) || act == NavAction::FunctionTap || act == NavAction::Start) {
                         unlockConsole();
                     } else if (act == NavAction::X) {
                         audio.play("select");
@@ -2194,7 +2249,7 @@ int main(int argc, char* argv[]) {
                                     launchMadoraUpdater();
                                 } else {
                                     settings.buildCategories(cfg, audio, cfg.romsRoot);
-                                    settings.openCategory("system");
+                                    settings.openCategory("software");
                                     settings.anim.open();
                                     state = ScreenState::Settings;
                                 }
@@ -2957,7 +3012,10 @@ int main(int argc, char* argv[]) {
         } else if (state == ScreenState::Lockscreen || state == ScreenState::ResumingFadeOut) {
             const std::string lockWallpaper = !cfg.lockscreenWallpaperPath.empty() && fs::exists(cfg.lockscreenWallpaperPath)
                 ? cfg.lockscreenWallpaperPath : cfg.wallpaperPath;
-            SDL_Texture* wpTex = lockWallpaper.empty() ? nullptr : texCache.get(renderer, lockWallpaper);
+            SDL_Texture* wpTex = nullptr;
+            if (suspendedPid <= 0 && !lockVideoFrames.empty())
+                wpTex = texCache.get(renderer, lockVideoFrames[lockFrameIndex % lockVideoFrames.size()]);
+            if (!wpTex && !lockWallpaper.empty()) wpTex = texCache.get(renderer, lockWallpaper);
             std::string nowPlaying;
             if (!audio.tracks.empty() && audio.currentTrackIdx >= 0 && audio.currentTrackIdx < static_cast<int>(audio.tracks.size()) && Mix_PlayingMusic())
                 nowPlaying = audio.tracks[audio.currentTrackIdx].title;
@@ -2973,7 +3031,7 @@ int main(int argc, char* argv[]) {
                                       SystemBackend::getAvailableMemoryMB(), wpTex,
                                       pausedTex, suspendedTitle, overlayAlpha, cfg.lockscreenDistortion,
                                       cfg.lockscreenClockColor, cfg.lockscreenOutlineStyle, cfg.lockscreenContinueScale,
-                                      !cfg.pinCode.empty());
+                                      !cfg.pinCode.empty(), notifications, lockUnlockHoldProgress);
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
@@ -3038,55 +3096,56 @@ int main(int argc, char* argv[]) {
                 home.renderTopBar(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, assetsRoot,
                                   cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath, 1.0f, static_cast<int>(notifications.size()));
 
-            if (notificationsOpen && state == ScreenState::Home) {
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.48f);
-                MadoraDesignEngine::drawPanel(renderer, 64, 44, 512, 392, 26, true, theme);
-                drawText(renderer, fontLg, "Notificaciones", 88, 58, theme.textPrimary);
-                drawText(renderer, fontSm, "ACTIVIDAD RECIENTE", 90, 96, theme.textMuted);
-                const int activityCount = std::min(8, static_cast<int>(notifications.size()));
-                for (int row = 0; row < activityCount; ++row) {
-                    const int y = 118 + row * 36;
-                    if (selectedNotification == row)
-                        MadoraDesignEngine::drawPanel(renderer, 84, y - 4, 472, 32, 12, true, theme);
-                    drawTextWrapped(renderer, fontSm, notifications[row], 100, y + 4, 432, 1, theme.textPrimary);
+            if (bottomSheetProgress > 0.002f && state == ScreenState::Home) {
+                const float sheetAlpha = std::min(1.0f, bottomSheetProgress);
+                fillRoundedRect(renderer, 0, 0, 640, 480, 0, {5, 7, 12, 255}, 0.60f * sheetAlpha);
+                const bool control = controlCenterOpen;
+                const int visibleNotifications = std::min(4, static_cast<int>(notifications.size()));
+                const int ph = control ? 250 : (notifications.empty() ? 130 : 70 + visibleNotifications * 52);
+                const int px = 12, pw = 616;
+                const int py = 470 - static_cast<int>(std::lround(ph * bottomSheetProgress));
+                MadoraDesignEngine::drawPanel(renderer, px, py, pw, ph, 30, true, theme, sheetAlpha);
+                drawText(renderer, fontMd, control ? "Centro de control" : "Notificaciones", px + 20, py + 18, theme.textPrimary);
+                drawTextRight(renderer, fontSm, control ? "B Cerrar" : "A Descartar · B Cerrar", px + pw - 20, py + 22, theme.textMuted);
+                if (control) {
+                    const char* labels[] = {"Wi-Fi", "Noche", "Sonidos", "Ahorro"};
+                    const std::string states[] = {
+                        cfg.wifiEnabled ? "Activado" : "Desactivado",
+                        cfg.nightMode ? "Activado" : "Desactivado",
+                        cfg.uiSoundsEnabled ? "Activados" : "Desactivados",
+                        cfg.powerSaver ? "Activado" : "Desactivado"
+                    };
+                    const int gap = 8, cellW = (pw - 36 - gap * 3) / 4;
+                    for (int i = 0; i < 4; ++i) {
+                        const int bx = px + 18 + i * (cellW + gap), by = py + 48;
+                        MadoraDesignEngine::drawPanel(renderer, bx, by, cellW, 58, 20,
+                            controlCenterFocus == i, theme, sheetAlpha, controlCenterFocus == i ? theme.focusBorder : theme.cardBg);
+                        drawText(renderer, fontSm, labels[i], bx + cellW / 2, by + 19, theme.textPrimary, true, true, sheetAlpha);
+                        drawText(renderer, fontSm, states[i], bx + cellW / 2, by + 41, theme.textMuted, true, true, sheetAlpha);
+                    }
+                    auto slider = [&](int index, const char* label, int value, int y) {
+                        const int x = px + 18, w = pw - 36;
+                        MadoraDesignEngine::drawPanel(renderer, x, y, w, 46, 23, controlCenterFocus == index, theme, sheetAlpha,
+                            controlCenterFocus == index ? theme.focusBorder : theme.cardBg);
+                        const int fillW = std::max(0, std::min(100, value)) * (w - 12) / 100;
+                        fillRoundedRect(renderer, x + 6, y + 5, fillW, 36, 18, theme.focusBorder, sheetAlpha * 0.46f);
+                        drawText(renderer, fontSm, label, x + 20, y + 15, theme.textPrimary, false, false, sheetAlpha);
+                        drawTextRight(renderer, fontSm, std::to_string(value) + "%", x + w - 18, y + 15, theme.textPrimary, sheetAlpha);
+                    };
+                    slider(4, "Brillo", cfg.brightness, py + 116);
+                    slider(5, "Volumen", cfg.systemVolume, py + 170);
+                } else if (notifications.empty()) {
+                    drawText(renderer, fontMd, "Todo al día ✨", px + pw / 2, py + 82, theme.textMuted, true, true, sheetAlpha);
+                } else {
+                    for (int row = 0; row < visibleNotifications; ++row) {
+                        const int y = py + 48 + row * 52;
+                        MadoraDesignEngine::drawPanel(renderer, px + 12, y, pw - 24, 46, 22,
+                            row == selectedNotification, theme, sheetAlpha,
+                            row == selectedNotification ? theme.focusBorder : theme.cardBg);
+                        drawTextWrapped(renderer, fontSm, notifications[row], px + 28, y + 8, pw - 56, 1, theme.textPrimary, sheetAlpha);
+                        drawTextRight(renderer, fontSm, "Madora · ahora", px + pw - 30, y + 28, theme.textMuted, sheetAlpha);
+                    }
                 }
-                if (notifications.empty())
-                    drawText(renderer, fontMd, "No hay notificaciones nuevas", 320, 244, theme.textMuted, true, true);
-                drawText(renderer, fontSm, "↑ / ↓ recorrer   ·   A ver actividad   ·   B volver", 320, 394, theme.textMuted, true, true);
-            }
-
-            if (controlCenterOpen && state == ScreenState::Home) {
-                fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.60f);
-                const int px = 44, py = 166, pw = 552, ph = 270;
-                MadoraDesignEngine::drawPanel(renderer, px, py, pw, ph, 28, true, theme);
-                drawText(renderer, fontLg, "Centro de control", px + 24, py + 18, theme.textPrimary);
-                drawText(renderer, fontSm, "X / B cerrar · Cruceta elegir · A activar", px + pw - 24, py + 28, theme.textMuted, true, true);
-                const char* labels[] = {"Wi-Fi", "Noche", "Sonidos", "Ahorro"};
-                const std::string states[] = {
-                    cfg.wifiEnabled ? "Activado" : "Desactivado",
-                    cfg.nightMode ? "Activado" : "Desactivado",
-                    cfg.uiSoundsEnabled ? "Activados" : "Desactivados",
-                    cfg.powerSaver ? "Activado" : "Desactivado"
-                };
-                for (int i = 0; i < 4; ++i) {
-                    const int bx = px + 20 + i * 130;
-                    const SDL_Color tint = i == controlCenterFocus ? theme.focusBorder : theme.cardBg;
-                    MadoraDesignEngine::drawPanel(renderer, bx, py + 55, 120, 64, 18,
-                                                   i == controlCenterFocus, theme, 1.0f, tint);
-                    drawText(renderer, fontMd, labels[i], bx + 60, py + 70, theme.textPrimary, true, true);
-                    drawText(renderer, fontSm, states[i], bx + 60, py + 94, theme.textMuted, true, true);
-                }
-                auto drawControlLevel = [&](int index, const char* label, int value, int y) {
-                    const int x = px + 28, width = pw - 56;
-                    if (controlCenterFocus == index)
-                        MadoraDesignEngine::drawPanel(renderer, x - 8, y - 8, width + 16, 52, 16, true, theme);
-                    drawText(renderer, fontSm, label, x, y, theme.textPrimary);
-                    drawTextRight(renderer, fontSm, std::to_string(value) + "%", x + width, y, theme.textMuted);
-                    fillRoundedRect(renderer, x, y + 20, width, 16, 8, theme.cardBg);
-                    fillRoundedRect(renderer, x, y + 20, width * std::max(0, std::min(100, value)) / 100, 16, 8, theme.focusBorder);
-                };
-                drawControlLevel(4, "Brillo", cfg.brightness, py + 138);
-                drawControlLevel(5, "Volumen", cfg.systemVolume, py + 198);
             }
 
             if (settings.anim.active) {
