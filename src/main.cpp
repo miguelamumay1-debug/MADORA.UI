@@ -648,6 +648,7 @@ int main(int argc, char* argv[]) {
     float wakeFadeAlpha = 0.0f;
     float hudTimer = 0.0f;
     std::string hudLabel;
+    bool hudIsVolume = false;
     AnimValue hudFill;
     hudFill.snap(0.8f);
     hudFill.speed = 16.0f;
@@ -1606,6 +1607,7 @@ int main(int argc, char* argv[]) {
                 audio.setMasterVolume(cfg.systemVolume);
                 SystemBackend::setSystemVolume(cfg.systemVolume);
                 hudLabel = "Vol " + std::to_string(cfg.systemVolume) + "%";
+                hudIsVolume = true;
                 hudFill.target = cfg.systemVolume / 100.0f;
                 hudTimer = 1.6f;
                 audio.play("move");
@@ -1616,6 +1618,7 @@ int main(int argc, char* argv[]) {
                 cfg.brightness = std::max(10, std::min(100, cfg.brightness + (act == NavAction::BrightUp ? 10 : -10)));
                 SystemBackend::setBrightness(cfg.brightness);
                 hudLabel = "Bright " + std::to_string(cfg.brightness) + "%";
+                hudIsVolume = false;
                 hudFill.target = cfg.brightness / 100.0f;
                 hudTimer = 1.6f;
                 audio.play("move");
@@ -2632,6 +2635,12 @@ int main(int argc, char* argv[]) {
             }
             if (suspendedPid > 0) {
                 const pid_t gameGroup = suspendedPid;
+                std::string normalizedSessionId = suspendedId;
+                std::transform(normalizedSessionId.begin(), normalizedSessionId.end(), normalizedSessionId.begin(), [](unsigned char c) {
+                    return static_cast<char>(std::tolower(c));
+                });
+                const bool audiofilusSession = normalizedSessionId == "port_audiofilus";
+                const std::string suspendKeepAliveCommand = audiofilusSession ? "audiofilusd" : std::string{};
                 InputManager supInput;
                 supInput.init();
                 supInput.resetStartSelectChord();
@@ -2639,6 +2648,7 @@ int main(int argc, char* argv[]) {
                 bool suspendFailed = false;
                 bool selfExited = false;
                 bool leaderExited = false;
+                bool powerSleepRequested = false;
                 SDL_Surface* capSurf = nullptr;
                 std::string capPath;
                 const Uint32 gameStartedAt = SDL_GetTicks();
@@ -2657,6 +2667,7 @@ int main(int argc, char* argv[]) {
                     if (supInput.fnPressedThisPoll && !supInput.startHeld)
                         fnSuspendPressedAt = SDL_GetTicks();
 
+                    const bool powerRequested = std::find(sa.begin(), sa.end(), NavAction::PowerTap) != sa.end();
                     if (supInput.pollForceCloseTrigger()) {
                         fnSuspendPressedAt = 0;
                         SessionManager::logEvent(cfg.romsRoot, "FORCE_CLOSE", "FN+START pressed; terminating title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
@@ -2667,14 +2678,17 @@ int main(int argc, char* argv[]) {
                         SessionManager::logEvent(cfg.romsRoot, "ERROR", "FN+START failed to terminate session=" + std::to_string(gameGroup));
                         suspendFailed = true;
                         break;
-                    } else if (supInput.pollSuspendTrigger() ||
+                    } else if (supInput.pollSuspendTrigger() || powerRequested ||
                                (fnSuspendPressedAt != 0 && supInput.fnHeld && !supInput.startHeld &&
                                 static_cast<Uint32>(SDL_GetTicks() - fnSuspendPressedAt) >= 180)) {
+                        powerSleepRequested = powerRequested;
                         fnSuspendPressedAt = 0;
-                        // FN acts as Madora's Home button: CPU capture -> pause session -> show lockscreen
+                        // Audiofilus keeps its music engine in a separate service. Freeze
+                        // its UI and launcher while leaving that service alive, so returning
+                        // to Madora does not kill the music or interrupt its audio device.
                         capSurf = SessionManager::captureFramebufferSurface(gameGroup, capPath);
-                        if (SessionManager::suspendSession(gameGroup)) {
-                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capSurf ? "yes" : "no"));
+                        if (SessionManager::suspendSession(gameGroup, suspendKeepAliveCommand)) {
+                            SessionManager::logEvent(cfg.romsRoot, "SUSPEND", "Suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup) + " captured=" + (capSurf ? "yes" : "no") + (audiofilusSession ? " audio-service=running" : ""));
                             suspendedNow = true;
                             break;
                         }
@@ -2705,6 +2719,13 @@ int main(int argc, char* argv[]) {
                             leaderExited = true;
                         else if (res < 0 && errno == ECHILD)
                             leaderExited = true;
+                    }
+                    // Audiofilus owns a detached audio service. Once its UI
+                    // launcher exits, the service is background playback, not
+                    // a live game session that should keep Madora away from Home.
+                    if (audiofilusSession && leaderExited) {
+                        selfExited = true;
+                        break;
                     }
                     // Normal monitoring only needs the process/session tree.
                     // Tagged-environment discovery reads /proc/*/environ for
@@ -2765,6 +2786,10 @@ int main(int argc, char* argv[]) {
 
                 if (suspendedNow) {
                     enterLockscreen();
+                    if (powerSleepRequested) {
+                        powerFadeAlpha = 0.0f;
+                        state = ScreenState::SystemSuspendFadeOut;
+                    }
                 } else if (suspendFailed) {
                     showToast("No se pudo suspender el juego; puedes cerrarlo aquí");
                     queuedLaunchItem = AppItem{};
@@ -2864,6 +2889,22 @@ int main(int argc, char* argv[]) {
                             _exit(127);
                         }
                         if (commandPid < 0) _exit(127);
+
+                        std::string normalizedLaunchId = pendingLaunchId;
+                        std::transform(normalizedLaunchId.begin(), normalizedLaunchId.end(), normalizedLaunchId.begin(), [](unsigned char c) {
+                            return static_cast<char>(std::tolower(c));
+                        });
+                        if (normalizedLaunchId == "port_audiofilus") {
+                            // Audiofilus deliberately daemonizes its player so
+                            // playback survives the UI. Let the supervisor end
+                            // with the launcher instead of waiting for the daemon.
+                            int commandStatus = 0;
+                            pid_t reaped = -1;
+                            do {
+                                reaped = waitpid(commandPid, &commandStatus, 0);
+                            } while (reaped < 0 && errno == EINTR);
+                            _exit(reaped == commandPid && WIFEXITED(commandStatus) ? WEXITSTATUS(commandStatus) : 0);
+                        }
 
                         // Reap the launcher and detached descendants. The
                         // session leader stays tracked until the last one exits.
@@ -3215,18 +3256,33 @@ int main(int argc, char* argv[]) {
             }
 
             if (hudTimer > 0.0f) {
-                float va = clamp01(hudTimer * 3.0f);
-                MadoraDesignEngine::drawPanel(renderer, 196, 14, 248, 38, 19, true, theme, va);
-                drawText(renderer, fontSm, hudLabel, 214, 25, theme.textPrimary, false, false, va);
-                fillRoundedRect(renderer, 298, 29, 128, 8, 4, theme.cardBorder, va);
-                int vw = std::max(4, static_cast<int>(128 * hudFill.current));
-                fillRoundedRect(renderer, 298, 29, vw, 8, 4, theme.focusBorder, va);
+                const float va = clamp01(std::min((1.6f - hudTimer) * 8.0f, hudTimer * 3.2f));
+                if (hudIsVolume) {
+                    const int vx = 584 + static_cast<int>((1.0f - va) * 44.0f);
+                    MadoraDesignEngine::drawPanel(renderer, vx, 132, 44, 216, 22, true, theme, va);
+                    drawMaterialIcon(renderer, iconFont, hudFill.current < 0.02f ? "volume_off" : "volume_up",
+                                     vx + 22, 157, theme.textPrimary, va, 20);
+                    fillRoundedRect(renderer, vx + 10, 186, 24, 132, 12, theme.cardBorder, va);
+                    const int volumeHeight = std::max(0, static_cast<int>(126.0f * hudFill.current));
+                    if (volumeHeight > 0)
+                        fillRoundedRect(renderer, vx + 10, 318 - volumeHeight, 24, volumeHeight, 12, theme.focusBorder, va);
+                    drawText(renderer, fontSm, std::to_string(cfg.systemVolume), vx + 22, 332, theme.textPrimary, true, true, va);
+                } else {
+                    MadoraDesignEngine::drawPanel(renderer, 196, 14, 248, 38, 19, true, theme, va);
+                    drawText(renderer, fontSm, hudLabel, 214, 25, theme.textPrimary, false, false, va);
+                    fillRoundedRect(renderer, 298, 29, 128, 8, 4, theme.cardBorder, va);
+                    int vw = std::max(4, static_cast<int>(128 * hudFill.current));
+                    fillRoundedRect(renderer, 298, 29, vw, 8, 4, theme.focusBorder, va);
+                }
             }
 
             if (toastTimer > 0.0f && !toastMsg.empty()) {
-                float ta = clamp01(toastTimer * 2.5f);
-                MadoraDesignEngine::drawPanel(renderer, 160, 360, 320, 36, 18, true, theme, ta);
-                drawText(renderer, fontSm, toastMsg, 320, 378, theme.textPrimary, true, true, ta);
+                const float ta = clamp01(std::min((1.8f - toastTimer) * 8.0f, toastTimer * 2.4f));
+                const int toastX = 92 + static_cast<int>((1.0f - ta) * 26.0f);
+                MadoraDesignEngine::drawPanel(renderer, toastX, 402, 456, 48, 24, true, theme, ta);
+                fillRoundedRect(renderer, toastX + 10, 410, 32, 32, 16, theme.focusBorder, ta);
+                drawMaterialIcon(renderer, iconFont, "notifications_active", toastX + 26, 426, theme.bgTop, ta, 18);
+                drawTextWrapped(renderer, fontSm, toastMsg, toastX + 52, 416, 382, 2, theme.textPrimary, ta);
             }
 
             if (cfg.showFps && dt > 0.0f) {
@@ -3240,6 +3296,16 @@ int main(int argc, char* argv[]) {
                 // A clean full-screen fade keeps power transitions calm and avoids
                 // the distracting status card/text that used to sit over the scene.
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, p);
+                if (state == ScreenState::ScreenSleepFadeOut || state == ScreenState::SystemSuspendFadeOut) {
+                    const float pulse = clamp01(p * 3.0f) * clamp01((1.0f - p) * 2.6f);
+                    if (pulse > 0.01f) {
+                        const int size = 66 + static_cast<int>(10.0f * p);
+                        MadoraDesignEngine::drawPanel(renderer, 320 - size / 2, 240 - size / 2, size, size,
+                                                      size / 2, false, theme, pulse * 0.92f, theme.cardBg);
+                        drawMaterialIcon(renderer, iconFont, "power_settings_new", 320, 240,
+                                         theme.textPrimary, pulse, 30);
+                    }
+                }
             }
         }
         if (unlockFade > 0.0f && state != ScreenState::Lockscreen) {

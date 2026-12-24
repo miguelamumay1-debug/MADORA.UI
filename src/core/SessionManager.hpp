@@ -193,6 +193,29 @@ public:
         return state == 'T' || state == 't';
     }
 
+    static bool processCommandContains(pid_t pid, const std::string& marker) {
+        if (pid <= 1 || marker.empty()) return false;
+        std::string command;
+        {
+            std::ifstream comm("/proc/" + std::to_string(pid) + "/comm");
+            if (comm) std::getline(comm, command);
+        }
+        std::ifstream cmdline("/proc/" + std::to_string(pid) + "/cmdline", std::ios::binary);
+        if (cmdline) {
+            std::string args((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
+            std::replace(args.begin(), args.end(), '\0', ' ');
+            command += " " + args;
+        }
+        std::transform(command.begin(), command.end(), command.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        std::string loweredMarker = marker;
+        std::transform(loweredMarker.begin(), loweredMarker.end(), loweredMarker.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        return command.find(loweredMarker) != std::string::npos;
+    }
+
     static bool isSessionAlive(pid_t sessionId, bool includeTagged = false) {
         for (const auto& p : listSessionTree(sessionId, includeTagged)) {
             if (isLiveState(p.state)) return true;
@@ -212,15 +235,19 @@ public:
         return sent;
     }
 
-    static bool suspendSession(pid_t sessionId) {
+    static bool suspendSession(pid_t sessionId, const std::string& keepAliveCommand = {}) {
         if (sessionId <= 1 || !isSessionAlive(sessionId, true)) return false;
-        signalSessionTree(sessionId, SIGSTOP, true);
+        auto shouldStop = [&](const SessionProcInfo& process) {
+            return isLiveState(process.state) && !processCommandContains(process.pid, keepAliveCommand);
+        };
+        for (const auto& process : listSessionTree(sessionId, true))
+            if (shouldStop(process)) kill(process.pid, SIGSTOP);
         for (int attempt = 0; attempt < 35; ++attempt) {
             const auto tree = listSessionTree(sessionId, true);
             bool anyLive = false;
             bool allStopped = true;
             for (const auto& p : tree) {
-                if (!isLiveState(p.state)) continue;
+                if (!isLiveState(p.state) || processCommandContains(p.pid, keepAliveCommand)) continue;
                 anyLive = true;
                 if (!isStoppedState(p.state)) {
                     allStopped = false;
@@ -233,7 +260,8 @@ public:
         }
         // A partial stop can leave a port frozen while the UI believes it
         // failed to suspend. Roll back every stopped child on failure.
-        signalSessionTree(sessionId, SIGCONT, true);
+        for (const auto& process : listSessionTree(sessionId, true))
+            if (shouldStop(process) && isStoppedState(process.state)) kill(process.pid, SIGCONT);
         return false;
     }
 

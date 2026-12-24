@@ -755,16 +755,9 @@ public:
         MadoraDesignEngine::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
-        // The Madora wordmark belongs on Home only. Settings starts with its
-        // own title and keeps the search field directly beside it.
+        // Keep Settings clean: no Madora logo and no search field here.
         drawText(r, fontMd, "Ajustes", 20, 8 + offsetY, th.textPrimary, true, false, a);
-
-        int sx = 112, sy = offsetY, sw = 320, sh = Grid640x480::HeaderHeight;
-        MadoraDesignEngine::drawGridPanel(r, sx, sy, sw, sh, 16, false, th, a);
-        std::string searchTxt = searchQuery.empty() ? "Buscar ajustes..." : searchQuery;
-        drawMaterialIcon(r, iconFont, "search", sx + 16, sy + 16, th.textMuted, a, 17);
-        drawText(r, fontSm, searchTxt, sx + 32, sy + 9, th.textMuted, false, false, a);
-
+        const int sy = offsetY;
         drawMaterialIcon(r, iconFont, "notifications", 448, sy + 16, th.textMuted, a, 17);
         drawMaterialIcon(r, iconFont, "wifi", 480, sy + 16, th.textPrimary, a, 17);
         drawMaterialIcon(r, iconFont, "battery_full", 512, sy + 16, th.success, a, 18);
@@ -885,8 +878,14 @@ public:
                 }
                 if (!changelogFetchComplete.load()) drawText(r, fontSm, "Cargando notas de GitHub…", mx + 4, 174, th.textMuted, false, false, a);
             } else {
+                std::string updateStatus = "Pulsa Y para buscar";
+                for (const auto& itemCategory : categories) {
+                    if (itemCategory.id != "software") continue;
+                    for (const auto& itemOption : itemCategory.options)
+                        if (itemOption.id == "updates" && !itemOption.infoText.empty()) updateStatus = itemOption.infoText;
+                }
                 MadoraDesignEngine::drawPanel(r, mx, 82, mw, 104, 18, false, th, a, th.cardBg);
-                drawText(r, fontMd, "Buscar actualizaciones", mx + 18, 98, th.textPrimary, false, false, a);
+                drawText(r, fontMd, updateStatus, mx + 18, 98, th.textPrimary, false, false, a);
                 drawText(r, fontSm, "Versión actual: Madora Doggy", mx + 18, 130, th.textMuted, false, false, a);
                 drawText(r, fontSm, "Commit: " + softwareCommitText, mx + 18, 154, th.textMuted, false, false, a);
                 const auto lines = softwareGuideLines(0);
