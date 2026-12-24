@@ -1,5 +1,12 @@
 # Madora Doggy
 
+## Ajustes, Software y paneles
+
+- Reordena la cabecera de Ajustes para quitar el logotipo duplicado; la marca Madora queda reservada para Inicio.
+- Integra Novedades y Actualizaciones como una vista completa dentro de Software, con pestañas, notas de GitHub, versión, commit y acceso a la búsqueda/instalación.
+- Rediseña Notificaciones como carrusel horizontal con tarjeta enfocada, tarjetas laterales y puntos de posición; la navegación lateral usa un resorte para moverlas.
+- Alinea el Centro de control con el prototipo y da más espacio a las cuatro acciones rápidas y los controles de brillo y volumen.
+
 ## Rediseño visual Doggy
 
 - Aplica la paleta oscura Doggy y Poppins como tipografía principal, con acentos suaves y superficies planas.

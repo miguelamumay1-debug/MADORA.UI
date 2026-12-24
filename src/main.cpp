@@ -658,6 +658,8 @@ int main(int argc, char* argv[]) {
     bool controlCenterOpen = false;
     float bottomSheetProgress = 0.0f;
     float bottomSheetVelocity = 0.0f;
+    float notificationCarouselOffset = 0.0f;
+    float notificationCarouselVelocity = 0.0f;
     float lockUnlockHoldProgress = 0.0f;
     bool lockUnlockHoldFired = false;
     int controlCenterFocus = 0;
@@ -1540,6 +1542,13 @@ int main(int argc, char* argv[]) {
             bottomSheetProgress = sheetTarget;
             bottomSheetVelocity = 0.0f;
         }
+        const float notificationOffsetTarget = static_cast<float>(selectedNotification * 262);
+        notificationCarouselVelocity += (210.0f * (notificationOffsetTarget - notificationCarouselOffset) - 17.0f * notificationCarouselVelocity) * dt;
+        notificationCarouselOffset += notificationCarouselVelocity * dt;
+        if (std::fabs(notificationOffsetTarget - notificationCarouselOffset) < 0.1f && std::fabs(notificationCarouselVelocity) < 0.2f) {
+            notificationCarouselOffset = notificationOffsetTarget;
+            notificationCarouselVelocity = 0.0f;
+        }
         if (state == ScreenState::Lockscreen && suspendedPid <= 0 && !lockVideoFrames.empty()) {
             lockFrameTimer += dt;
             if (lockFrameTimer >= 0.125f) {
@@ -2235,8 +2244,8 @@ int main(int argc, char* argv[]) {
                 }
                 if (notificationsOpen) {
                     const int maxFocus = std::max(0, std::min(7, static_cast<int>(notifications.size()) - 1));
-                    if (act == NavAction::Up && selectedNotification > 0) { --selectedNotification; audio.play("move"); }
-                    else if (act == NavAction::Down && selectedNotification < maxFocus) { ++selectedNotification; audio.play("move"); }
+                    if ((act == NavAction::Left || act == NavAction::Up) && selectedNotification > 0) { --selectedNotification; audio.play("move"); }
+                    else if ((act == NavAction::Right || act == NavAction::Down) && selectedNotification < maxFocus) { ++selectedNotification; audio.play("move"); }
                     else if (act == NavAction::A) {
                         audio.play("select");
                         if (selectedNotification >= 0 && selectedNotification < static_cast<int>(notifications.size())) {
@@ -3101,8 +3110,7 @@ int main(int argc, char* argv[]) {
                 const float sheetAlpha = std::min(1.0f, bottomSheetProgress);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {5, 7, 12, 255}, 0.60f * sheetAlpha);
                 const bool control = controlCenterOpen;
-                const int visibleNotifications = std::min(4, static_cast<int>(notifications.size()));
-                const int ph = control ? 250 : (notifications.empty() ? 130 : 70 + visibleNotifications * 52);
+                const int ph = control ? 294 : 264;
                 const int px = 12, pw = 616;
                 const int py = 470 - static_cast<int>(std::lround(ph * bottomSheetProgress));
                 MadoraDesignEngine::drawPanel(renderer, px, py, pw, ph, 30, true, theme, sheetAlpha);
@@ -3118,11 +3126,13 @@ int main(int argc, char* argv[]) {
                     };
                     const int gap = 8, cellW = (pw - 36 - gap * 3) / 4;
                     for (int i = 0; i < 4; ++i) {
-                        const int bx = px + 18 + i * (cellW + gap), by = py + 48;
-                        MadoraDesignEngine::drawPanel(renderer, bx, by, cellW, 58, 20,
+                        const int bx = px + 18 + i * (cellW + gap), by = py + 52;
+                        MadoraDesignEngine::drawPanel(renderer, bx, by, cellW, 86, 22,
                             controlCenterFocus == i, theme, sheetAlpha, controlCenterFocus == i ? theme.focusBorder : theme.cardBg);
-                        drawText(renderer, fontSm, labels[i], bx + cellW / 2, by + 19, theme.textPrimary, true, true, sheetAlpha);
-                        drawText(renderer, fontSm, states[i], bx + cellW / 2, by + 41, theme.textMuted, true, true, sheetAlpha);
+                        drawMaterialIcon(renderer, iconFont, i == 0 ? "wifi" : i == 1 ? "dark_mode" : i == 2 ? "volume_up" : "battery_saver",
+                                         bx + cellW / 2, by + 24, controlCenterFocus == i ? theme.bgTop : theme.focusBorder, sheetAlpha, 20);
+                        drawText(renderer, fontSm, labels[i], bx + cellW / 2, by + 50, theme.textPrimary, true, true, sheetAlpha);
+                        drawText(renderer, fontSm, states[i], bx + cellW / 2, by + 70, theme.textMuted, true, true, sheetAlpha);
                     }
                     auto slider = [&](int index, const char* label, int value, int y) {
                         const int x = px + 18, w = pw - 36;
@@ -3133,18 +3143,37 @@ int main(int argc, char* argv[]) {
                         drawText(renderer, fontSm, label, x + 20, y + 15, theme.textPrimary, false, false, sheetAlpha);
                         drawTextRight(renderer, fontSm, std::to_string(value) + "%", x + w - 18, y + 15, theme.textPrimary, sheetAlpha);
                     };
-                    slider(4, "Brillo", cfg.brightness, py + 116);
-                    slider(5, "Volumen", cfg.systemVolume, py + 170);
+                    slider(4, "Brillo", cfg.brightness, py + 150);
+                    slider(5, "Volumen", cfg.systemVolume, py + 204);
                 } else if (notifications.empty()) {
-                    drawText(renderer, fontMd, "Todo al día ✨", px + pw / 2, py + 82, theme.textMuted, true, true, sheetAlpha);
+                    drawText(renderer, fontMd, "Todo al día", px + pw / 2, py + 126, theme.textMuted, true, true, sheetAlpha);
                 } else {
-                    for (int row = 0; row < visibleNotifications; ++row) {
-                        const int y = py + 48 + row * 52;
-                        MadoraDesignEngine::drawPanel(renderer, px + 12, y, pw - 24, 46, 22,
-                            row == selectedNotification, theme, sheetAlpha,
-                            row == selectedNotification ? theme.focusBorder : theme.cardBg);
-                        drawTextWrapped(renderer, fontSm, notifications[row], px + 28, y + 8, pw - 56, 1, theme.textPrimary, sheetAlpha);
-                        drawTextRight(renderer, fontSm, "Madora · ahora", px + pw - 30, y + 28, theme.textMuted, sheetAlpha);
+                    const int total = static_cast<int>(notifications.size());
+                    selectedNotification = std::max(0, std::min(selectedNotification, total - 1));
+                    const int centerX = px + pw / 2 - 125;
+                    const SDL_Rect cardsClip{px + 8, py + 52, pw - 16, 158};
+                    SDL_RenderSetClipRect(renderer, &cardsClip);
+                    for (int index = 0; index < total; ++index) {
+                        const bool selected = index == selectedNotification;
+                        const int cardX = centerX + index * 262 - static_cast<int>(std::lround(notificationCarouselOffset));
+                        if (cardX > px + pw || cardX + 250 < px) continue;
+                        const int cardY = py + 56;
+                        MadoraDesignEngine::drawPanel(renderer, cardX, cardY, 250, 150, 24,
+                            selected, theme, sheetAlpha, selected ? theme.cardBg : theme.bgTop);
+                        fillRoundedRect(renderer, cardX + 14, cardY + 14, 38, 38, 13,
+                                        selected ? theme.focusBorder : theme.cardBorder, sheetAlpha);
+                        drawMaterialIcon(renderer, iconFont, "notifications", cardX + 33, cardY + 33,
+                                         selected ? theme.bgTop : theme.textMuted, sheetAlpha, 20);
+                        drawTextRight(renderer, fontSm, "ahora", cardX + 232, cardY + 22, theme.textMuted, sheetAlpha);
+                        drawTextWrapped(renderer, fontMd, notifications[index], cardX + 16, cardY + 68, 218, 2, theme.textPrimary, sheetAlpha);
+                        drawText(renderer, fontSm, "Madora", cardX + 16, cardY + 124, theme.textMuted, false, false, sheetAlpha);
+                    }
+                    SDL_RenderSetClipRect(renderer, nullptr);
+                    const int dotsWidth = total * 10 + std::max(0, total - 1) * 5;
+                    for (int i = 0; i < total; ++i) {
+                        const int dx = px + (pw - dotsWidth) / 2 + i * 15;
+                        fillRoundedRect(renderer, dx, py + 220, i == selectedNotification ? 20 : 10, 7, 4,
+                                        i == selectedNotification ? theme.focusBorder : theme.cardBorder, sheetAlpha);
                     }
                 }
             }

@@ -65,7 +65,7 @@ public:
     int selectedWifi = 0;
     bool factoryResetConfirm = false;
     bool softwareGuideOpen = false;
-    int softwareGuidePage = 0; // 0 = actualización, 1 = notas de versión
+    int softwareGuidePage = 0; // 0 = novedades, 1 = actualizaciones
     int softwareGuideScroll = 0;
     std::string profileName;
     std::string profileAvatarPath;
@@ -553,7 +553,7 @@ public:
         }
         software.options.push_back({"software_commit", "Número de commit", "Identificador de esta compilación", SettingType::Info, false, 0, 0, 0, {}, commit, nullptr});
         software.options.push_back({"software_notes", "Notas de la versión", "Cambios incluidos en Madora Doggy", SettingType::Action, false, 0, 0, 0, {}, "Abrir notas", [this]() {
-            softwareGuidePage = 1; softwareGuideScroll = 0; softwareGuideOpen = true; startChangelogFetch();
+            softwareGuidePage = 0; softwareGuideScroll = 0; softwareGuideOpen = true; startChangelogFetch();
         }});
         categories.push_back(std::move(software));
 
@@ -617,7 +617,7 @@ public:
             }
             if (act == NavAction::Left || act == NavAction::Right) {
                 softwareGuidePage = 1 - softwareGuidePage; softwareGuideScroll = 0;
-                if (softwareGuidePage == 1) startChangelogFetch();
+                if (softwareGuidePage == 0) startChangelogFetch();
                 audio.play("move"); return true;
             }
             if (act == NavAction::Up || act == NavAction::Down) {
@@ -626,7 +626,7 @@ public:
                 softwareGuideScroll = std::max(0, std::min(maxScroll, softwareGuideScroll + (act == NavAction::Down ? 1 : -1)));
                 audio.play("move"); return true;
             }
-            if (act == NavAction::Y && softwareGuidePage == 0) {
+            if (act == NavAction::Y && softwareGuidePage == 1) {
                 softwareGuideOpen = false; audio.play("select");
                 if (onUpdateMadora) onUpdateMadora();
                 return true;
@@ -755,19 +755,11 @@ public:
         MadoraDesignEngine::drawBackground(r, th);
         int offsetY = static_cast<int>(anim.lift());
 
-        // Match the Doggy demo header: small wordmark, search, and compact
-        // system status. Keep the controls on the same 8 px rhythm as Home.
-        SDL_Texture* wordmark = texCache.get(r, assetsRoot + "/icons/madora_wordmark_light.png");
-        if (!wordmark) wordmark = texCache.get(r, assetsRoot + "/boot/madora-doggy-wordmark.png");
-        if (wordmark) {
-            SDL_SetTextureAlphaMod(wordmark, static_cast<Uint8>(255.0f * a));
-            SDL_Rect logoDst{20, 7 + offsetY, 104, 18};
-            SDL_RenderCopy(r, wordmark, nullptr, &logoDst);
-            SDL_SetTextureAlphaMod(wordmark, 255);
-        } else drawText(r, fontMd, "madora", 20, 8 + offsetY, th.textPrimary, true, false, a);
-        drawText(r, fontMd, "Ajustes", 140, 8 + offsetY, th.textPrimary, true, false, a);
+        // The Madora wordmark belongs on Home only. Settings starts with its
+        // own title and keeps the search field directly beside it.
+        drawText(r, fontMd, "Ajustes", 20, 8 + offsetY, th.textPrimary, true, false, a);
 
-        int sx = 224, sy = offsetY, sw = 208, sh = Grid640x480::HeaderHeight;
+        int sx = 112, sy = offsetY, sw = 320, sh = Grid640x480::HeaderHeight;
         MadoraDesignEngine::drawGridPanel(r, sx, sy, sw, sh, 16, false, th, a);
         std::string searchTxt = searchQuery.empty() ? "Buscar ajustes..." : searchQuery;
         drawMaterialIcon(r, iconFont, "search", sx + 16, sy + 16, th.textMuted, a, 17);
@@ -782,8 +774,7 @@ public:
         const int lw = 192, lh = 480 - motion::SettingsTop;
         const int rx = 200, ry = ly;
         const int rw = 440;
-        fillRoundedRect(r, lx, ly, lw, lh, 0, th.cardBg, a * 0.42f);
-        drawText(r, fontMd, "Ajustes", lx + 16, ly + 16, th.textPrimary, false, false, a);
+        fillRoundedRect(r, lx, ly, lw, lh, 0, th.cardBg, a * 0.32f);
         const int catVisible = 7;
         const int catStart = std::max(0, static_cast<int>(std::floor(categoryScroll)) - 1);
         const SDL_Rect catClip{lx + 8, ly + 48, lw - 16, 280};
@@ -862,42 +853,51 @@ public:
         }
 
         if (softwareGuideOpen) {
-            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.82f * a);
-            const int mx = 12, my = 8, mw = 616, mh = 464;
-            MadoraDesignEngine::drawPanel(r, mx, my, mw, mh, 24, true, th, a);
-            const std::string title = softwareGuidePage == 0 ? "Software" : "Notas de la versión";
-            drawText(r, fontMd, title, mx + 24, my + 16, th.textPrimary, false, false, a);
-            drawText(r, fontSm, softwareGuidePage == 0 ? "Madora Doggy" : "Cambios incluidos en esta versión", mx + 24, my + 44, th.textMuted, false, false, a);
-            if (softwareGuidePage == 1) {
-                std::ifstream versionFile(assetsRoot + "/release-logos/current-version.txt");
-                std::string version = "1";
-                if (versionFile.is_open()) { std::string loaded; if (std::getline(versionFile, loaded) && !loaded.empty()) version = loaded; }
-                SDL_Texture* logo = texCache.get(r, assetsRoot + "/release-logos/v" + version + ".png");
-                if (logo) { SDL_Rect logoDst{mx + mw - 94, my + 42, 70, 70}; SDL_RenderCopy(r, logo, nullptr, &logoDst); }
-                drawText(r, fontSm, "Actualización " + version, mx + mw - 130, my + 116, th.textMuted, true, true, a);
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.98f * a);
+            const int mx = 20, my = 12, mw = 600;
+            drawText(r, fontLg, "Software", mx, my + 2, th.textPrimary, false, false, a);
+            drawText(r, fontSm, "Madora Doggy", mx, my + 34, th.textMuted, false, false, a);
+            const int tabY = my + 4;
+            MadoraDesignEngine::drawPanel(r, 330, tabY, 270, 38, 19, false, th, a);
+            const int tabX = softwareGuidePage == 0 ? 333 : 466;
+            MadoraDesignEngine::drawPanel(r, tabX, tabY + 3, 131, 32, 16, true, th, a, th.focusBorder);
+            drawText(r, fontSm, "Novedades", 398, tabY + 13, softwareGuidePage == 0 ? th.textPrimary : th.textMuted, true, true, a);
+            drawText(r, fontSm, "Actualizaciones", 532, tabY + 13, softwareGuidePage == 1 ? th.textPrimary : th.textMuted, true, true, a);
+            fillRoundedRect(r, mx, 68, mw, 1, 0, th.cardBorder, a * 0.6f);
+
+            std::ifstream versionFile(assetsRoot + "/release-logos/current-version.txt");
+            std::string version = "1";
+            if (versionFile.is_open()) { std::string loaded; if (std::getline(versionFile, loaded) && !loaded.empty()) version = loaded; }
+            SDL_Texture* releaseLogo = texCache.get(r, assetsRoot + "/release-logos/v" + version + ".png");
+            if (releaseLogo) { SDL_Rect logoDst{mx + mw - 76, 82, 56, 56}; SDL_RenderCopy(r, releaseLogo, nullptr, &logoDst); }
+
+            if (softwareGuidePage == 0) {
+                MadoraDesignEngine::drawPanel(r, mx, 82, mw, 82, 18, false, th, a, th.cardBg);
+                drawText(r, fontMd, "Madora Doggy", mx + 18, 98, th.textPrimary, false, false, a);
+                drawText(r, fontSm, "Novedades y cambios de esta versión", mx + 18, 128, th.textMuted, false, false, a);
+                const auto lines = softwareGuideLines(1);
+                const int visible = 7;
+                const int first = std::max(0, std::min(softwareGuideScroll, std::max(0, static_cast<int>(lines.size()) - visible)));
+                for (int row = 0; row < visible && first + row < static_cast<int>(lines.size()); ++row) {
+                    const int y = 180 + row * 34;
+                    fillRoundedRect(r, mx, y, mw, 30, 10, th.cardBg, a * 0.58f);
+                    drawTextWrapped(r, fontSm, lines[first + row], mx + 14, y + 7, mw - 28, 1, th.textPrimary, a);
+                }
+                if (!changelogFetchComplete.load()) drawText(r, fontSm, "Cargando notas de GitHub…", mx + 4, 174, th.textMuted, false, false, a);
+            } else {
+                MadoraDesignEngine::drawPanel(r, mx, 82, mw, 104, 18, false, th, a, th.cardBg);
+                drawText(r, fontMd, "Buscar actualizaciones", mx + 18, 98, th.textPrimary, false, false, a);
+                drawText(r, fontSm, "Versión actual: Madora Doggy", mx + 18, 130, th.textMuted, false, false, a);
+                drawText(r, fontSm, "Commit: " + softwareCommitText, mx + 18, 154, th.textMuted, false, false, a);
+                const auto lines = softwareGuideLines(0);
+                const int visible = 5;
+                const int first = std::max(0, std::min(softwareGuideScroll, std::max(0, static_cast<int>(lines.size()) - visible)));
+                for (int row = 0; row < visible && first + row < static_cast<int>(lines.size()); ++row) {
+                    const int y = 204 + row * 32;
+                    drawTextWrapped(r, fontSm, lines[first + row], mx + 4, y, mw - 8, 1, th.textPrimary, a);
+                }
             }
-            drawTextRight(r, fontSm, "← / → ver guía y changelog", mx + mw - 24, my + 20, th.textMuted, a);
-            const auto lines = softwareGuideLines(softwareGuidePage);
-            const int visibleLineCount = 8;
-            const int first = std::max(0, std::min(softwareGuideScroll, std::max(0, static_cast<int>(lines.size()) - visibleLineCount)));
-            for (int row = 0; row < visibleLineCount && first + row < static_cast<int>(lines.size()); ++row) {
-                const int y = my + 112 + row * 34;
-                if ((first + row) == softwareGuideScroll)
-                    MadoraDesignEngine::drawPanel(r, mx + 14, y - 3, mw - 28, 31, 12, true, th, a,
-                                          {th.cardBg.r, th.cardBg.g, th.cardBg.b, 150});
-                drawTextWrapped(r, fontSm, lines[first + row], mx + 26, y + 2, mw - 52, 2,
-                                (lines[first + row].size() < 38 ? th.focusBorder : th.textPrimary), a);
-            }
-            if (softwareGuidePage == 1 && !changelogFetchComplete.load()) {
-                drawTextRight(r, fontSm, "Cargando CHANGELOG de GitHub…", mx + mw - 24, my + 108, th.textMuted, a);
-            }
-            if (lines.size() > visibleLineCount) {
-                drawTextRight(r, fontSm, std::to_string(first + 1) + "–" + std::to_string(std::min(first + visibleLineCount, static_cast<int>(lines.size()))) + " / " + std::to_string(lines.size()), mx + mw - 20, my + mh - 48, th.textMuted, a);
-            }
-            const std::string footer = softwareGuidePage == 0
-                ? "↑ / ↓ leer   ·   Y descargar e instalar   ·   B cerrar"
-                : "↑ / ↓ leer   ·   ← / → cambiar sección   ·   B cerrar";
-            drawText(r, fontSm, footer, mx + mw / 2, my + mh - 20, th.textPrimary, true, true, a);
+            drawText(r, fontSm, softwareGuidePage == 1 ? "Y Buscar / instalar · ← → Cambiar sección · B Volver" : "↑ ↓ Leer notas · ← → Cambiar sección · B Volver", mx, 446, th.textMuted, false, false, a);
         }
         if (a < 0.999f)
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, (1.0f - a) * 0.72f);
