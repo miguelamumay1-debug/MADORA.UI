@@ -2697,12 +2697,13 @@ int main(int argc, char* argv[]) {
                         else if (res < 0 && errno == ECHILD)
                             leaderExited = true;
                     }
-                    // Refresh detached PortMaster/game descendants often enough
-                    // that a launcher cannot exit and leave an untracked port
-                    // running behind the Madora lockscreen.
-                    if (++sessionCheckCounter >= 10) {
+                    // Normal monitoring only needs the process/session tree.
+                    // Tagged-environment discovery reads /proc/*/environ for
+                    // every process and is reserved for suspend/close actions;
+                    // doing it 12 times per second competes with port rendering.
+                    if (++sessionCheckCounter >= 30) {
                         sessionCheckCounter = 0;
-                        if (!SessionManager::isSessionAlive(gameGroup, true)) {
+                        if (!SessionManager::isSessionAlive(gameGroup)) {
                             SessionManager::logEvent(cfg.romsRoot, "EXIT_SELF", "Game exited normally title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
                             selfExited = true;
                             break;

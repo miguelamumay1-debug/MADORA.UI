@@ -272,6 +272,7 @@
 - Ajustes a pantalla completa, sin tarjetas exteriores y con una cabecera legible sobre las opciones desplazables.
 - El avatar se muestra en la configuración de la cuenta, no en la cabecera general de Ajustes.
 - El fondo de bloqueo se reduce a cuadros de 320×240 para bajar el coste de memoria y renderizado.
+- El seguimiento normal de juegos reduce las lecturas de `/proc`; el rastreo ampliado de procesos desacoplados se reserva para suspender o cerrar.
 
 ## Corrección de errores
 - El acceso a la comprobación de actualizaciones desde una notificación abre ahora la sección Software.
