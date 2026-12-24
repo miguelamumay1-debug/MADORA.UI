@@ -155,6 +155,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "language") cfg.language = (v == "English") ? "English" : "Español";
             else if (k == "accentIdx") cfg.accentIdx = std::max(0, std::min(4, std::stoi(v)));
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
+            else if (k == "homeLayout") cfg.homeLayout = std::max(0, std::min(2, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;
             else if (k == "lockscreenWallpaper") cfg.lockscreenWallpaperPath = v;
             else if (k == "lockscreenDistortion") cfg.lockscreenDistortion = std::max(0, std::min(3, std::stoi(v)));
@@ -208,6 +209,7 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "language=" << cfg.language << "\n";
     f << "accentIdx=" << cfg.accentIdx << "\n";
     f << "bgStyleIdx=" << cfg.bgStyleIdx << "\n";
+    f << "homeLayout=" << cfg.homeLayout << "\n";
     f << "wallpaper=" << cfg.wallpaperPath << "\n";
     f << "lockscreenWallpaper=" << cfg.lockscreenWallpaperPath << "\n";
     f << "lockscreenDistortion=" << cfg.lockscreenDistortion << "\n";
@@ -1335,6 +1337,11 @@ int main(int argc, char* argv[]) {
         filesView.openLockScreenWallpaper(cfg.romsRoot);
         state = ScreenState::Files;
     };
+    settings.onOpenWallpaper = [&]() {
+        settings.anim.close();
+        filesView.open(cfg.romsRoot);
+        state = ScreenState::Files;
+    };
     settings.onOpenSetIcon = [&]() {
         auto visible = home.filteredItems(allItems, cfg.pinnedIds, cfg.recentIds);
         if (home.selectedIdx < 0 || home.selectedIdx >= static_cast<int>(visible.size()) || visible[home.selectedIdx].id == "apps_drawer") {
@@ -1442,7 +1449,12 @@ int main(int argc, char* argv[]) {
     filesView.onSetWallpaper = [&](const std::string& img) {
         cfg.wallpaperPath = img;
         persistNow();
-        showToast("Wallpaper saved!");
+        filesView.anim.close();
+        state = ScreenState::Settings;
+        settings.buildCategories(cfg, audio, cfg.romsRoot);
+        settings.openCategory("ui");
+        settings.anim.open();
+        showToast("Fondo de pantalla guardado");
     };
     filesView.onSetAvatar = [&](const std::string& img) {
         cfg.avatarPath = img;
@@ -2385,6 +2397,7 @@ int main(int argc, char* argv[]) {
                         audio.play("move");
                         break;
                     case NavAction::Down:
+                        if (cfg.homeLayout == 1 && home.filter == HomeFilter::Home && count > 0 && home.dockIdx == -1) { home.selectedIdx = std::min(count - 1, home.selectedIdx + 3); home.ensureVisible(home.selectedIdx, count); audio.play("move"); break; }
                         if (home.profileFocus) {
                             home.profileFocus = 0;
                         } else if (home.dockIdx == -1 && home.filterFocus >= 0) {
@@ -2396,6 +2409,7 @@ int main(int argc, char* argv[]) {
                         audio.play("move");
                         break;
                     case NavAction::Up:
+                        if (cfg.homeLayout == 1 && home.filter == HomeFilter::Home && count > 0 && home.dockIdx == -1) { home.selectedIdx = std::max(0, home.selectedIdx - 3); home.ensureVisible(home.selectedIdx, count); audio.play("move"); break; }
                         if (home.filterFocus >= 0) {
                             home.filterFocus = -1;
                             home.dockIdx = -1;
@@ -3062,12 +3076,12 @@ int main(int argc, char* argv[]) {
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
-            if (state == ScreenState::Home || (state == ScreenState::ReturningFadeIn && returnTargetState == ScreenState::Home)) {
+            if (cfg.homeLayout == 0 && (state == ScreenState::Home || (state == ScreenState::ReturningFadeIn && returnTargetState == ScreenState::Home))) {
                 home.renderDynamicBackground(renderer, texCache, theme);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.45f);
             }
             if (state != ScreenState::AppsDrawer) {
-                home.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle, cfg.recentIds, cfg.avatarPath);
+                home.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, allItems, assetsRoot, cfg.pinnedIds, suspendedTitle, cfg.recentIds, cfg.avatarPath, cfg.homeLayout);
             }
             if (state == ScreenState::AppsDrawer || (state == ScreenState::Home && subPopup.active && subPopupIsDrawer)) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;

@@ -115,6 +115,7 @@ struct MadoraConfig {
     bool darkMode = true;
     int accentIdx = 0;
     int bgStyleIdx = 0;
+    int homeLayout = 0; // Dynamic, Wii grid, list
     std::string wallpaperPath;
     std::string lockscreenWallpaperPath;
     int lockscreenDistortion = 0;

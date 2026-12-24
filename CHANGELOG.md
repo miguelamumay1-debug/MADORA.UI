@@ -1,5 +1,11 @@
 # Madora Doggy
 
+## Personalización de Inicio
+
+- Ajustes con colores vinculados al modo claro u oscuro y desplazamiento más rápido.
+- Temas de Inicio Dinámico, Cuadrícula Wii y LITE, guardados por usuario.
+- Selector de fondo de pantalla desde Personalización.
+
 ## Ajustes deslizantes
 
 - Panel horizontal de categorías, tarjetas de 54 px y confirmación de apagado y reinicio.

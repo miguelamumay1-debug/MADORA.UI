@@ -28,7 +28,7 @@ namespace madora {
 class SettingsView {
 public:
     PopupTransition anim;
-    SettingsView() { anim.duration = 0.65f; }
+    SettingsView() { anim.duration = 0.22f; }
     std::vector<SettingCategory> categories;
     int selectedCat = 0;
     int selectedOpt = 0;
@@ -53,9 +53,9 @@ public:
             selectionVelocity = 0.0f;
         }
         categoryEnterTime = std::min(1.0f, categoryEnterTime + std::max(0.0f, dt) * 5.0f);
-        const float k = 1.0f - std::exp(-24.0f * std::max(0.0f, dt));
+        const float k = 1.0f - std::exp(-42.0f * std::max(0.0f, dt));
         const float step = std::min(0.05f, std::max(0.0f, dt));
-        categoryVelocity += (210.0f * (selectedCat - categoryPosition) - 17.0f * categoryVelocity) * step;
+        categoryVelocity += (520.0f * (selectedCat - categoryPosition) - 35.0f * categoryVelocity) * step;
         categoryPosition += categoryVelocity * step;
         categoryScroll += (std::max(0.0f, categoryPosition - 1.5f) - categoryScroll) * k;
         optionScroll += (std::max(0, selectedOpt - 3) - optionScroll) * k;
@@ -63,7 +63,7 @@ public:
         selectionAccumulator += std::min(0.05f, std::max(0.0f, dt));
         while (selectionAccumulator >= fixedStep) {
             const float error = selectedOpt * 62.0f - selectionY;
-            selectionVelocity += (380.0f * error - 28.0f * selectionVelocity) * fixedStep;
+            selectionVelocity += (750.0f * error - 44.0f * selectionVelocity) * fixedStep;
             selectionY += selectionVelocity * fixedStep;
             selectionAccumulator -= fixedStep;
         }
@@ -101,6 +101,7 @@ public:
     std::function<void()> onOpenSetAvatar;
     std::function<void()> onOpenRenameProfile;
     std::function<void()> onOpenLockScreenWallpaper;
+    std::function<void()> onOpenWallpaper;
     std::function<void()> onConfigureLockPin;
     std::function<void()> onRemoveLockPin;
     std::function<void()> onOpenSetIcon;
@@ -182,11 +183,13 @@ public:
                 cfg.accentIdx = optionIntValue("accent_col");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
-        ui.options.push_back({"bg_style", "Fondo", "Estilo del fondo de pantalla", SettingType::Cycle, false, cfg.bgStyleIdx, 0, 0,
-            {"Cielo", "Puro", "Menta", "Atardecer"}, "", [&cfg, this]() {
-                cfg.bgStyleIdx = optionIntValue("bg_style");
+        ui.options.push_back({"home_layout", "Tema de visualización", "Diseño de la pantalla de inicio", SettingType::Cycle, false, cfg.homeLayout, 0, 0,
+            {"Dinámico", "Cuadrícula Wii", "LITE"}, "", [&cfg, this]() {
+                cfg.homeLayout = optionIntValue("home_layout");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
+        ui.options.push_back({"wallpaper", "Fondo de pantalla", "Elegir una imagen para la interfaz", SettingType::Action, false, 0, 0, 0, {}, cfg.wallpaperPath.empty() ? "Predeterminado" : "Personalizado",
+            [this]() { if (onOpenWallpaper) onOpenWallpaper(); }});
         ui.options.push_back({"clear_wp", "Quitar fondo", "Volver al fondo de Madora", SettingType::Action, false, 0, 0, 0, {}, "",
             [&cfg, this]() {
                 cfg.wallpaperPath.clear();
@@ -788,12 +791,12 @@ public:
         const float progress = std::max(0.0f, std::min(1.0f, anim.progress));
         const float slide = 1.0f - std::pow(1.0f - progress, 3.0f);
         const int offsetY = static_cast<int>((1.0f - slide) * 470.0f);
-        const SDL_Color panel{24, 27, 35, 255};
-        const SDL_Color accent{157, 177, 255, 255};
-        const SDL_Color muted{139, 146, 167, 255};
-        const SDL_Color text{238, 241, 251, 255};
+        const SDL_Color panel = th.cardBg;
+        const SDL_Color accent = th.focusBorder;
+        const SDL_Color muted = th.textMuted;
+        const SDL_Color text = th.textPrimary;
         const SDL_Color white{255, 255, 255, 255};
-        fillRoundedRect(r, 0, 0, 640, 480, 0, SDL_Color{16,18,23,255}, a);
+        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, a);
         fillRoundedRect(r, 10, 10 + offsetY, 620, 460, 30, panel, a);
         drawText(r, fontLg, "Ajustes", 30, 24 + offsetY, text, false, false, a);
         drawText(r, fontSm, "madora", 552, 32 + offsetY, muted, false, false, a);
@@ -810,9 +813,9 @@ public:
             if (x + pillW < 22 || x > 618) continue;
             const bool active = i == selectedCat;
             fillRoundedRect(r, x, 66 + offsetY, pillW, 36, 18,
-                            active ? accent : SDL_Color{39,43,54,255}, a);
+                            active ? accent : th.cardSurface, a);
             drawTextWrapped(r, fontSm, categories[i].title, x + 10, 75 + offsetY,
-                            pillW - 20, 1, active ? panel : muted, a);
+                            pillW - 20, 1, active ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : muted, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontMd, category.title, 30, 114 + offsetY, text, false, false, a);
@@ -823,7 +826,7 @@ public:
             const int y = 146 + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
             if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
             const float enter = std::max(0.0f, std::min(1.0f, std::min(anim.alpha() * 1.5f, categoryEnterTime * 2.0f) - i * 0.07f));
-            fillRoundedRect(r, 30, y, 580, 54, 22, SDL_Color{34,38,49,255}, a * enter);
+            fillRoundedRect(r, 30, y, 580, 54, 22, th.cardSurface, a * enter);
             drawTextWrapped(r, fontMd, opts[i].label, 46, y + 5, 360, 1, text, a * enter);
             drawTextWrapped(r, fontSm, opts[i].description, 46, y + 30, 365, 1, muted, a * enter);
             const auto& opt = opts[i];
@@ -845,7 +848,7 @@ public:
         }
         if (inOptionsPane && !opts.empty()) {
             const int y = 146 + offsetY + static_cast<int>(std::lround(selectionY - optionScroll * 62.0f));
-            MadoraDesignEngine::drawOutline(r, 30, y, 580, 54, 22, white, a);
+            MadoraDesignEngine::drawOutline(r, 30, y, 580, 54, 22, th.darkMode ? white : accent, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontSm, "B Volver     L1 / R1 Categoría     A Elegir", 30, 444 + offsetY, muted, false, false, a);

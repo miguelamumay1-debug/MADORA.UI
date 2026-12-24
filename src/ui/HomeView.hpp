@@ -403,8 +403,38 @@ public:
                 const std::vector<std::string>& pinnedIds,
                 const std::string& suspendedTitle = "",
                 const std::vector<std::string>& recentIds = {},
-                const std::string& activeAvatarPath = "") {
+                const std::string& activeAvatarPath = "", int layout = 0) {
         auto items = filteredItems(allItems, pinnedIds, recentIds);
+        if (layout != 0 && filter == HomeFilter::Home) {
+            const int count = static_cast<int>(items.size());
+            const int selected = count ? std::max(0, std::min(selectedIdx, count - 1)) : 0;
+            if (layout == 2) {
+                drawText(r, fontLg, "Biblioteca", 20, 68, th.textPrimary);
+                const int first = std::max(0, selected - 5);
+                for (int i = first; i < count && i < first + 7; ++i) {
+                    const int y = 110 + (i - first) * 44;
+                    if (i == selected) fillRoundedRect(r, 16, y, 608, 38, 19, th.focusBorder);
+                    const SDL_Color fg = i == selected ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : th.textPrimary;
+                    drawTextWrapped(r, fontMd, items[i].title, 32, y + 8, 410, 1, fg);
+                    drawTextRight(r, fontSm, items[i].subtitle, 600, y + 10, fg);
+                }
+            } else if (count) {
+                drawText(r, fontLg, "Inicio", 20, 64, th.textPrimary);
+                const int first = (selected / 6) * 6;
+                for (int n = 0; n < 6 && first + n < count; ++n) {
+                    const auto& item = items[first + n];
+                    const int x = 16 + (n % 3) * 204, y = 106 + (n / 3) * 150;
+                    MadoraDesignEngine::drawPanel(r, x, y, 196, 142, 24, first + n == selected, th);
+                    SDL_Texture* cover = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.08f, 160);
+                    if (!cover && !item.iconPath.empty()) cover = texCache.getRounded(r, item.iconPath, 0.08f, 160);
+                    if (cover) { SDL_Rect dst{x + 10,y + 8,176,96}; renderTextureFit(r, cover, dst); }
+                    else drawMaterialIcon(r, iconFont, materialIconFor(item), x + 98, y + 56, th.focusBorder, 1.0f, 38);
+                    drawTextWrapped(r, fontSm, item.title, x + 12, y + 112, 172, 1, th.textPrimary);
+                }
+            } else drawText(r, fontMd, "Tu biblioteca aparecerá aquí", 20, 110, th.textMuted);
+            drawText(r, fontSm, "L1 / R1 Cambiar sección     A Iniciar     Ajustes en el menú", 20, 446, th.textMuted);
+            return;
+        }
         (void)assetsRoot;
         const int first = std::max(0, std::min(selectedIdx, static_cast<int>(items.size()) - 1));
         auto fitText = [](TTF_Font* font, const std::string& source, int maxWidth) {
