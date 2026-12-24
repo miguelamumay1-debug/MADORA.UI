@@ -775,9 +775,12 @@ public:
         for (int i = catStart; i < static_cast<int>(categories.size()) && i <= catStart + catVisible + 2; ++i) {
             const int y = ly + 56 + static_cast<int>(std::lround((i - categoryScroll) * motion::SettingsCategoryStep));
             const bool selected = i == selectedCat;
-            if (selected) fillRoundedRect(r, lx + 8, y + 4, lw - 16, 32, 16, th.focusBorder, a);
+            if (selected) {
+                fillRoundedRect(r, lx + 8, y + 4, lw - 16, 32, 12, th.cardBg, a);
+                fillRoundedRect(r, lx + 8, y + 8, 4, 24, 2, th.focusBorder, a);
+            }
             drawTextWrapped(r, fontSm, categories[i].title, lx + 16, y + 10, lw - 32, 1,
-                            selected ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : th.textPrimary, a);
+                            selected ? th.textPrimary : th.textMuted, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontSm, profileName.empty() ? "Jugador 1" : profileName, lx + 16, ly + lh - 28, th.textMuted, false, false, a);
@@ -802,7 +805,8 @@ public:
         SDL_RenderSetClipRect(r, &optionClip);
         if (inOptionsPane && !opts.empty()) {
             const int focusY = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround(selectionY - optionScroll * motion::SettingsOptionStep));
-            MadoraDesignEngine::drawPanel(r, rx, focusY, rw, 40, 0, true, th, a);
+            fillRoundedRect(r, rx + 4, focusY, rw - 8, 40, 12, th.cardBg, a);
+            fillRoundedRect(r, rx + 4, focusY + 8, 4, 24, 2, th.focusBorder, a);
         }
         for (int i = firstOpt; i < static_cast<int>(opts.size()) && i <= firstOpt + visibleRows + 2; ++i) {
             const int x = rx, y = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround((i - optionScroll) * motion::SettingsOptionStep));

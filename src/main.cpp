@@ -1927,7 +1927,14 @@ int main(int argc, char* argv[]) {
                         if (suspendedPid > 0) {
                             const pid_t oldGameGroup = suspendedPid;
                             SessionManager::logEvent(cfg.romsRoot, "TERMINATE", "Closing suspended title=\"" + suspendedTitle + "\" session=" + std::to_string(oldGameGroup));
-                            if (!SessionManager::terminateSession(oldGameGroup)) {
+                            bool terminated = SessionManager::terminateSession(oldGameGroup);
+                            std::string closingId = suspendedId;
+                            std::transform(closingId.begin(), closingId.end(), closingId.begin(), [](unsigned char c) {
+                                return static_cast<char>(std::tolower(c));
+                            });
+                            if (terminated && closingId == "port_audiofilus")
+                                terminated = SessionManager::terminateCommand("audiofilusd");
+                            if (!terminated) {
                                 SessionManager::logEvent(cfg.romsRoot, "ERROR", "Failed to terminate session=" + std::to_string(oldGameGroup));
                                 audio.play("error");
                                 showToast("No se pudo cerrar el juego anterior");
@@ -2671,7 +2678,10 @@ int main(int argc, char* argv[]) {
                     if (supInput.pollForceCloseTrigger()) {
                         fnSuspendPressedAt = 0;
                         SessionManager::logEvent(cfg.romsRoot, "FORCE_CLOSE", "FN+START pressed; terminating title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
-                        if (SessionManager::terminateSession(gameGroup)) {
+                        bool terminated = SessionManager::terminateSession(gameGroup);
+                        if (terminated && audiofilusSession)
+                            terminated = SessionManager::terminateCommand("audiofilusd");
+                        if (terminated) {
                             selfExited = true;
                             break;
                         }

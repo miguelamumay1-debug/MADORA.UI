@@ -6,6 +6,8 @@
 - FN y el botón de encendido suspenden la interfaz del port de forma coherente; el botón de encendido también inicia la suspensión del dispositivo y vuelve a la pantalla de bloqueo al reanudar.
 - Quita la barra de búsqueda de Ajustes y deja el encabezado con el título y los indicadores del sistema.
 - Muestra avisos en una píldora animada y enseña el volumen en un control vertical deslizante a la derecha al usar los botones de volumen.
+- Refuerza el contraste y la lectura de las categorías y opciones seleccionadas en Ajustes.
+- Al cerrar Audiofilus de forma explícita, detiene también su servicio de audio aunque haya quedado independiente de la sesión de su interfaz.
 
 ## Ajustes, Software y paneles
 

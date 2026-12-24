@@ -216,6 +216,41 @@ public:
         return command.find(loweredMarker) != std::string::npos;
     }
 
+    static bool terminateCommand(const std::string& marker) {
+        if (marker.empty()) return true;
+        auto collect = [&]() {
+            std::vector<SessionProcInfo> matches;
+            for (const auto& process : scanAllProcs()) {
+                if (process.pid != getpid() && isLiveState(process.state) &&
+                    processCommandContains(process.pid, marker)) matches.push_back(process);
+            }
+            return matches;
+        };
+        auto stillAlive = [&](const SessionProcInfo& target) {
+            for (const auto& process : scanAllProcs()) {
+                if (process.pid == target.pid && process.startTime == target.startTime &&
+                    isLiveState(process.state) && processCommandContains(process.pid, marker)) return true;
+            }
+            return false;
+        };
+        auto matches = collect();
+        for (const auto& process : matches) kill(process.pid, SIGSTOP);
+        for (const auto& process : matches) kill(process.pid, SIGCONT);
+        for (const auto& process : matches) kill(process.pid, SIGTERM);
+        for (int attempt = 0; attempt < 40; ++attempt) {
+            const bool alive = std::any_of(matches.begin(), matches.end(), stillAlive);
+            if (!alive) return true;
+            usleep(25000);
+        }
+        for (const auto& process : matches) if (stillAlive(process)) kill(process.pid, SIGKILL);
+        for (int attempt = 0; attempt < 40; ++attempt) {
+            const bool alive = std::any_of(matches.begin(), matches.end(), stillAlive);
+            if (!alive) return true;
+            usleep(10000);
+        }
+        return std::none_of(matches.begin(), matches.end(), stillAlive);
+    }
+
     static bool isSessionAlive(pid_t sessionId, bool includeTagged = false) {
         for (const auto& p : listSessionTree(sessionId, includeTagged)) {
             if (isLiveState(p.state)) return true;
