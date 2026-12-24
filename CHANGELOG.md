@@ -1,5 +1,11 @@
 # Madora Doggy
 
+## Ajustes deslizantes
+
+- Panel horizontal de categorías, tarjetas de 54 px y confirmación de apagado y reinicio.
+- Selección de núcleos instalados y PPSSPP independiente cuando esté disponible.
+- Prototipo independiente en preview/ajustes.html.
+
 ## Restablecimiento de suspensión
 
 - Recupera el manejo de sesiones de la versión del 22 de diciembre (`ea81432`), con lanzamiento directo, pausa, reanudación y cierre por árbol de procesos.

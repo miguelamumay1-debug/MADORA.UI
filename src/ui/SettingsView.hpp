@@ -28,11 +28,15 @@ namespace madora {
 class SettingsView {
 public:
     PopupTransition anim;
+    SettingsView() { anim.duration = 0.65f; }
     std::vector<SettingCategory> categories;
     int selectedCat = 0;
     int selectedOpt = 0;
     bool inOptionsPane = false;
     bool editingOption = false;
+    float categoryPosition = 0.0f;
+    float categoryVelocity = 0.0f;
+    float categoryEnterTime = 1.0f;
     float categoryScroll = 0.0f;
     float optionScroll = 0.0f;
     int scrollCategory = -1;
@@ -43,17 +47,22 @@ public:
         if (!anim.active) return;
         if (scrollCategory != selectedCat) {
             scrollCategory = selectedCat;
+            categoryEnterTime = 0.0f;
             optionScroll = 0.0f;
-            selectionY = selectedOpt * motion::SettingsOptionStep;
+            selectionY = selectedOpt * 62.0f;
             selectionVelocity = 0.0f;
         }
+        categoryEnterTime = std::min(1.0f, categoryEnterTime + std::max(0.0f, dt) * 5.0f);
         const float k = 1.0f - std::exp(-24.0f * std::max(0.0f, dt));
-        categoryScroll += (std::max(0, selectedCat - 6) - categoryScroll) * k;
-        optionScroll += (std::max(0, selectedOpt - 5) - optionScroll) * k;
+        const float step = std::min(0.05f, std::max(0.0f, dt));
+        categoryVelocity += (210.0f * (selectedCat - categoryPosition) - 17.0f * categoryVelocity) * step;
+        categoryPosition += categoryVelocity * step;
+        categoryScroll += (std::max(0.0f, categoryPosition - 1.5f) - categoryScroll) * k;
+        optionScroll += (std::max(0, selectedOpt - 3) - optionScroll) * k;
         constexpr float fixedStep = 1.0f / 240.0f;
         selectionAccumulator += std::min(0.05f, std::max(0.0f, dt));
         while (selectionAccumulator >= fixedStep) {
-            const float error = selectedOpt * motion::SettingsOptionStep - selectionY;
+            const float error = selectedOpt * 62.0f - selectionY;
             selectionVelocity += (380.0f * error - 28.0f * selectionVelocity) * fixedStep;
             selectionY += selectionVelocity * fixedStep;
             selectionAccumulator -= fixedStep;
@@ -64,6 +73,7 @@ public:
     bool wifiModalOpen = false;
     int selectedWifi = 0;
     bool factoryResetConfirm = false;
+    std::string pendingPowerAction;
     bool softwareGuideOpen = false;
     int softwareGuidePage = 0; // 0 = novedades, 1 = actualizaciones
     int softwareGuideScroll = 0;
@@ -153,6 +163,7 @@ public:
     void buildCategories(MadoraConfig& cfg, AudioManager& audio, const std::string& romsRoot = "/roms") {
         categories.clear();
         selectedCat = 0;
+        categoryPosition = categoryVelocity = 0.0f;
         selectedOpt = 0;
         inOptionsPane = false;
         editingOption = false;
@@ -324,9 +335,9 @@ public:
 
         SettingCategory quit{"quit", "Apagado y ajustes", "Apagar, reiniciar, bloqueo y usuarios", {}};
         quit.options.push_back({"poweroff", "Apagar consola", "Apagar el sistema de forma segura", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }});
+            [this]() { pendingPowerAction = "poweroff"; }});
         quit.options.push_back({"reboot", "Reiniciar consola", "Reiniciar dArkOS", SettingType::Action, false, 0, 0, 0, {}, "",
-            [this]() { if (onRebootAnim) onRebootAnim(); else SystemBackend::rebootSystem(); }});
+            [this]() { pendingPowerAction = "reboot"; }});
         quit.options.push_back({"suspend_system", "Suspender consola", "Poner el sistema en reposo", SettingType::Action, false, 0, 0, 0, {}, "",
             [this]() { if (onSuspendAnim) onSuspendAnim(); }});
         quit.options.push_back({"lock", "Bloquear pantalla", "Mostrar la pantalla de bloqueo", SettingType::Action, false, 0, 0, 0, {}, "",
@@ -449,14 +460,14 @@ public:
             std::vector<std::string> choices{"Predeterminado de dArkOS"};
             std::vector<std::string> coreValues{"default"};
             for (const auto& core : coreFiles) {
-                if (coreMatchesSystem(system.folder, core) && core != system.retroarchCore) {
+                if (coreMatchesSystem(system.folder, core)) {
                     choices.push_back(core.substr(0, core.find("_libretro")));
                     coreValues.push_back("core:" + core);
                 }
             }
-            if (!system.retroarchCore.empty() && std::find(coreValues.begin(), coreValues.end(), system.retroarchCore) == coreValues.end()) {
-                choices.push_back(system.retroarchCore.substr(0, system.retroarchCore.find("_libretro")));
-                coreValues.push_back("core:" + system.retroarchCore);
+            if (system.folder == "psp" && !EmulatorManager::findPpssppLauncher().empty()) {
+                choices.push_back("PPSSPP independiente");
+                coreValues.push_back("ppsspp");
             }
             if (system.folder == "nds" && !EmulatorManager::findDrasticLauncher().empty()) {
                 choices.push_back("Drastic");
@@ -470,6 +481,12 @@ public:
             const std::string id = "emulator_" + system.folder;
             emulators.options.push_back({id, system.displayName, "Emulador para este sistema", SettingType::Cycle, false, initial, 0, 0, choices, "", [&cfg, this, id, coreValues]() {
                 const int idx = std::max(0, std::min(optionIntValue(id), static_cast<int>(coreValues.size()) - 1));
+                const std::string value = coreValues[idx];
+                const bool available = value == "default" ||
+                    (value == "drastic" && !EmulatorManager::findDrasticLauncher().empty()) ||
+                    (value == "ppsspp" && !EmulatorManager::findPpssppLauncher().empty()) ||
+                    (value.rfind("core:", 0) == 0 && !EmulatorManager::installedCorePath(value.substr(5)).empty());
+                if (!available) return;
                 const std::string prefix = id + "=";
                 cfg.preferences.erase(std::remove_if(cfg.preferences.begin(), cfg.preferences.end(), [&](const std::string& entry) { return entry.rfind(prefix, 0) == 0; }), cfg.preferences.end());
                 cfg.preferences.push_back(prefix + coreValues[idx]);
@@ -633,6 +650,18 @@ public:
             }
             return true;
         }
+        if (!pendingPowerAction.empty()) {
+            if (act == NavAction::A || act == NavAction::B) {
+                const std::string action = pendingPowerAction;
+                pendingPowerAction.clear();
+                audio.play(act == NavAction::A ? "select" : "back");
+                if (act == NavAction::A) {
+                    if (action == "poweroff") { if (onShutdownAnim) onShutdownAnim(); else SystemBackend::shutdownSystem(); }
+                    else { if (onRebootAnim) onRebootAnim(); else SystemBackend::rebootSystem(); }
+                }
+            }
+            return true;
+        }
         if (factoryResetConfirm) {
             if (act == NavAction::A) {
                 factoryResetConfirm = false;
@@ -671,6 +700,13 @@ public:
         }
 
         switch (act) {
+            case NavAction::L1:
+            case NavAction::R1:
+                selectedCat = (selectedCat + (act == NavAction::R1 ? 1 : (int)categories.size() - 1)) % (int)categories.size();
+                selectedOpt = 0;
+                editingOption = false;
+                audio.play("move");
+                return true;
             case NavAction::SearchCombo:
             case NavAction::Y:
                 audio.play("select");
@@ -678,17 +714,17 @@ public:
                 return true;
             case NavAction::Up:
                 if (!inOptionsPane) {
-                    selectedCat = (selectedCat - 1 + (int)categories.size()) % (int)categories.size();
-                    selectedOpt = 0;
+                    anim.close();
+                    return false;
                 } else if (!editingOption) {
-                    selectedOpt = std::max(0, selectedOpt - 1);
+                    if (selectedOpt == 0) inOptionsPane = false;
+                    else --selectedOpt;
                 }
                 audio.play("move");
                 return true;
             case NavAction::Down:
                 if (!inOptionsPane) {
-                    selectedCat = (selectedCat + 1) % (int)categories.size();
-                    selectedOpt = 0;
+                    inOptionsPane = true;
                 } else if (!editingOption) {
                     selectedOpt = std::min(std::max(0, static_cast<int>(categories[selectedCat].options.size()) - 1), selectedOpt + 1);
                 }
@@ -696,24 +732,20 @@ public:
                 return true;
             case NavAction::Right:
                 if (!inOptionsPane) {
-                    inOptionsPane = true;
+                    selectedCat = (selectedCat + 1) % (int)categories.size();
+                    selectedOpt = 0;
                     audio.play("move");
-                } else if (editingOption) {
-                    adjustOption(1, audio);
                 } else {
                     const auto type = categories[selectedCat].options[selectedOpt].type;
-                    if (type == SettingType::Cycle || type == SettingType::Slider) { editingOption = true; adjustOption(1, audio); }
+                    if (type == SettingType::Cycle || type == SettingType::Slider) adjustOption(1, audio);
                 }
                 return true;
             case NavAction::Left:
-                if (inOptionsPane) {
-                    if (editingOption) {
-                        adjustOption(-1, audio);
-                    } else {
-                        inOptionsPane = false;
-                        audio.play("move");
-                    }
-                }
+                if (!inOptionsPane) {
+                    selectedCat = (selectedCat - 1 + (int)categories.size()) % (int)categories.size();
+                    selectedOpt = 0;
+                    audio.play("move");
+                } else adjustOption(-1, audio);
                 return true;
             case NavAction::A:
                 if (!inOptionsPane) {
@@ -753,99 +785,76 @@ public:
         if (!anim.active) return;
         float a = anim.alpha();
         MadoraDesignEngine::drawBackground(r, th);
-        int offsetY = static_cast<int>(anim.lift());
-
-        // Keep Settings clean: no Madora logo and no search field here.
-        drawText(r, fontMd, "Ajustes", 20, 8 + offsetY, th.textPrimary, true, false, a);
-        const int sy = offsetY;
-        drawMaterialIcon(r, iconFont, "notifications", 448, sy + 16, th.textMuted, a, 17);
-        drawMaterialIcon(r, iconFont, "wifi", 480, sy + 16, th.textPrimary, a, 17);
-        drawMaterialIcon(r, iconFont, "battery_full", 512, sy + 16, th.success, a, 18);
-        if (!clockStr.empty()) drawText(r, fontSm, clockStr, 552, sy + 9, th.textPrimary, false, false, a);
-        // Layout shared with the virtual console through MotionSpec.
-        const int lx = 0, ly = motion::SettingsTop + offsetY;
-        const int lw = 192, lh = 480 - motion::SettingsTop;
-        const int rx = 200, ry = ly;
-        const int rw = 440;
-        fillRoundedRect(r, lx, ly, lw, lh, 0, th.cardBg, a * 0.32f);
-        const int catVisible = 7;
-        const int catStart = std::max(0, static_cast<int>(std::floor(categoryScroll)) - 1);
-        const SDL_Rect catClip{lx + 8, ly + 48, lw - 16, 280};
-        SDL_RenderSetClipRect(r, &catClip);
-        for (int i = catStart; i < static_cast<int>(categories.size()) && i <= catStart + catVisible + 2; ++i) {
-            const int y = ly + 56 + static_cast<int>(std::lround((i - categoryScroll) * motion::SettingsCategoryStep));
-            const bool selected = i == selectedCat;
-            fillRoundedRect(r, lx + 8, y + 4, lw - 16, 32, 12, th.cardBg, a * (selected ? 0.92f : 0.28f));
-            if (selected) fillRoundedRect(r, lx + 8, y + 8, 4, 24, 2, th.focusBorder, a);
-            drawTextWrapped(r, fontMd, categories[i].title, lx + 16, y + 10, lw - 32, 1,
-                            selected ? th.textPrimary : th.textMuted, a);
-        }
-        SDL_RenderSetClipRect(r, nullptr);
-        drawText(r, fontSm, profileName.empty() ? "Jugador 1" : profileName, lx + 16, ly + lh - 28, th.textMuted, false, false, a);
+        const float progress = std::max(0.0f, std::min(1.0f, anim.progress));
+        const float slide = 1.0f - std::pow(1.0f - progress, 3.0f);
+        const int offsetY = static_cast<int>((1.0f - slide) * 470.0f);
+        const SDL_Color panel{24, 27, 35, 255};
+        const SDL_Color accent{157, 177, 255, 255};
+        const SDL_Color muted{139, 146, 167, 255};
+        const SDL_Color text{238, 241, 251, 255};
+        const SDL_Color white{255, 255, 255, 255};
+        fillRoundedRect(r, 0, 0, 640, 480, 0, SDL_Color{16,18,23,255}, a);
+        fillRoundedRect(r, 10, 10 + offsetY, 620, 460, 30, panel, a);
+        drawText(r, fontLg, "Ajustes", 30, 24 + offsetY, text, false, false, a);
+        drawText(r, fontSm, "madora", 552, 32 + offsetY, muted, false, false, a);
         if (categories.empty()) return;
         selectedCat = std::max(0, std::min(selectedCat, static_cast<int>(categories.size()) - 1));
         const auto& category = categories[selectedCat];
-        const auto& opts = category.options;
-        // Fixed translucent title shelf stays above the scrolling rows so long
-        // labels remain legible as options move underneath it.
-        fillRoundedRect(r, rx, ry, rw, 76, 0, th.bgTop, a * 0.94f);
-        fillRoundedRect(r, rx, ry + 74, rw, 2, 0, th.cardBorder, a * 0.45f);
-        drawTextWrapped(r, fontLg, category.title, rx + 16, ry + 12, rw - 32, 1, th.textPrimary, a);
-        drawText(r, fontSm, inOptionsPane ? "B Categorías · A Editar" : "A Abrir opciones", rx + 16, ry + 48, th.textMuted, false, false, a);
-        if (category.id == "account") {
-            SDL_Texture* accountAvatar = profileAvatarPath.empty() ? nullptr : texCache.getRounded(r, profileAvatarPath, 0.49f, 96);
-            if (accountAvatar) { SDL_Rect avatarDst{rx + rw - 60, ry + 10, 42, 42}; SDL_RenderCopy(r, accountAvatar, nullptr, &avatarDst); }
-            else { MadoraDesignEngine::drawPanel(r, rx + rw - 56, ry + 8, 40, 40, 20, false, th, a); drawText(r, fontMd, profileName.empty() ? "M" : profileName.substr(0, 1), rx + rw - 36, ry + 28, th.textPrimary, true, true, a); }
-        }
-        const int visibleRows = 6;
-        const int firstOpt = std::max(0, static_cast<int>(std::floor(optionScroll)) - 1);
-        const SDL_Rect optionClip{rx, ry + 76, rw, lh - 76};
-        SDL_RenderSetClipRect(r, &optionClip);
-        if (inOptionsPane && !opts.empty()) {
-            const int focusY = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround(selectionY - optionScroll * motion::SettingsOptionStep));
-            fillRoundedRect(r, rx + 4, focusY, rw - 8, 38, 12, th.cardBg, a * 0.92f);
-            fillRoundedRect(r, rx + 4, focusY + 8, 4, 24, 2, th.focusBorder, a);
-        }
-        for (int i = firstOpt; i < static_cast<int>(opts.size()) && i <= firstOpt + visibleRows + 2; ++i) {
-            const int x = rx, y = offsetY + motion::SettingsOptionY + static_cast<int>(std::lround((i - optionScroll) * motion::SettingsOptionStep));
-            const int width = rw;
-            const bool selected = inOptionsPane && i == selectedOpt;
-            if (!selected) fillRoundedRect(r, x + 4, y + 1, width - 8, 38, 12, th.cardBg, a * 0.25f);
-            drawTextWrapped(r, fontMd, opts[i].label, x + 16, y + 10, width - 184, 1,
-                            selected ? th.textPrimary : th.textMuted, a);
-            const int controlX = x + width - 164;
-            if (opts[i].type == SettingType::Toggle) {
-                const int trackX = x + width - 76;
-                const int trackY = y + 9;
-                fillRoundedRect(r, trackX, trackY, 36, 20, 10,
-                                opts[i].boolVal ? th.focusBorder : th.cardBorder, a);
-                fillRoundedRect(r, trackX + (opts[i].boolVal ? 18 : 2), trackY + 2, 16, 16, 8,
-                                th.bgTop, a);
-                drawTextRight(r, fontSm, opts[i].boolVal ? "Sí" : "No", x + width - 14, y + 12,
-                              selected ? th.focusBorder : th.textMuted, a);
-            } else if (opts[i].type == SettingType::Slider) {
-                const int barX = controlX + 12, barY = y + 17, barW = 92;
-                fillRoundedRect(r, barX, barY, barW, 6, 3, th.cardBorder, a);
-                const int range = std::max(1, opts[i].maxVal - opts[i].minVal);
-                const float ratio = std::max(0.0f, std::min(1.0f,
-                    static_cast<float>(opts[i].intVal - opts[i].minVal) / static_cast<float>(range)));
-                fillRoundedRect(r, barX, barY, std::max(4, static_cast<int>(barW * ratio)), 6, 3, th.focusBorder, a);
-                drawTextRight(r, fontSm, std::to_string(opts[i].intVal) + "%", x + width - 14, y + 12,
-                              selected ? th.focusBorder : th.textMuted, a);
-            } else {
-                std::string value;
-                if (opts[i].type == SettingType::Cycle && !opts[i].choices.empty())
-                    value = "‹ " + opts[i].choices[opts[i].intVal % opts[i].choices.size()] + " ›";
-                else if (opts[i].type == SettingType::Info) value = opts[i].infoText;
-                else if (opts[i].id == "updates") value = "Revisar ›";
-                else value = opts[i].infoText.empty() ? "Abrir ›" : opts[i].infoText;
-                if (opts[i].type == SettingType::Cycle || opts[i].type == SettingType::Action)
-                    fillRoundedRect(r, controlX, y + 6, 148, 26, 13, th.bgTop, a * (selected ? 0.9f : 0.54f));
-                drawTextRight(r, fontSm, value, x + width - 14, y + 12,
-                              selected ? th.focusBorder : th.textMuted, a);
-            }
+        // Horizontally scrolling category pills, with a continuous focus camera.
+        const int pillW = 142, pillStep = 150;
+        const float camera = std::max(0.0f, categoryPosition - 1.5f) * pillStep;
+        const SDL_Rect pillClip{22, 62 + offsetY, 596, 44};
+        SDL_RenderSetClipRect(r, &pillClip);
+        for (int i = 0; i < static_cast<int>(categories.size()); ++i) {
+            const int x = 30 + i * pillStep - static_cast<int>(std::lround(camera));
+            if (x + pillW < 22 || x > 618) continue;
+            const bool active = i == selectedCat;
+            fillRoundedRect(r, x, 66 + offsetY, pillW, 36, 18,
+                            active ? accent : SDL_Color{39,43,54,255}, a);
+            drawTextWrapped(r, fontSm, categories[i].title, x + 10, 75 + offsetY,
+                            pillW - 20, 1, active ? panel : muted, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
+        drawText(r, fontMd, category.title, 30, 114 + offsetY, text, false, false, a);
+        const auto& opts = category.options;
+        const SDL_Rect rowsClip{22, 142 + offsetY, 596, 292};
+        SDL_RenderSetClipRect(r, &rowsClip);
+        for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
+            const int y = 146 + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
+            if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
+            const float enter = std::max(0.0f, std::min(1.0f, std::min(anim.alpha() * 1.5f, categoryEnterTime * 2.0f) - i * 0.07f));
+            fillRoundedRect(r, 30, y, 580, 54, 22, SDL_Color{34,38,49,255}, a * enter);
+            drawTextWrapped(r, fontMd, opts[i].label, 46, y + 5, 360, 1, text, a * enter);
+            drawTextWrapped(r, fontSm, opts[i].description, 46, y + 30, 365, 1, muted, a * enter);
+            const auto& opt = opts[i];
+            if (opt.type == SettingType::Toggle) {
+                fillRoundedRect(r, 544, y + 14, 48, 26, 13, opt.boolVal ? accent : muted, a);
+                fillRoundedRect(r, 546 + (opt.boolVal ? 22 : 0), y + 16, 22, 22, 11, panel, a);
+            } else if (opt.type == SettingType::Slider) {
+                const float ratio = std::max(0.0f, std::min(1.0f, float(opt.intVal - opt.minVal) / std::max(1, opt.maxVal - opt.minVal)));
+                fillRoundedRect(r, 428, y + 23, 100, 8, 4, muted, a);
+                fillRoundedRect(r, 428, y + 23, std::max(4, int(100 * ratio)), 8, 4, accent, a);
+                drawTextRight(r, fontSm, std::to_string(opt.intVal) + "%", 594, y + 18, text, a);
+            } else {
+                std::string value = opt.type == SettingType::Cycle && !opt.choices.empty()
+                    ? opt.choices[opt.intVal % opt.choices.size()]
+                    : opt.type == SettingType::Info ? opt.infoText : (opt.infoText.empty() ? "Abrir" : opt.infoText);
+                drawTextRight(r, fontSm, value + (opt.type == SettingType::Info ? "" : " ›"), 594, y + 18,
+                              inOptionsPane && i == selectedOpt ? accent : muted, a);
+            }
+        }
+        if (inOptionsPane && !opts.empty()) {
+            const int y = 146 + offsetY + static_cast<int>(std::lround(selectionY - optionScroll * 62.0f));
+            MadoraDesignEngine::drawOutline(r, 30, y, 580, 54, 22, white, a);
+        }
+        SDL_RenderSetClipRect(r, nullptr);
+        drawText(r, fontSm, "B Volver     L1 / R1 Categoría     A Elegir", 30, 444 + offsetY, muted, false, false, a);
+        if (!pendingPowerAction.empty()) {
+            fillRoundedRect(r, 0, 0, 640, 480, 0, SDL_Color{16,18,23,255}, 0.8f * a);
+            fillRoundedRect(r, 92, 158, 456, 164, 24, panel, a);
+            drawText(r, fontMd, pendingPowerAction == "poweroff" ? "¿Apagar consola?" : "¿Reiniciar consola?", 320, 192, text, true, true, a);
+            drawText(r, fontSm, "A Confirmar     B Cancelar", 320, 276, accent, true, true, a);
+        }
         if (wifiModalOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);
             int wx = 90, wy = 80, ww = 460, wh = 320;

@@ -9,6 +9,9 @@
 #include <cctype>
 #include <cstring>
 #include <unordered_map>
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -25,6 +28,25 @@ struct EmulatorDef {
 
 class EmulatorManager {
 public:
+    static std::string findPpssppLauncher() {
+#ifdef __linux__
+        for (const char* path : {"/usr/bin/PPSSPPSDL", "/usr/local/bin/PPSSPPSDL", "/usr/bin/ppsspp", "/usr/local/bin/ppsspp"}) {
+            std::error_code ec;
+            if (fs::is_regular_file(path, ec) && access(path, X_OK) == 0) return path;
+        }
+#endif
+        return "";
+    }
+
+    static std::string installedCorePath(const std::string& core) {
+        if (core.empty() || fs::path(core).filename() != fs::path(core)) return "";
+        for (const char* dir : {"/home/ark/.config/retroarch/cores/", "/opt/retroarch/cores/"}) {
+            std::error_code ec;
+            const auto path = fs::path(dir) / core;
+            if (fs::is_regular_file(path, ec)) return path.string();
+        }
+        return "";
+    }
     static std::string shellQuote(const std::string& value) {
         std::string quoted = "'";
         for (char c : value) {
@@ -246,12 +268,25 @@ public:
             for (const auto& pref : preferences) if (pref.rfind(corePrefix, 0) == 0) { selectedCore = pref.substr(corePrefix.size()); break; }
             const std::string selectedKind = selectedCore.rfind("core:", 0) == 0 ? "core" :
                                              selectedCore == "drastic" ? "drastic" : "default";
+            // A saved choice can disappear after a package update. Keep the
+            // game visible, but do not silently launch a different emulator.
+            if ((selectedKind == "core" && installedCorePath(selectedCore.substr(5)).empty()) ||
+                (selectedCore == "ppsspp" && findPpssppLauncher().empty()) ||
+                (selectedKind == "drastic" && findDrasticLauncher().empty())) {
+                roms.push_back(rom);
+                continue;
+            }
             if (selectedKind == "drastic" && systemId == "nds") {
                 const std::string launcher = findDrasticLauncher();
                 if (!launcher.empty()) {
                     rom.launchCmd = "sudo perfmax On; nice -n -19 " + shellQuote(launcher) + " " +
                                     shellQuote(entry.path().string()) + "; sudo perfnorm";
                 }
+            }
+            if (selectedCore == "ppsspp" && systemId == "psp") {
+                const std::string launcher = findPpssppLauncher();
+                if (!launcher.empty())
+                    rom.launchCmd = shellQuote(launcher) + " " + shellQuote(entry.path().string());
             }
             if (rom.launchCmd.empty() && selectedKind == "core") {
                 const std::string coreFile = selectedCore.substr(5);
@@ -295,11 +330,11 @@ public:
                 replaceAll(rom.launchCmd, "%BASENAME%", shellQuote(entry.path().stem().string()));
                 replaceAll(rom.launchCmd, "%GOVERNOR%", "On");
                 replaceAll(rom.launchCmd, "%ROM%", quoted);
-            } else if (systemId == "nds" && !findDrasticLauncher().empty()) {
+            } else if (rom.launchCmd.empty() && systemId == "nds" && !findDrasticLauncher().empty()) {
                 const std::string launcher = findDrasticLauncher();
                 rom.launchCmd = "sudo perfmax On; nice -n -19 " + shellQuote(launcher) + " " +
                                 shellQuote(entry.path().string()) + "; sudo perfnorm";
-            } else {
+            } else if (rom.launchCmd.empty()) {
                 std::string core = matched.retroarchCore;
                 std::string corePath;
                 if (selectedKind == "core") {

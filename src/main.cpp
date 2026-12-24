@@ -2006,6 +2006,44 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             if (state == ScreenState::Settings && settings.anim.active) {
+                if (act == NavAction::X) {
+                    controlCenterOpen = !controlCenterOpen;
+                    notificationsOpen = false;
+                    controlCenterFocus = 0;
+                    audio.play("select");
+                    continue;
+                }
+                if (act == NavAction::NotificationTap || act == NavAction::Y) {
+                    notificationsOpen = !notificationsOpen;
+                    controlCenterOpen = false;
+                    selectedNotification = 0;
+                    audio.play("select");
+                    continue;
+                }
+                if (controlCenterOpen || notificationsOpen) {
+                    if (act == NavAction::B) { controlCenterOpen = notificationsOpen = false; continue; }
+                    if (controlCenterOpen) {
+                        if (act == NavAction::Up) controlCenterFocus = std::max(0, controlCenterFocus - 1);
+                        if (act == NavAction::Down) controlCenterFocus = std::min(5, controlCenterFocus + 1);
+                        if (act == NavAction::Left || act == NavAction::Right) {
+                            int delta = act == NavAction::Right ? 5 : -5;
+                            if (controlCenterFocus == 4) {
+                                cfg.brightness = std::max(10, std::min(100, cfg.brightness + delta));
+                                SystemBackend::setBrightness(cfg.brightness);
+                            } else if (controlCenterFocus == 5) {
+                                cfg.systemVolume = std::max(0, std::min(100, cfg.systemVolume + delta));
+                                audio.setMasterVolume(cfg.systemVolume);
+                                SystemBackend::setSystemVolume(cfg.systemVolume);
+                            }
+                            persistNow();
+                        }
+                    } else if (!notifications.empty()) {
+                        if (act == NavAction::Up || act == NavAction::Left) selectedNotification = std::max(0, selectedNotification - 1);
+                        if (act == NavAction::Down || act == NavAction::Right)
+                            selectedNotification = std::min(static_cast<int>(notifications.size()) - 1, selectedNotification + 1);
+                    }
+                    continue;
+                }
                 bool handled = settings.handleAction(act, audio);
                 if (factoryResetRequested) {
                     factoryResetRequested = false;
@@ -3085,7 +3123,11 @@ int main(int argc, char* argv[]) {
                 home.renderTopBar(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, assetsRoot,
                                   cfg.activeUser, SystemBackend::getClockString(cfg.clock24h), batteryPct, wifiConnected, cfg.avatarPath, 1.0f, static_cast<int>(notifications.size()));
 
-            if (bottomSheetProgress > 0.002f && state == ScreenState::Home) {
+            if (settings.anim.active) {
+                settings.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, assetsRoot,
+                                SystemBackend::getClockString(cfg.clock24h));
+            }
+            if (bottomSheetProgress > 0.002f && (state == ScreenState::Home || state == ScreenState::Settings)) {
                 const float sheetAlpha = std::min(1.0f, bottomSheetProgress);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {5, 7, 12, 255}, 0.60f * sheetAlpha);
                 const bool control = controlCenterOpen;
@@ -3157,10 +3199,6 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            if (settings.anim.active) {
-                settings.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, assetsRoot,
-                                SystemBackend::getClockString(cfg.clock24h));
-            }
             if (customizePickerOpen) {
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.tintOverlay, 0.58f);
                 MadoraDesignEngine::drawPanel(renderer, 112, 150, 416, 180, 24, true, theme);
