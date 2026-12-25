@@ -1,5 +1,12 @@
 # Madora Doggy
 
+## Ajustes y emuladores
+
+- Nuevos acentos Glaciar, Cobre y Lima en Personalización.
+- Ajustes muestra selectores y estados más claros con la paleta del tema activo.
+- Corrige la restauración de PPSSPP independiente y amplía la detección de núcleos y ejecutables.
+- Una selección explícita de núcleo no vuelve silenciosamente al emulador predeterminado si falta RetroArch.
+
 ## Personalización de Inicio
 
 - Ajustes con colores vinculados al modo claro u oscuro y desplazamiento más rápido.

@@ -153,7 +153,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
         try {
             if (k == "darkMode") cfg.darkMode = (v == "1");
             else if (k == "language") cfg.language = (v == "English") ? "English" : "Español";
-            else if (k == "accentIdx") cfg.accentIdx = std::max(0, std::min(4, std::stoi(v)));
+            else if (k == "accentIdx") cfg.accentIdx = std::max(0, std::min(7, std::stoi(v)));
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
             else if (k == "homeLayout") cfg.homeLayout = std::max(0, std::min(2, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;

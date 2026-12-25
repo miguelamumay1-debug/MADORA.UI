@@ -88,9 +88,12 @@ struct ThemeColors {
             {111, 217, 208, 255}, // Mint
             {255, 159, 196, 255}, // Soft coral
             {185, 155, 255, 255}, // Lavender
-            {255, 176, 0, 255}    // Warm amber
+            {255, 176, 0, 255},   // Warm amber
+            darkMode ? SDL_Color{137, 222, 255, 255} : SDL_Color{0, 105, 155, 255},
+            darkMode ? SDL_Color{255, 181, 132, 255} : SDL_Color{161, 74, 20, 255},
+            darkMode ? SDL_Color{191, 225, 132, 255} : SDL_Color{76, 112, 19, 255}
         };
-        int idx = std::max(0, std::min(4, accentIdx));
+        int idx = std::max(0, std::min(7, accentIdx));
         t.focusBorder = accents[idx];
         return t;
     }

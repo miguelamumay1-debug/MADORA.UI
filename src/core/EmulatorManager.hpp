@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstring>
 #include <unordered_map>
+#include <cstdlib>
 #ifdef __linux__
 #include <unistd.h>
 #endif
@@ -28,19 +29,49 @@ struct EmulatorDef {
 
 class EmulatorManager {
 public:
-    static std::string findPpssppLauncher() {
+    static std::string findExecutable(const std::vector<std::string>& names) {
 #ifdef __linux__
-        for (const char* path : {"/usr/bin/PPSSPPSDL", "/usr/local/bin/PPSSPPSDL", "/usr/bin/ppsspp", "/usr/local/bin/ppsspp"}) {
+        std::vector<std::string> dirs{"/usr/local/bin", "/usr/bin", "/opt/ppsspp", "/opt/retroarch/bin"};
+        if (const char* path = std::getenv("PATH")) {
+            std::istringstream stream(path);
+            std::string dir;
+            while (std::getline(stream, dir, ':')) if (!dir.empty() && dir.front() == '/') dirs.push_back(dir);
+        }
+        for (const auto& name : names) for (const auto& dir : dirs) {
+            const auto path = fs::path(dir) / name;
             std::error_code ec;
-            if (fs::is_regular_file(path, ec) && access(path, X_OK) == 0) return path;
+            if (fs::is_regular_file(path, ec) && access(path.c_str(), X_OK) == 0) return path.string();
         }
 #endif
         return "";
     }
+    static std::string findPpssppLauncher() {
+        return findExecutable({"PPSSPPSDL", "ppsspp", "PPSSPPQt"});
+    }
 
+    static std::vector<std::string> coreDirectories() {
+        return {"/home/ark/.config/retroarch/cores", "/home/ark/.config/retroarch/cores32",
+                "/opt/retroarch/cores", "/opt/retroarch/cores32", "/usr/lib/libretro",
+                "/usr/lib/aarch64-linux-gnu/libretro", "/usr/local/lib/libretro"};
+    }
+    static std::vector<std::string> installedCores() {
+        std::vector<std::string> cores;
+        for (const auto& dir : coreDirectories()) {
+            std::error_code ec;
+            fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+            for (; !ec && it != end; it.increment(ec)) {
+                std::error_code fileError;
+                if (it->is_regular_file(fileError) && it->path().extension() == ".so")
+                    cores.push_back(it->path().filename().string());
+            }
+        }
+        std::sort(cores.begin(), cores.end());
+        cores.erase(std::unique(cores.begin(), cores.end()), cores.end());
+        return cores;
+    }
     static std::string installedCorePath(const std::string& core) {
         if (core.empty() || fs::path(core).filename() != fs::path(core)) return "";
-        for (const char* dir : {"/home/ark/.config/retroarch/cores/", "/opt/retroarch/cores/"}) {
+        for (const auto& dir : coreDirectories()) {
             std::error_code ec;
             const auto path = fs::path(dir) / core;
             if (fs::is_regular_file(path, ec)) return path.string();
@@ -266,11 +297,15 @@ public:
             std::string selectedCore;
             const std::string corePrefix = "emulator_" + systemId + "=";
             for (const auto& pref : preferences) if (pref.rfind(corePrefix, 0) == 0) { selectedCore = pref.substr(corePrefix.size()); break; }
+            if (!selectedCore.empty() && selectedCore != "default" && selectedCore != "drastic" &&
+                selectedCore != "ppsspp" && selectedCore.rfind("core:", 0) != 0)
+                selectedCore = "core:" + selectedCore;
             const std::string selectedKind = selectedCore.rfind("core:", 0) == 0 ? "core" :
                                              selectedCore == "drastic" ? "drastic" : "default";
             // A saved choice can disappear after a package update. Keep the
             // game visible, but do not silently launch a different emulator.
-            if ((selectedKind == "core" && installedCorePath(selectedCore.substr(5)).empty()) ||
+            if ((selectedKind == "core" && (installedCorePath(selectedCore.substr(5)).empty() ||
+                 findExecutable({"retroarch", "retroarch32"}).empty())) ||
                 (selectedCore == "ppsspp" && findPpssppLauncher().empty()) ||
                 (selectedKind == "drastic" && findDrasticLauncher().empty())) {
                 roms.push_back(rom);
@@ -290,13 +325,12 @@ public:
             }
             if (rom.launchCmd.empty() && selectedKind == "core") {
                 const std::string coreFile = selectedCore.substr(5);
-                std::string corePath;
-                for (const auto& candidate : {std::string("/home/ark/.config/retroarch/cores/") + coreFile,
-                                              std::string("/opt/retroarch/cores/") + coreFile}) {
-                    if (fs::exists(candidate)) { corePath = candidate; break; }
-                }
-                if (!corePath.empty())
-                    rom.launchCmd = "retroarch -L " + shellQuote(corePath) + " " + shellQuote(entry.path().string());
+                const std::string corePath = installedCorePath(coreFile);
+                const std::string retroarch = findExecutable({"retroarch", "retroarch32"});
+                if (!corePath.empty() && !retroarch.empty())
+                    rom.launchCmd = shellQuote(retroarch) + " -L " + shellQuote(corePath) + " " + shellQuote(entry.path().string());
+                // An explicit core must never fall back to the system command.
+                if (rom.launchCmd.empty()) { roms.push_back(rom); continue; }
             }
             if (rom.launchCmd.empty() && !matched.launchTemplate.empty()) {
                 rom.launchCmd = matched.launchTemplate;

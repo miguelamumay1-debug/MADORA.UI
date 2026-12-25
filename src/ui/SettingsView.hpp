@@ -179,7 +179,7 @@ public:
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
         ui.options.push_back({"accent_col", "Color de acento", "Borde y brillo de selección", SettingType::Cycle, false, cfg.accentIdx, 0, 0,
-            {"Azul cielo", "Menta", "Coral", "Lavanda", "Ámbar"}, "", [&cfg, this]() {
+            {"Azul cielo", "Menta", "Coral", "Lavanda", "Ámbar", "Glaciar", "Cobre", "Lima"}, "", [&cfg, this]() {
                 cfg.accentIdx = optionIntValue("accent_col");
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
@@ -431,17 +431,7 @@ public:
             for (const auto& entry : cfg.preferences) if (entry.rfind(prefix, 0) == 0) return entry.substr(prefix.size());
             return std::string("default");
         };
-        std::vector<std::string> coreFiles;
-#ifdef __linux__
-        for (const auto& dir : {std::string("/home/ark/.config/retroarch/cores"), std::string("/opt/retroarch/cores")}) {
-            std::error_code ec;
-            if (std::filesystem::exists(dir, ec)) for (const auto& entry : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
-                if (entry.is_regular_file() && entry.path().extension() == ".so") coreFiles.push_back(entry.path().filename().string());
-            }
-        }
-#endif
-        std::sort(coreFiles.begin(), coreFiles.end());
-        coreFiles.erase(std::unique(coreFiles.begin(), coreFiles.end()), coreFiles.end());
+        const auto coreFiles = EmulatorManager::installedCores();
         auto coreMatchesSystem = [](const std::string& system, const std::string& core) {
             const std::unordered_map<std::string, std::vector<std::string>> compatible = {
                 {"gba", {"mgba", "gpsp", "vbam"}}, {"gb", {"gambatte", "gearboy", "mgba"}},
@@ -462,8 +452,9 @@ public:
             if (!std::filesystem::is_directory(dir)) continue;
             std::vector<std::string> choices{"Predeterminado de dArkOS"};
             std::vector<std::string> coreValues{"default"};
+            const bool hasRetroArch = !EmulatorManager::findExecutable({"retroarch", "retroarch32"}).empty();
             for (const auto& core : coreFiles) {
-                if (coreMatchesSystem(system.folder, core)) {
+                if (hasRetroArch && coreMatchesSystem(system.folder, core)) {
                     choices.push_back(core.substr(0, core.find("_libretro")));
                     coreValues.push_back("core:" + core);
                 }
@@ -477,18 +468,19 @@ public:
                 coreValues.push_back("drastic");
             }
             std::string current = savedEmulator(system.folder);
-            if (current != "default" && current != "drastic" && current.rfind("core:", 0) != 0)
+            if (current != "default" && current != "drastic" && current != "ppsspp" && current.rfind("core:", 0) != 0)
                 current = "core:" + current; // upgrade preferences saved by older Madora builds
             auto found = std::find(coreValues.begin(), coreValues.end(), current);
             int initial = found == coreValues.end() ? 0 : static_cast<int>(found - coreValues.begin());
             const std::string id = "emulator_" + system.folder;
-            emulators.options.push_back({id, system.displayName, "Emulador para este sistema", SettingType::Cycle, false, initial, 0, 0, choices, "", [&cfg, this, id, coreValues]() {
+            emulators.options.push_back({id, system.displayName, choices.size() == 1 ? "Solo disponible la configuración del sistema" : "A cambia el emulador para este sistema", SettingType::Cycle, false, initial, 0, 0, choices, "", [&cfg, this, id, coreValues]() {
                 const int idx = std::max(0, std::min(optionIntValue(id), static_cast<int>(coreValues.size()) - 1));
                 const std::string value = coreValues[idx];
                 const bool available = value == "default" ||
                     (value == "drastic" && !EmulatorManager::findDrasticLauncher().empty()) ||
                     (value == "ppsspp" && !EmulatorManager::findPpssppLauncher().empty()) ||
-                    (value.rfind("core:", 0) == 0 && !EmulatorManager::installedCorePath(value.substr(5)).empty());
+                    (value.rfind("core:", 0) == 0 && !EmulatorManager::installedCorePath(value.substr(5)).empty() &&
+                     !EmulatorManager::findExecutable({"retroarch", "retroarch32"}).empty());
                 if (!available) return;
                 const std::string prefix = id + "=";
                 cfg.preferences.erase(std::remove_if(cfg.preferences.begin(), cfg.preferences.end(), [&](const std::string& entry) { return entry.rfind(prefix, 0) == 0; }), cfg.preferences.end());
@@ -759,7 +751,7 @@ public:
                     audio.play("select");
                 } else {
                     const auto type = categories[selectedCat].options[selectedOpt].type;
-                    if (type == SettingType::Slider || type == SettingType::Cycle) {
+                    if (type == SettingType::Slider) {
                         editingOption = true;
                         audio.play("select");
                     } else {
@@ -819,6 +811,8 @@ public:
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontMd, category.title, 30, 114 + offsetY, text, false, false, a);
+        if (!category.subtitle.empty())
+            drawTextRight(r, fontSm, "Ajustes / " + category.title, 608, 118 + offsetY, muted, a);
         const auto& opts = category.options;
         const SDL_Rect rowsClip{22, 142 + offsetY, 596, 292};
         SDL_RenderSetClipRect(r, &rowsClip);
@@ -827,6 +821,8 @@ public:
             if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
             const float enter = std::max(0.0f, std::min(1.0f, std::min(anim.alpha() * 1.5f, categoryEnterTime * 2.0f) - i * 0.07f));
             fillRoundedRect(r, 30, y, 580, 54, 22, th.cardSurface, a * enter);
+            if (inOptionsPane && i == selectedOpt)
+                fillRoundedRect(r, 34, y + 15, 4, 24, 2, accent, a);
             drawTextWrapped(r, fontMd, opts[i].label, 46, y + 5, 360, 1, text, a * enter);
             drawTextWrapped(r, fontSm, opts[i].description, 46, y + 30, 365, 1, muted, a * enter);
             const auto& opt = opts[i];
@@ -842,6 +838,10 @@ public:
                 std::string value = opt.type == SettingType::Cycle && !opt.choices.empty()
                     ? opt.choices[opt.intVal % opt.choices.size()]
                     : opt.type == SettingType::Info ? opt.infoText : (opt.infoText.empty() ? "Abrir" : opt.infoText);
+                if (opt.type == SettingType::Cycle) {
+                    int w = 154;
+                    fillRoundedRect(r, 438, y + 10, w, 34, 17, panel, a);
+                }
                 drawTextRight(r, fontSm, value + (opt.type == SettingType::Info ? "" : " ›"), 594, y + 18,
                               inOptionsPane && i == selectedOpt ? accent : muted, a);
             }
