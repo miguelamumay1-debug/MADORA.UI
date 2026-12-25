@@ -292,6 +292,18 @@ public:
         if (alpha <= 0.02f) return;
         const float intro = easeOutCubic(anim.progress);
         const int rise = static_cast<int>((1.0f - intro) * 10.0f);
+        if (!pausedFrameTex && !wallpaperTex) {
+            const float time = SDL_GetTicks() * 0.001f;
+            const float phase = 0.5f + 0.5f*std::sin(time*0.78f);
+            const SDL_Color glow = th.focusBorder;
+            // Low-opacity drifting shapes, kept behind the clock and notices.
+            const int xs[] = {54, 556, 520}, ys[] = {90, 70, 210}, sizes[] = {34,24,16};
+            for (int i=0;i<3;++i) {
+                int x=xs[i]+int(12*std::sin(time*0.55f+i*2.0f));
+                int y=ys[i]+int(18*std::sin(time*0.9f+i*1.6f));
+                fillRoundedRect(r,x,y,sizes[i],sizes[i],8,glow,alpha*(0.10f+phase*0.12f));
+            }
+        }
 
         const SDL_Color clockPalette[] = {
             th.textPrimary, {75, 151, 255, 255}, {174, 143, 255, 255},
@@ -304,8 +316,9 @@ public:
             const int w = std::min(600, base.width);
             SDL_Rect dst{centerX - w / 2, centerY - base.height / 2, w, base.height};
             if (config) {
-                const float scale = config->lockClockSize == 0 ? 0.8f : config->lockClockSize == 2 ? 1.25f : 1.0f;
+                const float scale = (config->lockClockSize == 0 ? 0.8f : config->lockClockSize == 2 ? 1.25f : 1.0f) * 2.5f;
                 dst.w = int(dst.w*scale); dst.h = int(dst.h*scale);
+                if (dst.w > 610) { dst.h = dst.h*610/dst.w; dst.w = 610; }
                 dst.x = centerX-dst.w/2; dst.y = centerY-dst.h/2;
             }
             if (distortion == 1) {

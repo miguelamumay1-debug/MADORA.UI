@@ -58,7 +58,8 @@ public:
         categoryVelocity += (520.0f * (selectedCat - categoryPosition) - 35.0f * categoryVelocity) * step;
         categoryPosition += categoryVelocity * step;
         categoryScroll += (std::max(0.0f, categoryPosition - 1.5f) - categoryScroll) * k;
-        optionScroll += (std::max(0, selectedOpt - 3) - optionScroll) * k;
+        const int visible = !categories.empty() && categories[selectedCat].id == "ui" ? 3 : 4;
+        optionScroll += (std::max(0, selectedOpt - (visible - 1)) - optionScroll) * k;
         constexpr float fixedStep = 1.0f / 240.0f;
         selectionAccumulator += std::min(0.05f, std::max(0.0f, dt));
         while (selectionAccumulator >= fixedStep) {
@@ -650,7 +651,8 @@ public:
     }
 
     bool handleAction(NavAction act, AudioManager& audio) {
-        if (!anim.active || anim.closing) return false;
+        if (!anim.active) return false;
+        if (anim.closing) return true;
         if (visualEditor != VisualEditor::None && editorConfig) {
             auto& cfg = *editorConfig;
             const int dx = act == NavAction::Right ? 1 : act == NavAction::Left ? -1 : 0;
@@ -771,7 +773,7 @@ public:
             case NavAction::Up:
                 if (!inOptionsPane) {
                     anim.close();
-                    return false;
+                    return true;
                 } else if (!editingOption) {
                     if (selectedOpt == 0) inOptionsPane = false;
                     else --selectedOpt;
@@ -828,7 +830,7 @@ public:
                     inOptionsPane = false;
                 } else {
                     anim.close();
-                    return false;
+                    return true;
                 }
                 return true;
             default: break;
@@ -850,7 +852,7 @@ public:
         const SDL_Color muted = th.textMuted;
         const SDL_Color text = th.textPrimary;
         const SDL_Color white{255, 255, 255, 255};
-        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, a);
+        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.68f * progress);
         fillRoundedRect(r, 10, 10 + offsetY, 620, 460, 30, panel, a);
         drawText(r, fontLg, "Ajustes", 30, 24 + offsetY, text, false, false, a);
         drawText(r, fontSm, "madora", 552, 32 + offsetY, muted, false, false, a);
@@ -860,39 +862,42 @@ public:
         // Horizontally scrolling category pills, with a continuous focus camera.
         const int pillW = 142, pillStep = 150;
         const float camera = std::max(0.0f, categoryPosition - 1.5f) * pillStep;
-        const SDL_Rect pillClip{22, 62 + offsetY, 596, 44};
+        const SDL_Rect pillClip{28, 62 + offsetY, 584, 36};
         SDL_RenderSetClipRect(r, &pillClip);
         for (int i = 0; i < static_cast<int>(categories.size()); ++i) {
             const int x = 30 + i * pillStep - static_cast<int>(std::lround(camera));
             if (x + pillW < 22 || x > 618) continue;
             const bool active = i == selectedCat;
-            fillRoundedRect(r, x, 66 + offsetY, pillW, 36, 18,
+            fillRoundedRect(r, x, 62 + offsetY, pillW, 34, 18,
                             active ? accent : th.cardSurface, a);
-            drawTextWrapped(r, fontSm, categories[i].title, x + 10, 75 + offsetY,
+            drawTextWrapped(r, fontSm, categories[i].title, x + 12, 70 + offsetY,
                             pillW - 20, 1, active ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : muted, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
-        drawText(r, fontMd, category.title, 30, 114 + offsetY, text, false, false, a);
+        drawText(r, fontMd, category.title, 30, 104 + offsetY, text, false, false, a);
         if (category.id == "ui") {
-            fillRoundedRect(r, 30, 145 + offsetY, 580, 62, 20, th.cardSurface, a);
-            fillRoundedRect(r, 42, 153 + offsetY, 72, 46, 12, accent, a);
-            drawText(r,fontMd,"21:30",78,176+offsetY,panel,true,true,a);
-            drawText(r,fontMd,"Vista previa del bloqueo",128,155+offsetY,text,false,false,a);
+            fillRoundedRect(r, 28, 132 + offsetY, 282, 82, 20, th.cardSurface, a);
+            fillRoundedRect(r, 326, 132 + offsetY, 286, 82, 20, th.cardSurface, a);
+            drawText(r,fontSm,"Fondo actual",42,140+offsetY,text,false,false,a);
+            fillRoundedRect(r, 42, 163+offsetY, 42, 38, 11, accent, a);
+            drawText(r,fontSm,"Vista previa del bloqueo",340,140+offsetY,text,false,false,a);
+            drawText(r,fontMd,"21:30",340,163+offsetY,accent,false,false,a);
             const char* backgrounds[]={"Aurora","Liso","Atardecer","Océano","Cuadros","Halo"};
             int style = previewConfig ? std::clamp(previewConfig->lockBackgroundStyle,0,5) : 0;
-            drawText(r,fontSm,std::string(backgrounds[style])+" · Color activo",128,181+offsetY,muted,false,false,a);
+            drawText(r,fontSm,backgrounds[style],94,174+offsetY,muted,false,false,a);
         }
         if (!category.subtitle.empty())
-            drawTextRight(r, fontSm, "Ajustes / " + category.title, 608, 118 + offsetY, muted, a);
+            drawTextRight(r, fontSm, "Ajustes / " + category.title, 608, 108 + offsetY, muted, a);
         const auto& opts = category.options;
-        const int rowTop = category.id == "ui" ? 216 : 146;
-        const SDL_Rect rowsClip{22, rowTop + offsetY - 4, 596, 434 - rowTop};
+        const int rowTop = category.id == "ui" ? 224 : 110;
+        const SDL_Rect rowsClip{28, rowTop + offsetY - 4, 584, 426 - rowTop};
         SDL_RenderSetClipRect(r, &rowsClip);
         for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
-            const int y = rowTop + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
+            int y = rowTop + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
             if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
-            const float enter = std::max(0.0f, std::min(1.0f, std::min(anim.alpha() * 1.5f, categoryEnterTime * 2.0f) - i * 0.07f));
-            fillRoundedRect(r, 30, y, 580, 54, 22, th.cardSurface, a * enter);
+            const float enter = std::clamp(categoryEnterTime * 2.0f - i * 0.1f, 0.0f, 1.0f);
+            y += int((1.0f-enter)*16);
+            fillRoundedRect(r, 28, y, 584, 54, 22, th.cardSurface, a * enter);
             if (inOptionsPane && i == selectedOpt)
                 fillRoundedRect(r, 34, y + 15, 4, 24, 2, accent, a);
             drawTextWrapped(r, fontMd, opts[i].label, 46, y + 5, 360, 1, text, a * enter);

@@ -1,5 +1,11 @@
 # Madora Doggy
 
+## Ajustes y bloqueo: corrección visual
+
+- Ajusta las coordenadas y separación de las tarjetas y categorías al diseño HTML.
+- Mantiene la transición de salida hasta terminar y anima las tarjetas al cambiar de categoría.
+- Añade movimiento ambiental y amplía el reloj del bloqueo.
+
 ## Ajustes y bloqueo visual
 
 - Personalización con paleta de 72 colores, seis fondos y editor de reloj, fecha y avisos.

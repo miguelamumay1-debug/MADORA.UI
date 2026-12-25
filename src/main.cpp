@@ -3019,6 +3019,10 @@ int main(int argc, char* argv[]) {
         home.scraperProgressPercent = settings.scraperProgressPercent;
         subPopup.update(dt);
         settings.anim.update(dt);
+        if (state == ScreenState::Settings && !settings.anim.active) {
+            persistNow();
+            state = ScreenState::Home;
+        }
         settings.updateMotion(dt);
         filesView.anim.update(dt);
         musicView.anim.update(dt);
