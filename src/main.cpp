@@ -35,6 +35,7 @@
 #include "ui/SettingsView.hpp"
 #include "ui/FileBrowserView.hpp"
 #include "ui/MusicPlayerView.hpp"
+#include "ui/ShopView.hpp"
 #include "ui/LockAndProfileView.hpp"
 #include "ui/KeyboardModal.hpp"
 
@@ -477,6 +478,7 @@ int main(int argc, char* argv[]) {
     ScraperWorker scraperWorker;
     FileBrowserView filesView;
     MusicPlayerView musicView;
+    ShopView shopView;
     LockAndProfileView lockView;
     KeyboardModal keyboard;
 
@@ -571,8 +573,9 @@ int main(int argc, char* argv[]) {
         portMaster.launchCmd = findPortMasterScript();
         portMaster.kind = ItemKind::PortsHub;
         drawerItems.push_back(portMaster);
+        addUtility("drawer_shop", "Madora Shop", "madora_shop.png", ItemKind::SystemApp);
+        addUtility("drawer_online", "Madora Online", "madora_online.png", ItemKind::SystemApp);
         addUtility("drawer_music", "Multimedia", "glyph_media.png", ItemKind::SystemApp);
-        addUtility("drawer_gallery", "Galería", "glyph_media.png", ItemKind::SystemApp);
         addUtility("drawer_files", "Archivos", "glyph_files.png", ItemKind::SystemApp);
         addUtility("drawer_settings", "Ajustes", "glyph_settings.png", ItemKind::SystemApp);
 
@@ -1552,6 +1555,7 @@ int main(int argc, char* argv[]) {
         const Uint64 frameStart = SDL_GetPerformanceCounter();
         refreshUpdateCheck();
         refreshPortCheck();
+        shopView.poll();
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>(now - lastTick) / static_cast<float>(freq);
         if (dt > 0.05f) dt = 0.05f;
@@ -2017,6 +2021,10 @@ int main(int argc, char* argv[]) {
                 continue;
             }
 
+            if (state == ScreenState::Shop) {
+                if (!shopView.action(act)) { state = ScreenState::Home; rebuildItems(); }
+                continue;
+            }
             if (state == ScreenState::MusicPlayer && musicView.anim.active) {
                 if (!musicView.handleAction(act, audio, cfg, persistNow)) {
                     persistNow();
@@ -2164,8 +2172,9 @@ int main(int argc, char* argv[]) {
                     else if (item.id == "drawer_portmaster") {
                         if (!item.launchCmd.empty()) { subPopup.close(); requestGameLaunch(item, false, ScreenState::Home); }
                         else showToast("No se encontró PortMaster");
-                    } else if (item.id == "drawer_music") { subPopup.close(); openMusicPlayer(); }
-                    else if (item.id == "drawer_gallery") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
+                    } else if (item.id == "drawer_shop") { subPopup.close(); shopView.open(assetsRoot, cfg.romsRoot); state = ScreenState::Shop; }
+                    else if (item.id == "drawer_online") { subPopup.close(); showToast("Madora Online: servicio aún no configurado"); state = ScreenState::Home; }
+                    else if (item.id == "drawer_music") { subPopup.close(); openMusicPlayer(); }
                     else if (item.id == "drawer_files") { subPopup.close(); filesView.open(cfg.romsRoot); state = ScreenState::Files; }
                     else if (item.id == "drawer_settings") { subPopup.close(); settings.buildCategories(cfg, audio, cfg.romsRoot); settings.anim.open(); state = ScreenState::Settings; }
                     else {
@@ -2567,8 +2576,10 @@ int main(int argc, char* argv[]) {
                                 home.ensureDrawerVisible(appsDrawerIdx, static_cast<int>(drawerItems.size()), 1);
                                 subPopup.open();
                                 state = ScreenState::AppsDrawer;
-                            } else if (chosen.id == "music_player") {
-                                audio.play("select");
+                            } else if (chosen.id == "drawer_shop") {
+                                shopView.open(assetsRoot, cfg.romsRoot);
+                                state = ScreenState::Shop;
+                            } else if (chosen.id == "drawer_music") {
                                 openMusicPlayer();
                             } else if (chosen.kind == ItemKind::UserFolder) {
                                 audio.play("select");
@@ -3243,6 +3254,7 @@ int main(int argc, char* argv[]) {
             if (filesView.anim.active) {
                 filesView.render(renderer, texCache, fontLg, fontMd, fontSm, theme);
             }
+            if (state == ScreenState::Shop) shopView.render(renderer, texCache, assetsRoot, fontLg, fontMd, fontSm, theme);
             if (musicView.anim.active) {
                 musicView.render(renderer, texCache, fontLg, fontMd, fontSm, iconFont, theme, audio, cfg, assetsRoot);
             }

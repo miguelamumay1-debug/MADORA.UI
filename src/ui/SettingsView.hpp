@@ -301,6 +301,19 @@ public:
                 cfg.bgmEnabled = optionBoolValue("bgm");
                 audio.setBgmEnabled(cfg.bgmEnabled);
             }});
+        snd.options.push_back({"bgm_games", "Música durante juegos", "Mantener música de Madora al jugar", SettingType::Toggle, cfg.bgmInGames, 0, 0, 0, {}, "",
+            [&cfg, &audio, this]() {
+                cfg.bgmInGames = optionBoolValue("bgm_games");
+                audio.bgmInGames = cfg.bgmInGames;
+            }});
+        std::vector<std::string> trackNames;
+        for (const auto& track : audio.tracks) trackNames.push_back(track.title);
+        if (!trackNames.empty()) {
+            snd.options.push_back({"bgm_track", "Pista de fondo", "Elige la música de la interfaz", SettingType::Cycle, false, audio.currentTrackIdx, 0, 0, trackNames, "",
+                [&audio, this]() { audio.playTrack(optionIntValue("bgm_track")); }});
+        } else {
+            snd.options.push_back({"bgm_empty", "Pista de fondo", "Añade audio a madora/music en EASYROMS", SettingType::Info, false, 0, 0, 0, {}, "Sin pistas", {}});
+        }
         snd.options.push_back({"sfx", "Sonidos de interfaz", "Efectos de navegación", SettingType::Toggle, cfg.uiSoundsEnabled, 0, 0, 0, {}, "",
             [&cfg, &audio, this]() {
                 cfg.uiSoundsEnabled = optionBoolValue("sfx");

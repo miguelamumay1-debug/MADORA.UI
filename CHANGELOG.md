@@ -337,3 +337,9 @@
 
 ## Avisos importantes
 - Los cuadros del fondo animado se generan en GitHub Actions a partir de `assets/lockscreen/madora-fondo.mp4`.
+## Madora Shop y sonido
+
+- Madora Shop muestra el catálogo oficial de PortMaster y permite instalar el port seleccionado mediante HarbourMaster.
+- La tienda funciona en segundo plano y conserva el catálogo local para consultarlo sin conexión. Las instalaciones requieren conexión y PortMaster.
+- La música de fondo se selecciona desde Ajustes > Sonido. Multimedia conserva las fotos y vídeos.
+- Se añaden los iconos de Madora Shop y Madora Online. El servicio online todavía no está configurado.

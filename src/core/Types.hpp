@@ -16,6 +16,7 @@ enum class ScreenState {
     FolderGames,
     FolderPicker,
     MusicPlayer,
+    Shop,
     Settings,      // 10.png
     Files,
     SuspendPrompt, // 3DS/Switch-style: "¿DESEAS SALIR DE [JUEGO]?"

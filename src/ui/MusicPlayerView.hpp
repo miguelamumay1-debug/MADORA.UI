@@ -18,8 +18,7 @@ namespace madora {
 class MusicPlayerView {
 public:
     PopupTransition anim;
-    int selectedTrack = 0;
-    int tab = 0; // 0 música, 1 imágenes, 2 vídeos
+    int tab = 1;
     int selectedMedia = 0;
     std::vector<std::pair<std::string, std::string>> images;
     std::vector<std::pair<std::string, std::string>> videos;
@@ -27,8 +26,7 @@ public:
     std::function<void(const std::string&)> onLaunchVideo;
 
     void open(const AudioManager& audio, const std::string& romsRoot = "/roms") {
-        selectedTrack = audio.currentTrackIdx;
-        tab = 0;
+        tab = 1;
         selectedMedia = 0;
         imagePreviewOpen = false;
         images.clear(); videos.clear();
@@ -55,9 +53,8 @@ public:
 
     bool handleAction(NavAction act, AudioManager& audio, MadoraConfig& cfg, std::function<void()> onSave) {
         if (!anim.active || anim.closing) return false;
-        int n = static_cast<int>(audio.tracks.size());
         if (act == NavAction::L1 || act == NavAction::R1) {
-            tab = (tab + (act == NavAction::R1 ? 1 : 2)) % 3;
+            tab = tab == 1 ? 2 : 1;
             selectedMedia = 0; imagePreviewOpen = false; audio.play("move"); return true;
         }
         if (tab == 1 && imagePreviewOpen && act == NavAction::B) { imagePreviewOpen = false; audio.play("back"); return true; }
@@ -78,46 +75,6 @@ public:
             }
         }
 
-        switch (act) {
-            case NavAction::Up:
-                if (n > 0) selectedTrack = (selectedTrack - 1 + n) % n;
-                audio.play("move");
-                return true;
-            case NavAction::Down:
-                if (n > 0) selectedTrack = (selectedTrack + 1) % n;
-                audio.play("move");
-                return true;
-            case NavAction::Left:
-                if (n > 0) {
-                    audio.playTrack(audio.currentTrackIdx - 1);
-                    selectedTrack = audio.currentTrackIdx;
-                }
-                return true;
-            case NavAction::Right:
-                if (n > 0) {
-                    audio.playTrack(audio.currentTrackIdx + 1);
-                    selectedTrack = audio.currentTrackIdx;
-                }
-                return true;
-            case NavAction::A:
-                if (n > 0 && selectedTrack != audio.currentTrackIdx) {
-                    audio.playTrack(selectedTrack);
-                } else {
-                    audio.togglePlayPause();
-                }
-                return true;
-            case NavAction::Y:
-                cfg.bgmInGames = !cfg.bgmInGames;
-                audio.bgmInGames = cfg.bgmInGames;
-                audio.play("select");
-                if (onSave) onSave();
-                return true;
-            case NavAction::B:
-                audio.play("back");
-                anim.close();
-                return false;
-            default: break;
-        }
         return true;
     }
 
@@ -129,8 +86,8 @@ public:
 
         MadoraDesignEngine::drawBackground(r, th);
         drawText(r, fontLg, "Multimedia", 32, 58 + offsetY, th.textPrimary, false, false, a);
-        const char* tabs[] = {"Música", "Imágenes", "Vídeos"};
-        for (int i = 0; i < 3; ++i) {
+        const char* tabs[] = {"", "Imágenes", "Vídeos"};
+        for (int i = 1; i < 3; ++i) {
             const int x = 292 + i * 104;
             if (tab == i) MadoraDesignEngine::drawPanel(r, x, 62 + offsetY, 96, 34, 17, true, th, a);
             drawText(r, fontSm, tabs[i], x + 48, 79 + offsetY, tab == i ? th.textPrimary : th.textMuted, true, true, a);
@@ -172,38 +129,7 @@ public:
             return;
         }
 
-        // Left: now-playing panel
-        int lx = 32, ly = 106 + offsetY, lw = 236, lh = 310;
-        MadoraDesignEngine::drawPanel(r, lx, ly, lw, lh, 24, true, th, a);
 
-        drawMaterialIcon(r, iconFont, "music_note", lx + lw / 2, ly + 82, th.focusBorder, a, 80);
-
-        std::string nowName = audio.tracks.empty() ? "No music found" : audio.tracks[audio.currentTrackIdx].title;
-        if (nowName.size() > 18) nowName = nowName.substr(0, 17) + ".";
-        drawText(r, fontMd, nowName, lx + lw / 2, ly + 162, th.textPrimary, true, true, a);
-        drawText(r, fontSm, audio.isPaused ? "PAUSED" : "PLAYING", lx + lw / 2, ly + 190, th.focusBorder, true, true, a);
-
-        std::string bgMode = std::string("Play in Games: ") + (cfg.bgmInGames ? "ON" : "OFF");
-        MadoraDesignEngine::drawPanel(r, lx + 18, ly + 220, lw - 36, 36, 14, false, th, a);
-        drawText(r, fontSm, bgMode, lx + lw / 2, ly + 238, th.textPrimary, true, true, a);
-        drawText(r, fontSm, "Y: Toggle   A: Play/Pause", lx + lw / 2, ly + 278, th.textMuted, true, true, a);
-
-        // Right: Track List (Put MP3/OGG in EASYROMS/madora/music)
-        int rx = 284, ry = 106 + offsetY, rw = 324, rh = 310;
-        MadoraDesignEngine::drawPanel(r, rx, ry, rw, rh, 24, false, th, a);
-        bool isDark = (th.bgTop.r < 128);
-        SDL_Color selTint = isDark ? SDL_Color{56, 78, 112, 248} : SDL_Color{226, 242, 255, 248};
-
-        for (int i = 0; i < (int)audio.tracks.size() && i < 5; ++i) {
-            int iy = ry + 16 + i * 54;
-            bool sel = (i == selectedTrack);
-            if (sel) MadoraDesignEngine::drawPanel(r, rx + 12, iy, rw - 24, 46, 14, true, th, a, selTint);
-            drawText(r, fontSm, audio.tracks[i].title, rx + 26, iy + 14, th.textPrimary, false, false, a);
-            if (i == audio.currentTrackIdx) {
-                drawTextRight(r, fontSm, audio.isPaused ? "||" : ">>", rx + rw - 24, iy + 14, th.focusBorder, a);
-            }
-        }
-        drawText(r, fontSm, "L1 / R1: cambiar sección   ·   AUDIO: EASYROMS/madora/music", 320, 442 + offsetY, th.textMuted, true, true, a);
     }
 };
 

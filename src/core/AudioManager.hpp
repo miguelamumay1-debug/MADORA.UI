@@ -38,7 +38,7 @@ public:
 
         scanTracks(assetsRoot, romsRoot);
         if (!tracks.empty()) {
-            if (currentTrackIdx >= (int)tracks.size()) currentTrackIdx = 0;
+            if (currentTrackIdx < 0 || currentTrackIdx >= (int)tracks.size()) currentTrackIdx = 0;
             bgm_ = Mix_LoadMUS(tracks[currentTrackIdx].path.c_str());
         }
         initialized_ = true;
