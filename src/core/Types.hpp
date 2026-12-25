@@ -122,6 +122,12 @@ struct MadoraConfig {
     int lockscreenClockColor = 0;
     int lockscreenOutlineStyle = 0;
     int lockscreenContinueScale = 100;
+    int lockBackgroundStyle = 0;
+    int lockClockSize = 1;
+    // Column and row in the lock-screen editor's 3 x 4 grid.
+    int lockClockX = 1, lockClockY = 0;
+    int lockDateX = 1, lockDateY = 1;
+    int lockNoticesX = 1, lockNoticesY = 2;
     std::string avatarPath;
     std::string profileAge = "";
     std::vector<std::string> favoriteIds;

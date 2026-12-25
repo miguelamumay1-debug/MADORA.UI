@@ -153,7 +153,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
         try {
             if (k == "darkMode") cfg.darkMode = (v == "1");
             else if (k == "language") cfg.language = (v == "English") ? "English" : "Español";
-            else if (k == "accentIdx") cfg.accentIdx = std::max(0, std::min(7, std::stoi(v)));
+            else if (k == "accentIdx") cfg.accentIdx = std::clamp(std::stoi(v), 0, 79);
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
             else if (k == "homeLayout") cfg.homeLayout = std::max(0, std::min(2, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;
@@ -162,6 +162,14 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "lockscreenClockColor") cfg.lockscreenClockColor = std::max(0, std::min(4, std::stoi(v)));
             else if (k == "lockscreenOutlineStyle") cfg.lockscreenOutlineStyle = std::max(0, std::min(2, std::stoi(v)));
             else if (k == "lockscreenContinueScale") cfg.lockscreenContinueScale = std::max(75, std::min(130, std::stoi(v)));
+            else if (k == "lockBackgroundStyle") cfg.lockBackgroundStyle = std::clamp(std::stoi(v), 0, 5);
+            else if (k == "lockClockSize") cfg.lockClockSize = std::clamp(std::stoi(v), 0, 2);
+            else if (k == "lockClockX") cfg.lockClockX = std::clamp(std::stoi(v), 0, 2);
+            else if (k == "lockClockY") cfg.lockClockY = std::clamp(std::stoi(v), 0, 3);
+            else if (k == "lockDateX") cfg.lockDateX = std::clamp(std::stoi(v), 0, 2);
+            else if (k == "lockDateY") cfg.lockDateY = std::clamp(std::stoi(v), 0, 3);
+            else if (k == "lockNoticesX") cfg.lockNoticesX = std::clamp(std::stoi(v), 0, 2);
+            else if (k == "lockNoticesY") cfg.lockNoticesY = std::clamp(std::stoi(v), 0, 3);
             else if (k == "pinCode" && v.size() == 6 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) cfg.pinCode = v;
             else if (k == "avatar") cfg.avatarPath = v;
             else if (k == "timezone") cfg.timezone = v;
@@ -216,6 +224,11 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "lockscreenClockColor=" << cfg.lockscreenClockColor << "\n";
     f << "lockscreenOutlineStyle=" << cfg.lockscreenOutlineStyle << "\n";
     f << "lockscreenContinueScale=" << cfg.lockscreenContinueScale << "\n";
+    f << "lockBackgroundStyle=" << cfg.lockBackgroundStyle << "\n";
+    f << "lockClockSize=" << cfg.lockClockSize << "\n";
+    f << "lockClockX=" << cfg.lockClockX << "\n" << "lockClockY=" << cfg.lockClockY << "\n";
+    f << "lockDateX=" << cfg.lockDateX << "\n" << "lockDateY=" << cfg.lockDateY << "\n";
+    f << "lockNoticesX=" << cfg.lockNoticesX << "\n" << "lockNoticesY=" << cfg.lockNoticesY << "\n";
     f << "pinCode=" << cfg.pinCode << "\n";
     f << "avatar=" << cfg.avatarPath << "\n";
     f << "timezone=" << cfg.timezone << "\n";
@@ -3054,7 +3067,7 @@ int main(int argc, char* argv[]) {
             const std::string lockWallpaper = !cfg.lockscreenWallpaperPath.empty() && fs::exists(cfg.lockscreenWallpaperPath)
                 ? cfg.lockscreenWallpaperPath : cfg.wallpaperPath;
             SDL_Texture* wpTex = nullptr;
-            if (suspendedPid <= 0 && !lockVideoFrames.empty())
+            if (suspendedPid <= 0 && cfg.lockBackgroundStyle == 0 && !lockVideoFrames.empty())
                 wpTex = texCache.get(renderer, lockVideoFrames[lockFrameIndex % lockVideoFrames.size()]);
             if (!wpTex && !lockWallpaper.empty()) wpTex = texCache.get(renderer, lockWallpaper);
             std::string nowPlaying;
@@ -3072,7 +3085,7 @@ int main(int argc, char* argv[]) {
                                       SystemBackend::getAvailableMemoryMB(), wpTex,
                                       pausedTex, suspendedTitle, overlayAlpha, cfg.lockscreenDistortion,
                                       cfg.lockscreenClockColor, cfg.lockscreenOutlineStyle, cfg.lockscreenContinueScale,
-                                      !cfg.pinCode.empty(), notifications, lockUnlockHoldProgress);
+                                      !cfg.pinCode.empty(), notifications, lockUnlockHoldProgress, &cfg);
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             MadoraDesignEngine::drawBackground(renderer, theme, wpTex);

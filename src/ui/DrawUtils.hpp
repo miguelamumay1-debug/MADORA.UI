@@ -93,8 +93,16 @@ struct ThemeColors {
             darkMode ? SDL_Color{255, 181, 132, 255} : SDL_Color{161, 74, 20, 255},
             darkMode ? SDL_Color{191, 225, 132, 255} : SDL_Color{76, 112, 19, 255}
         };
-        int idx = std::max(0, std::min(7, accentIdx));
-        t.focusBorder = accents[idx];
+        if (accentIdx < 8) t.focusBorder = accents[std::max(0, accentIdx)];
+        else {
+            const SDL_Color hues[] = {{240,70,80,255},{245,135,50,255},{235,195,45,255},
+                {95,185,85,255},{45,185,175,255},{65,135,240,255},{145,95,225,255},{225,80,155,255}};
+            const int n = std::clamp(accentIdx - 8, 0, 71);
+            const auto h = hues[n / 9];
+            const float v = (n % 9 - 4) / 5.0f;
+            auto shade = [v](int c) { return Uint8(std::clamp(v >= 0 ? c*(1-v) : c+(255-c)*(-v),0.0f,255.0f)); };
+            t.focusBorder = {shade(h.r), shade(h.g), shade(h.b), 255};
+        }
         return t;
     }
 };

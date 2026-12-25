@@ -1,5 +1,11 @@
 # Madora Doggy
 
+## Ajustes y bloqueo visual
+
+- Personalización con paleta de 72 colores, seis fondos y editor de reloj, fecha y avisos.
+- Guarda la disposición y el tamaño del reloj por usuario. El editor guarda con START y cancela con B.
+- Panel de Ajustes con entrada deslizante de 0,65 s y vista previa del bloqueo.
+
 ## Ajustes y emuladores
 
 - Nuevos acentos Glaciar, Cobre y Lima en Personalización.

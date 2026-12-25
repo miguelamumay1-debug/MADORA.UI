@@ -261,7 +261,8 @@ public:
                           SDL_Texture* pausedFrameTex = nullptr, const std::string& suspendedTitle = "",
                           float overlayAlpha = 1.0f, int distortionStyle = 0, int clockColor = 0,
                           int outlineStyle = 0, int continueScale = 100, bool hasPin = false,
-                          const std::vector<std::string>& notifications = {}, float unlockProgress = 0.0f) {
+                          const std::vector<std::string>& notifications = {}, float unlockProgress = 0.0f,
+                          const MadoraConfig* config = nullptr) {
         (void)recommendations;
         (void)availableMemoryMb; (void)assetsRoot;
         const float alpha = std::max(0.0f, std::min(1.0f, overlayAlpha));
@@ -271,6 +272,22 @@ public:
             fillRoundedRect(r, 0, 0, 640, 480, 0, {12, 15, 22, 255}, 0.56f * alpha);
         } else {
             MadoraDesignEngine::drawBackground(r, th, wallpaperTex);
+            if (!wallpaperTex && config) {
+                const int style = config->lockBackgroundStyle;
+                const SDL_Color tops[]={{29,38,68,255},{16,18,23,255},{57,32,57,255},{7,27,44,255},{16,18,23,255},{42,33,72,255}};
+                fillRoundedRect(r,0,0,640,480,0,tops[std::clamp(style,0,5)]);
+                if(style==4) {
+                    for(int x=0;x<640;x+=28) fillRoundedRect(r,x,0,1,480,0,th.focusBorder,0.18f);
+                    for(int y=0;y<480;y+=28) fillRoundedRect(r,0,y,640,1,0,th.focusBorder,0.18f);
+                } else if(style!=1) {
+                    // Cache-free bands keep the background inexpensive on the R36S.
+                    for(int y=0;y<480;y+=8) {
+                        float t=float(y)/480;
+                        SDL_Color c=style==2?SDL_Color{105,55,86,255}:style==3?SDL_Color{16,73,101,255}:th.focusBorder;
+                        fillRoundedRect(r,0,y,640,8,0,c,0.17f*t);
+                    }
+                }
+            }
         }
         if (alpha <= 0.02f) return;
         const float intro = easeOutCubic(anim.progress);
@@ -286,6 +303,11 @@ public:
             if (!base.texture) { drawText(r, fontLg, text, centerX, centerY, clockTint, true, true, alphaMul); return; }
             const int w = std::min(600, base.width);
             SDL_Rect dst{centerX - w / 2, centerY - base.height / 2, w, base.height};
+            if (config) {
+                const float scale = config->lockClockSize == 0 ? 0.8f : config->lockClockSize == 2 ? 1.25f : 1.0f;
+                dst.w = int(dst.w*scale); dst.h = int(dst.h*scale);
+                dst.x = centerX-dst.w/2; dst.y = centerY-dst.h/2;
+            }
             if (distortion == 1) {
                 CachedTextTexture ghost = TextTextureCache::get(r, fontLg, text, {clockTint.r, clockTint.g, clockTint.b, 70});
                 if (ghost.texture) { SDL_SetTextureAlphaMod(ghost.texture, 90); SDL_Rect g{dst.x + 2, dst.y + 2, dst.w, dst.h}; SDL_RenderCopy(r, ghost.texture, nullptr, &g); SDL_SetTextureAlphaMod(ghost.texture, 255); }
@@ -340,7 +362,9 @@ public:
         }
 
         if (!hasPin) {
-            drawLockClock(clockStr, 320, 94 + rise, alpha * intro, distortionStyle);
+            const int clockX = config ? 106 + config->lockClockX*214 : 320;
+            const int clockY = config ? 76 + config->lockClockY*82 : 94;
+            drawLockClock(clockStr, clockX, clockY + rise, alpha * intro, distortionStyle);
             std::time_t now = std::time(nullptr);
             std::tm local{};
 #ifdef _WIN32
@@ -350,17 +374,20 @@ public:
 #endif
             char dateText[64]{};
             std::strftime(dateText, sizeof(dateText), "%d/%m/%Y", &local);
-            drawText(r, fontMd, dateText, 320, 142 + rise, th.textPrimary, true, true, alpha * intro);
+            drawText(r, fontMd, dateText, config ? 106 + config->lockDateX*214 : 320,
+                     (config ? 76 + config->lockDateY*82 : 142) + rise, th.textPrimary, true, true, alpha * intro);
+            const int noticeX = config ? 106 + config->lockNoticesX*214 : 320;
+            const int noticeY = config ? 76 + config->lockNoticesY*82 : 229;
             const int count = std::min(2, static_cast<int>(notifications.size()));
             if (count == 0) {
-                MadoraDesignEngine::drawPanel(r, 120, 202 + rise, 400, 54, 22, false, th, alpha * intro);
-                drawText(r, fontSm, "Todo al día ✨", 320, 229 + rise, th.textPrimary, true, true, alpha * intro);
+                MadoraDesignEngine::drawPanel(r, std::clamp(noticeX-100,8,432), noticeY-22 + rise, 200, 44, 20, false, th, alpha * intro);
+                drawText(r, fontSm, "Todo al día", std::clamp(noticeX,108,532), noticeY + rise, th.textPrimary, true, true, alpha * intro);
             } else {
                 for (int i = 0; i < count; ++i) {
-                    const int y = 190 + i * 62 + rise;
-                    MadoraDesignEngine::drawPanel(r, 88, y, 464, 54, 22, false, th, alpha * intro);
-                    drawTextWrapped(r, fontSm, notifications[i], 108, y + 10, 424, 1, th.textPrimary, alpha * intro);
-                    drawTextRight(r, fontSm, "Madora · ahora", 532, y + 34, th.textMuted, alpha * intro);
+                    const int y = std::clamp(noticeY - 20 + i*34, 30, 326) + rise;
+                    const int x = std::clamp(noticeX-100,8,432);
+                    MadoraDesignEngine::drawPanel(r, x, y, 200, 32, 16, false, th, alpha * intro);
+                    drawTextWrapped(r, fontSm, notifications[i], x+12, y+7, 176, 1, th.textPrimary, alpha * intro);
                 }
             }
             const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 2.6f);

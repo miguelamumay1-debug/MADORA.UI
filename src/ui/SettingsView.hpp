@@ -28,7 +28,7 @@ namespace madora {
 class SettingsView {
 public:
     PopupTransition anim;
-    SettingsView() { anim.duration = 0.22f; }
+    SettingsView() { anim.duration = 0.65f; }
     std::vector<SettingCategory> categories;
     int selectedCat = 0;
     int selectedOpt = 0;
@@ -74,6 +74,33 @@ public:
     int selectedWifi = 0;
     bool factoryResetConfirm = false;
     std::string pendingPowerAction;
+    enum class VisualEditor { None, Palette, Background, LockLayout };
+    VisualEditor visualEditor = VisualEditor::None;
+    int editorX = 0, editorY = 0, editorPiece = 0;
+    bool editorHolding = false;
+    MadoraConfig* editorConfig = nullptr;
+    MadoraConfig* previewConfig = nullptr;
+    int editValues[8]{};
+    static SDL_Color paletteColor(int row, int col) {
+        static const SDL_Color hues[] = {{240,70,80,255},{245,135,50,255},{235,195,45,255},
+            {95,185,85,255},{45,185,175,255},{65,135,240,255},{145,95,225,255},{225,80,155,255}};
+        const auto h = hues[std::clamp(row,0,7)];
+        const float t = (std::clamp(col,0,8) - 4) / 5.0f;
+        auto shade = [t](int c) { return Uint8(std::clamp(t >= 0 ? c * (1.0f-t) : c + (255-c)*(-t), 0.0f, 255.0f)); };
+        return {shade(h.r), shade(h.g), shade(h.b), 255};
+    }
+    void openVisualEditor(VisualEditor mode, MadoraConfig& cfg) {
+        visualEditor = mode; editorConfig = &cfg; editorX = editorY = editorPiece = 0; editorHolding = false;
+        editValues[0] = cfg.lockClockX; editValues[1] = cfg.lockClockY;
+        editValues[2] = cfg.lockDateX; editValues[3] = cfg.lockDateY;
+        editValues[4] = cfg.lockNoticesX; editValues[5] = cfg.lockNoticesY;
+        editValues[6] = cfg.lockClockSize; editValues[7] = cfg.lockBackgroundStyle;
+        if (mode == VisualEditor::Background) { editorX = cfg.lockBackgroundStyle % 3; editorY = cfg.lockBackgroundStyle / 3; }
+        if (mode == VisualEditor::Palette) {
+            int n = cfg.accentIdx >= 8 ? cfg.accentIdx - 8 : 5*9+4;
+            editorX = n % 9; editorY = n / 9;
+        }
+    }
     bool softwareGuideOpen = false;
     int softwareGuidePage = 0; // 0 = novedades, 1 = actualizaciones
     int softwareGuideScroll = 0;
@@ -169,6 +196,7 @@ public:
         inOptionsPane = false;
         editingOption = false;
         profileName = cfg.activeUser;
+        previewConfig = &cfg;
         profileAvatarPath = cfg.avatarPath;
         lockContinuePreviewScale = cfg.lockscreenContinueScale;
 
@@ -178,11 +206,8 @@ public:
                 cfg.darkMode = (optionIntValue("theme_mode") == 1);
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
-        ui.options.push_back({"accent_col", "Color de acento", "Borde y brillo de selección", SettingType::Cycle, false, cfg.accentIdx, 0, 0,
-            {"Azul cielo", "Menta", "Coral", "Lavanda", "Ámbar", "Glaciar", "Cobre", "Lima"}, "", [&cfg, this]() {
-                cfg.accentIdx = optionIntValue("accent_col");
-                if (onAppearanceChanged) onAppearanceChanged();
-            }});
+        ui.options.push_back({"accent_col", "Paleta de color", "Elige un tono y su intensidad", SettingType::Action, false, 0, 0, 0,
+            {}, "Editar", [&cfg, this]() { openVisualEditor(VisualEditor::Palette, cfg); }});
         ui.options.push_back({"home_layout", "Tema de visualización", "Diseño de la pantalla de inicio", SettingType::Cycle, false, cfg.homeLayout, 0, 0,
             {"Dinámico", "Cuadrícula Wii", "LITE"}, "", [&cfg, this]() {
                 cfg.homeLayout = optionIntValue("home_layout");
@@ -190,6 +215,10 @@ public:
             }});
         ui.options.push_back({"wallpaper", "Fondo de pantalla", "Elegir una imagen para la interfaz", SettingType::Action, false, 0, 0, 0, {}, cfg.wallpaperPath.empty() ? "Predeterminado" : "Personalizado",
             [this]() { if (onOpenWallpaper) onOpenWallpaper(); }});
+        ui.options.push_back({"lock_background", "Fondo de bloqueo", "Aurora, Liso, Atardecer, Océano, Cuadros o Halo", SettingType::Action, false, 0, 0, 0,
+            {}, "Elegir", [&cfg, this]() { openVisualEditor(VisualEditor::Background, cfg); }});
+        ui.options.push_back({"lock_layout", "Disposición del bloqueo", "Mueve reloj, fecha y avisos", SettingType::Action, false, 0, 0, 0,
+            {}, "Editar", [&cfg, this]() { openVisualEditor(VisualEditor::LockLayout, cfg); }});
         ui.options.push_back({"clear_wp", "Quitar fondo", "Volver al fondo de Madora", SettingType::Action, false, 0, 0, 0, {}, "",
             [&cfg, this]() {
                 cfg.wallpaperPath.clear();
@@ -622,6 +651,38 @@ public:
 
     bool handleAction(NavAction act, AudioManager& audio) {
         if (!anim.active || anim.closing) return false;
+        if (visualEditor != VisualEditor::None && editorConfig) {
+            auto& cfg = *editorConfig;
+            const int dx = act == NavAction::Right ? 1 : act == NavAction::Left ? -1 : 0;
+            const int dy = act == NavAction::Down ? 1 : act == NavAction::Up ? -1 : 0;
+            if (act == NavAction::B) { visualEditor = VisualEditor::None; audio.play("back"); return true; }
+            if (visualEditor == VisualEditor::Palette) {
+                editorX = std::clamp(editorX + dx, 0, 8); editorY = std::clamp(editorY + dy, 0, 7);
+                if (act == NavAction::A) { cfg.accentIdx = 8 + editorY*9 + editorX; visualEditor = VisualEditor::None;
+                    if (onAppearanceChanged) onAppearanceChanged(); }
+            } else if (visualEditor == VisualEditor::Background) {
+                editorX = std::clamp(editorX + dx, 0, 2); editorY = std::clamp(editorY + dy, 0, 1);
+                if (act == NavAction::A) { cfg.lockBackgroundStyle = editorY*3 + editorX; cfg.lockscreenWallpaperPath.clear();
+                    visualEditor = VisualEditor::None; if (onAppearanceChanged) onAppearanceChanged(); }
+            } else {
+                if (act == NavAction::L1 || act == NavAction::R1)
+                    editValues[6] = std::clamp(editValues[6] + (act == NavAction::R1 ? 1 : -1), 0, 2);
+                if (act == NavAction::A) editorHolding = !editorHolding;
+                if (editorHolding && (dx || dy)) {
+                    const int n = editorPiece * 2;
+                    int x = std::clamp(editValues[n]+dx,0,2), y = std::clamp(editValues[n+1]+dy,0,3);
+                    for (int i=0;i<3;++i) if (i != editorPiece && editValues[i*2+1] == y) editValues[i*2+1] = editValues[n+1];
+                    editValues[n]=x; editValues[n+1]=y;
+                } else if (!editorHolding && (dx || dy)) editorPiece = std::clamp(editorPiece + (dy ? dy : dx),0,2);
+                if (act == NavAction::Start) {
+                    cfg.lockClockX=editValues[0]; cfg.lockClockY=editValues[1]; cfg.lockDateX=editValues[2]; cfg.lockDateY=editValues[3];
+                    cfg.lockNoticesX=editValues[4]; cfg.lockNoticesY=editValues[5]; cfg.lockClockSize=editValues[6];
+                    visualEditor=VisualEditor::None; if (onAppearanceChanged) onAppearanceChanged();
+                }
+            }
+            if (dx || dy) audio.play("move");
+            return true;
+        }
 
         if (softwareGuideOpen) {
             if (act == NavAction::B) {
@@ -781,7 +842,8 @@ public:
         float a = anim.alpha();
         MadoraDesignEngine::drawBackground(r, th);
         const float progress = std::max(0.0f, std::min(1.0f, anim.progress));
-        const float slide = 1.0f - std::pow(1.0f - progress, 3.0f);
+        const float u = progress - 1.0f;
+        const float slide = 1.0f + 2.25f*u*u*u + 1.25f*u*u;
         const int offsetY = static_cast<int>((1.0f - slide) * 470.0f);
         const SDL_Color panel = th.cardBg;
         const SDL_Color accent = th.focusBorder;
@@ -811,13 +873,23 @@ public:
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontMd, category.title, 30, 114 + offsetY, text, false, false, a);
+        if (category.id == "ui") {
+            fillRoundedRect(r, 30, 145 + offsetY, 580, 62, 20, th.cardSurface, a);
+            fillRoundedRect(r, 42, 153 + offsetY, 72, 46, 12, accent, a);
+            drawText(r,fontMd,"21:30",78,176+offsetY,panel,true,true,a);
+            drawText(r,fontMd,"Vista previa del bloqueo",128,155+offsetY,text,false,false,a);
+            const char* backgrounds[]={"Aurora","Liso","Atardecer","Océano","Cuadros","Halo"};
+            int style = previewConfig ? std::clamp(previewConfig->lockBackgroundStyle,0,5) : 0;
+            drawText(r,fontSm,std::string(backgrounds[style])+" · Color activo",128,181+offsetY,muted,false,false,a);
+        }
         if (!category.subtitle.empty())
             drawTextRight(r, fontSm, "Ajustes / " + category.title, 608, 118 + offsetY, muted, a);
         const auto& opts = category.options;
-        const SDL_Rect rowsClip{22, 142 + offsetY, 596, 292};
+        const int rowTop = category.id == "ui" ? 216 : 146;
+        const SDL_Rect rowsClip{22, rowTop + offsetY - 4, 596, 434 - rowTop};
         SDL_RenderSetClipRect(r, &rowsClip);
         for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
-            const int y = 146 + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
+            const int y = rowTop + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
             if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
             const float enter = std::max(0.0f, std::min(1.0f, std::min(anim.alpha() * 1.5f, categoryEnterTime * 2.0f) - i * 0.07f));
             fillRoundedRect(r, 30, y, 580, 54, 22, th.cardSurface, a * enter);
@@ -847,11 +919,49 @@ public:
             }
         }
         if (inOptionsPane && !opts.empty()) {
-            const int y = 146 + offsetY + static_cast<int>(std::lround(selectionY - optionScroll * 62.0f));
+            const int y = rowTop + offsetY + static_cast<int>(std::lround(selectionY - optionScroll * 62.0f));
             MadoraDesignEngine::drawOutline(r, 30, y, 580, 54, 22, th.darkMode ? white : accent, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontSm, "B Volver     L1 / R1 Categoría     A Elegir", 30, 444 + offsetY, muted, false, false, a);
+        if (category.id == "ui" && !opts.empty()) {
+            // Keep the preview in the scrollable content so every option remains reachable.
+            drawTextRight(r, fontSm, "Vista previa · " + std::string("Bloqueo"), 608, 44 + offsetY, muted, a);
+        }
+        if (visualEditor != VisualEditor::None) {
+            fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.85f*a);
+            fillRoundedRect(r, 10, 10, 620, 460, 30, panel, a);
+            const char* title = visualEditor == VisualEditor::Palette ? "Paleta de color" :
+                visualEditor == VisualEditor::Background ? "Fondo de bloqueo" : "Disposición del bloqueo";
+            drawText(r, fontLg, title, 32, 26, text, false, false, a);
+            if (visualEditor == VisualEditor::Palette) {
+                for (int row=0;row<8;++row) for (int col=0;col<9;++col) {
+                    const int x=39+col*63, y=78+row*43;
+                    fillRoundedRect(r,x,y,55,35,9,paletteColor(row,col),a);
+                    if (row==editorY && col==editorX) MadoraDesignEngine::drawOutline(r,x-2,y-2,59,39,11,{255,255,255,255},a);
+                }
+            } else if (visualEditor == VisualEditor::Background) {
+                const char* names[]={"Aurora","Liso","Atardecer","Océano","Cuadros","Halo"};
+                const SDL_Color colors[]={{65,78,132,255},{27,30,40,255},{116,67,99,255},{17,76,106,255},{57,68,91,255},{76,62,120,255}};
+                for(int i=0;i<6;++i) {
+                    int x=32+(i%3)*194,y=90+(i/3)*158;
+                    fillRoundedRect(r,x,y,180,144,20,colors[i],a);
+                    drawText(r,fontMd,names[i],x+12,y+100,{255,255,255,255},false,false,a);
+                    if(editorConfig && editorConfig->lockBackgroundStyle==i) drawText(r,fontSm,"En uso",x+12,y+12,{255,255,255,255},false,false,a);
+                    if(i==editorY*3+editorX) MadoraDesignEngine::drawOutline(r,x,y,180,144,20,accent,a);
+                }
+            } else {
+                const char* names[]={"Reloj","Fecha","Avisos"};
+                for(int y=0;y<4;++y) for(int x=0;x<3;++x)
+                    MadoraDesignEngine::drawOutline(r,40+x*188,78+y*84,180,76,12,muted,a*0.6f);
+                for(int i=0;i<3;++i) {
+                    int x=40+editValues[i*2]*188,y=78+editValues[i*2+1]*84;
+                    fillRoundedRect(r,x+4,y+4,172,68,14,i==editorPiece?accent:th.cardSurface,a);
+                    drawText(r,fontMd,names[i],x+90,y+38,i==editorPiece?panel:text,true,true,a);
+                }
+            }
+            drawText(r,fontSm,visualEditor == VisualEditor::LockLayout ? "A Tomar / soltar   START Guardar   B Cancelar" : "Cruceta Mover   A Aplicar   B Cancelar",32,440,muted,false,false,a);
+        }
         if (!pendingPowerAction.empty()) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, SDL_Color{16,18,23,255}, 0.8f * a);
             fillRoundedRect(r, 92, 158, 456, 164, 24, panel, a);
