@@ -34,7 +34,8 @@ def main():
                 if not isinstance(record, dict) or not key.endswith(".zip") or "/" in key or "\\" in key:
                     continue
                 attr = record.get("attr") or {}
-                rows.append((clean(key), clean(attr.get("title") or key), clean(attr.get("inst") or attr.get("desc"))))
+                rows.append((clean(key), clean(attr.get("title") or key), clean(attr.get("desc")),
+                             clean(attr.get("availability")), clean(attr.get("inst")), clean((record.get("source") or {}).get("size"))))
             if not rows:
                 raise ValueError("Catálogo vacío")
             rows.sort(key=lambda row: row[1].casefold())

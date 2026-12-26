@@ -860,20 +860,20 @@ public:
         const float u = progress - 1.0f;
         const float slide = 1.0f + 2.25f*u*u*u + 1.25f*u*u;
         const int offsetY = static_cast<int>((1.0f - slide) * 470.0f);
-        const SDL_Color panel = th.cardBg;
+        const SDL_Color panel = th.darkMode ? SDL_Color{16,18,23,255} : th.bgTop;
         const SDL_Color accent = th.focusBorder;
         const SDL_Color muted = th.textMuted;
         const SDL_Color text = th.textPrimary;
         const SDL_Color white{255, 255, 255, 255};
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.68f * progress);
         fillRoundedRect(r, 10, 10 + offsetY, 620, 460, 30, panel, a);
-        drawText(r, fontLg, "Ajustes", 30, 24 + offsetY, text, false, false, a);
-        drawText(r, fontSm, "madora", 552, 32 + offsetY, muted, false, false, a);
+        drawText(r, fontLg, "Ajustes", 34, 24 + offsetY, text, false, false, a);
+        drawTextRight(r, fontSm, "madora", 606, 30 + offsetY, muted, a);
         if (categories.empty()) return;
         selectedCat = std::max(0, std::min(selectedCat, static_cast<int>(categories.size()) - 1));
         const auto& category = categories[selectedCat];
         // Horizontally scrolling category pills, with a continuous focus camera.
-        const int pillW = 142, pillStep = 150;
+        const int pillW = 142, pillStep = 148;
         const float camera = std::max(0.0f, categoryPosition - 1.5f) * pillStep;
         const SDL_Rect pillClip{28, 62 + offsetY, 584, 36};
         SDL_RenderSetClipRect(r, &pillClip);
@@ -882,12 +882,12 @@ public:
             if (x + pillW < 22 || x > 618) continue;
             const bool active = i == selectedCat;
             fillRoundedRect(r, x, 62 + offsetY, pillW, 34, 18,
-                            active ? accent : th.cardSurface, a);
+                            active ? accent : th.cardBg, a);
             drawTextWrapped(r, fontSm, categories[i].title, x + 12, 70 + offsetY,
                             pillW - 20, 1, active ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : muted, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
-        drawText(r, fontMd, category.title, 30, 104 + offsetY, text, false, false, a);
+        drawText(r, fontMd, category.title, 34, 108 + offsetY, text, false, false, a);
         if (category.id == "ui") {
             fillRoundedRect(r, 28, 132 + offsetY, 282, 82, 20, th.cardSurface, a);
             fillRoundedRect(r, 326, 132 + offsetY, 286, 82, 20, th.cardSurface, a);
@@ -902,18 +902,18 @@ public:
         if (!category.subtitle.empty())
             drawTextRight(r, fontSm, "Ajustes / " + category.title, 608, 108 + offsetY, muted, a);
         const auto& opts = category.options;
-        const int rowTop = category.id == "ui" ? 224 : 110;
+        const int rowTop = category.id == "ui" ? 224 : 158;
         const SDL_Rect rowsClip{28, rowTop + offsetY - 4, 584, 426 - rowTop};
         SDL_RenderSetClipRect(r, &rowsClip);
         for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
             int y = rowTop + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
             if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
-            const float enter = std::clamp(categoryEnterTime * 2.0f - i * 0.1f, 0.0f, 1.0f);
+            const float enter = std::clamp(categoryEnterTime * 3.0f - (i % 5) * 0.08f, 0.0f, 1.0f);
             y += int((1.0f-enter)*16);
             fillRoundedRect(r, 28, y, 584, 54, 22, th.cardSurface, a * enter);
             if (inOptionsPane && i == selectedOpt)
                 fillRoundedRect(r, 34, y + 15, 4, 24, 2, accent, a);
-            drawTextWrapped(r, fontMd, opts[i].label, 46, y + 5, 360, 1, text, a * enter);
+            drawTextWrapped(r, fontMd, opts[i].label, 46, y + 6, 360, 1, text, a * enter);
             drawTextWrapped(r, fontSm, opts[i].description, 46, y + 30, 365, 1, muted, a * enter);
             const auto& opt = opts[i];
             if (opt.type == SettingType::Toggle) {
@@ -938,10 +938,10 @@ public:
         }
         if (inOptionsPane && !opts.empty()) {
             const int y = rowTop + offsetY + static_cast<int>(std::lround(selectionY - optionScroll * 62.0f));
-            MadoraDesignEngine::drawOutline(r, 30, y, 580, 54, 22, th.darkMode ? white : accent, a);
+            MadoraDesignEngine::drawOutline(r, 26, y - 2, 588, 58, 24, th.darkMode ? white : accent, a);
         }
         SDL_RenderSetClipRect(r, nullptr);
-        drawText(r, fontSm, "B Volver     L1 / R1 Categoría     A Elegir", 30, 444 + offsetY, muted, false, false, a);
+        drawText(r, fontSm, "◀ ▶ Categoría   ·   A Elegir   ·   B Volver", 34, 444 + offsetY, muted, false, false, a);
         if (category.id == "ui" && !opts.empty()) {
             // Keep the preview in the scrollable content so every option remains reachable.
             drawTextRight(r, fontSm, "Vista previa · " + std::string("Bloqueo"), 608, 44 + offsetY, muted, a);

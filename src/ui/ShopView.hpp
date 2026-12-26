@@ -15,103 +15,162 @@
 namespace madora {
 class ShopView {
 public:
-    struct Port { std::string file, title, detail; };
-    PopupTransition anim;
+    struct Port { std::string file, title, detail, availability, instructions, bytes; };
     std::vector<Port> ports;
-    int selected = 0;
-    bool confirm = false, busy = false;
+    std::vector<int> list;
+    int selected = 0, tab = 0, pid = -1;
+    bool detail = false, confirm = false, busy = false, installing = false;
+    float slide = 0, detailTime = 0;
     std::string message, root, worker, roms;
-    int pid = -1;
 
+    void filter() {
+        list.clear();
+        for (int i=0;i<(int)ports.size();++i) {
+            // Free packages are shown in the free collection.
+            if (tab == 2 && ports[i].availability != "free") continue;
+            list.push_back(i);
+        }
+        selected = 0; slide = 0;
+    }
     void open(const std::string& assets, const std::string& romRoot) {
-        roms = romRoot; root = romRoot + "/madora/shop"; worker = assets + "/madora_shop.py";
-        std::error_code ec;
-        std::filesystem::create_directories(root, ec);
-        selected = 0; confirm = false; load(); anim.open();
+        roms=romRoot; root=romRoot+"/madora/shop"; worker=assets+"/madora_shop.py";
+        std::error_code ec; std::filesystem::create_directories(root,ec);
+        tab=0; detail=false; confirm=false; load();
         if (ports.empty() && !busy) start(false);
     }
     void load() {
-        ports.clear();
-        std::ifstream in(root + "/catalog.tsv");
-        std::string line;
-        while (std::getline(in, line)) {
-            auto a = line.find('\t'), b = line.find('\t', a == std::string::npos ? 0 : a + 1);
-            if (a != std::string::npos && b != std::string::npos)
-                ports.push_back({line.substr(0,a), line.substr(a+1,b-a-1), line.substr(b+1)});
+        ports.clear(); std::ifstream in(root+"/catalog.tsv"); std::string line;
+        while(std::getline(in,line)) {
+            if (!line.empty() && line.back()=='\r') line.pop_back();
+            std::vector<std::string> fields; std::stringstream ss(line); std::string f;
+            while(std::getline(ss,f,'\t')) fields.push_back(f);
+            if(fields.size()>=3) ports.push_back({fields[0],fields[1],fields[2],
+                fields.size()>3?fields[3]:"",fields.size()>4?fields[4]:"",fields.size()>5?fields[5]:""});
         }
-        if (selected >= (int)ports.size()) selected = 0;
+        filter();
     }
     void start(bool install) {
-        if (busy) return;
+        if(busy || (install && list.empty())) return;
 #ifdef __linux__
-        if (install && ports.empty()) return;
-        pid = fork();
-        if (pid == 0) {
-            if (install) execlp("python3", "python3", worker.c_str(), root.c_str(), "install", ports[selected].file.c_str(), roms.c_str(), (char*)nullptr);
-            else execlp("python3", "python3", worker.c_str(), root.c_str(), "catalog", (char*)nullptr);
+        pid=fork();
+        if(pid==0) {
+            if(install) execlp("python3","python3",worker.c_str(),root.c_str(),"install",ports[list[selected]].file.c_str(),roms.c_str(),(char*)nullptr);
+            else execlp("python3","python3",worker.c_str(),root.c_str(),"catalog",(char*)nullptr);
             _exit(127);
         }
-        if (pid < 0) { message = "No se pudo iniciar la tienda"; pid = -1; return; }
-        busy = true; message = install ? "Instalando con PortMaster..." : "Actualizando catálogo...";
+        if(pid<0) { message="No se pudo iniciar la operación"; return; }
+        busy=true; installing=install; message=install?"Instalando con PortMaster…":"Consultando catálogo…";
 #else
-        message = "La tienda requiere la consola Linux";
+        message="La instalación requiere Linux";
 #endif
     }
-    void poll() {
+    void poll(float dt) {
+        slide+=(std::max(0, (selected-(tab==0?1:0))/3)*1.0f-slide)*(1.0f-std::exp(-18.0f*dt));
+        detailTime=std::clamp(detailTime+(detail?dt:-dt)*4.0f,0.0f,1.0f);
 #ifdef __linux__
-        if (!busy || pid <= 0) return;
-        int status = 0;
-        if (waitpid(pid, &status, WNOHANG) != pid) return;
-        busy = false; pid = -1;
-        std::ifstream in(root + "/status.txt");
-        std::string state; std::getline(in, state); std::getline(in, message);
-        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-            if (state != "error" || message.empty()) message = "No se pudo completar la operación";
+        if(!busy || pid<=0) return;
+        int status=0;
+        if(waitpid(pid,&status,WNOHANG)!=pid) return;
+        busy=false; pid=-1;
+        std::ifstream in(root+"/status.txt"); std::string state; std::getline(in,state); std::getline(in,message);
+        if(!WIFEXITED(status)||WEXITSTATUS(status)!=0) {
+            if(state!="error" || message.empty()) message="No se pudo completar la operación";
         }
-        load();
+        if(!installing) load();
 #endif
     }
-    bool action(NavAction act) {
-        if (confirm) {
-            if (act == NavAction::A) { confirm = false; start(true); }
-            else if (act == NavAction::B) confirm = false;
+    bool action(NavAction a) {
+        if(confirm) {
+            if(a==NavAction::A) {confirm=false; start(true);}
+            if(a==NavAction::B) confirm=false;
             return true;
         }
-        if (act == NavAction::B) { anim.close(); return false; }
-        if (busy) return true;
-        if (act == NavAction::X) start(false);
-        if (!ports.empty()) {
-            if (act == NavAction::Up) selected = (selected + (int)ports.size() - 1) % (int)ports.size();
-            if (act == NavAction::Down) selected = (selected + 1) % (int)ports.size();
-            if (act == NavAction::A) confirm = true;
+        if(detail) {
+            if(a==NavAction::B) detail=false;
+            if(a==NavAction::A && !busy) confirm=true;
+            return true;
+        }
+        if(a==NavAction::B) return false;
+        if(a==NavAction::X && !busy) start(false);
+        if(a==NavAction::L1 || a==NavAction::R1) {
+            tab=(tab+(a==NavAction::R1?1:2))%3; filter();
+        }
+        int n=(int)list.size();
+        if(n) {
+            if(a==NavAction::Left && !(tab==0 && selected==1)) selected=std::max(0,selected-1);
+            if(a==NavAction::Right && !(tab==0 && selected==0)) selected=std::min(n-1,selected+1);
+            if(a==NavAction::Up) selected=std::max(0,tab==0 && selected<=3?0:selected-3);
+            if(a==NavAction::Down) selected=std::min(n-1,tab==0 && selected==0?1:selected+3);
+            if(a==NavAction::A) { detail=true; detailTime=0; }
         }
         return true;
     }
-    void render(SDL_Renderer* r, TextureCache& cache, const std::string& assets, TTF_Font* lg, TTF_Font* md, TTF_Font* sm, const ThemeColors& th) const {
-        MadoraDesignEngine::drawBackground(r, th);
-        if (auto* icon = cache.get(r, assets + "/icons/madora_shop.png")) {
-            SDL_Rect dst{22, 16, 44, 44}; SDL_RenderCopy(r, icon, nullptr, &dst);
+    static SDL_Color colorFor(const std::string& name) {
+        unsigned h=2166136261u; for(unsigned char c:name) h=(h^c)*16777619u;
+        const SDL_Color colors[]={{91,124,250,255},{31,138,109,255},{123,75,214,255},
+                                  {184,106,30,255},{15,90,140,255},{140,47,90,255}};
+        return colors[h%6];
+    }
+    void art(SDL_Renderer* r,TTF_Font* font,const Port& p,int x,int y,int w,int h,int rad,const ThemeColors& th) const {
+        SDL_Color c=colorFor(p.title);
+        fillRoundedRect(r,x,y,w,h,rad,c,1);
+        SDL_Color light{(Uint8)std::min(255,c.r+38),(Uint8)std::min(255,c.g+38),(Uint8)std::min(255,c.b+38),255};
+        fillRoundedRect(r,x+w/2,y+4,w/2-4,h-8,std::max(2,rad-4),light,0.30f);
+        drawText(r,font,p.title.empty()?"?":p.title.substr(0,1),x+w/2,y+h/2,{255,255,255,235},true,true);
+    }
+    void render(SDL_Renderer* r,TextureCache& cache,const std::string& assets,TTF_Font* lg,TTF_Font* md,TTF_Font* sm,const ThemeColors& th) const {
+        fillRoundedRect(r,0,0,640,480,0,{16,18,23,255},1);
+        const SDL_Color text{238,241,251,255}, muted{139,146,167,255}, panel{24,27,35,255}, accent=th.focusBorder;
+        drawText(r,lg,"Tienda",24,14,text);
+        const char* tabs[]={"Destacados","Ports","Gratis"};
+        const int xs[]={358,464,530}, widths[]={100,60,82};
+        for(int i=0;i<3;++i) {
+            fillRoundedRect(r,xs[i],17,widths[i],30,16, i==tab?accent:panel,1);
+            drawText(r,sm,tabs[i],xs[i]+widths[i]/2,32,i==tab?SDL_Color{16,18,23,255}:text,true,true);
         }
-        drawText(r, lg, "Madora Shop", 76, 20, th.textPrimary);
-        drawText(r, sm, "Catálogo oficial de PortMaster", 76, 52, th.textMuted);
-        if (!message.empty()) drawTextWrapped(r, sm, message, 24, 80, 590, 1, th.textMuted);
-        if (ports.empty() && !busy) drawText(r, md, "Pulsa X para cargar el catálogo", 320, 240, th.textMuted, true);
-        int first = std::max(0, selected - 4);
-        for (int i = first; i < (int)ports.size() && i < first + 5; ++i) {
-            int y = 112 + (i-first)*52;
-            MadoraDesignEngine::drawPanel(r, 20, y, 600, 46, 14, i == selected, th);
-            drawText(r, md, ports[i].title, 36, y+12, th.textPrimary);
+        if(detail && !list.empty()) {
+            const auto& p=ports[list[selected]];
+            const int dy=static_cast<int>((1.0f-detailTime)*40);
+            art(r,lg,p,30,76+dy,210,210,28,th);
+            drawTextWrapped(r,md,p.title,260,78+dy,342,2,text);
+            drawTextWrapped(r,sm,"PortMaster · "+p.availability,260,136,340,1,muted);
+            drawTextWrapped(r,sm,p.detail,260,160+dy,340,5,text);
+            fillRoundedRect(r,260,302+dy,340,40,22,accent,1);
+            drawText(r,sm,busy?"Instalando…":"Instalar",430,322+dy,{16,18,23,255},true,true);
+            if(!message.empty()) drawTextWrapped(r,sm,message,260,352,340,3,muted);
+            if(!p.instructions.empty()) drawTextWrapped(r,sm,p.instructions,30,306,210,5,muted);
+            if(confirm) {
+                fillRoundedRect(r,80,166,480,140,24,panel,1);
+                drawTextWrapped(r,md,"¿Instalar "+p.title+"?",104,188,430,2,text);
+                drawText(r,sm,"A Confirmar · B Cancelar",320,274,muted,true,true);
+            }
+        } else {
+            SDL_Rect clip{24,58,592,384}; SDL_RenderSetClipRect(r,&clip);
+            int top=64;
+            if(tab==0 && !list.empty()) {
+                const auto& p=ports[list[0]];
+                fillRoundedRect(r,30,top,580,130,24,colorFor(p.title),1);
+                drawText(r,sm,"Destacado de PortMaster",50,top+16,text);
+                drawTextWrapped(r,lg,p.title,50,top+40,520,1,text);
+                drawTextWrapped(r,sm,p.detail,50,top+82,520,2,text);
+                if(selected==0) MadoraDesignEngine::drawOutline(r,28,top-2,584,134,26,{255,255,255,255},1);
+                top+=142;
+            }
+            for(int i=(tab==0?1:0);i<(int)list.size();++i) {
+                const auto& p=ports[list[i]];
+                int cell=i-(tab==0?1:0), row=cell/3, col=cell%3, x=30+col*196, y=top+row*140-(int)(slide*140);
+                if(y+128<58 || y>442) continue;
+                fillRoundedRect(r,x,y,188,128,20,panel,1);
+                art(r,md,p,x+8,y+8,172,76,14,th);
+                drawTextWrapped(r,sm,p.title,x+8,y+88,170,1,text);
+                drawTextWrapped(r,sm,"Port · "+p.availability,x+8,y+106,170,1,muted);
+                if(i==selected) MadoraDesignEngine::drawOutline(r,x-2,y-2,192,132,22,{255,255,255,255},1);
+            }
+            SDL_RenderSetClipRect(r,nullptr);
+            if(list.empty()) drawText(r,sm,busy?"Cargando catálogo…":"X Cargar catálogo",320,230,muted,true,true);
         }
-        if (!ports.empty()) {
-            const auto& detail = ports[selected].detail;
-            drawTextWrapped(r, sm, detail.substr(0, 220), 24, 380, 590, 2, th.textMuted);
-        }
-        drawText(r, sm, "A instalar   ·   X actualizar catálogo   ·   B volver", 320, 454, th.textMuted, true);
-        if (confirm && !ports.empty()) {
-            MadoraDesignEngine::drawPanel(r, 68, 166, 504, 140, 22, true, th);
-            drawTextWrapped(r, md, "¿Instalar " + ports[selected].title + "?", 92, 188, 456, 2, th.textPrimary);
-            drawText(r, sm, "A confirmar   ·   B cancelar", 320, 272, th.textMuted, true);
-        }
+        drawTextWrapped(r,sm,message,24,444,590,1,muted);
+        drawTextRight(r,sm,detail?"A Instalar · B Volver":"L1/R1 Categoría · A Ver · X Actualizar · B Volver",616,462,muted);
     }
 };
 }

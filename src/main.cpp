@@ -1555,11 +1555,11 @@ int main(int argc, char* argv[]) {
         const Uint64 frameStart = SDL_GetPerformanceCounter();
         refreshUpdateCheck();
         refreshPortCheck();
-        shopView.poll();
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>(now - lastTick) / static_cast<float>(freq);
         if (dt > 0.05f) dt = 0.05f;
         lastTick = now;
+        shopView.poll(dt);
 
         const float sheetTarget = (notificationsOpen || controlCenterOpen) ? 1.0f : 0.0f;
         bottomSheetVelocity += (230.0f * (sheetTarget - bottomSheetProgress) - 22.0f * bottomSheetVelocity) * dt;
