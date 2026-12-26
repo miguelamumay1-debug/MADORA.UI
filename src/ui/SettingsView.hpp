@@ -727,7 +727,12 @@ public:
             return true;
         }
         if (!pendingPowerAction.empty()) {
+            if (act == NavAction::Left || act == NavAction::Right) {
+                powerSlideTarget = act == NavAction::Right ? 1.0f : 0.0f; audio.play("move"); return true;
+            }
+            if (act == NavAction::A && powerSlideTarget < 1.0f) { powerSlideTarget = 1.0f; return true; }
             if (act == NavAction::A || act == NavAction::B) {
+                powerSlideTarget = 0.0f;
                 const std::string action = pendingPowerAction;
                 pendingPowerAction.clear();
                 audio.play(act == NavAction::A ? "select" : "back");
@@ -987,9 +992,15 @@ public:
         }
         if (!pendingPowerAction.empty()) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, SDL_Color{16,18,23,255}, 0.8f * a);
-            fillRoundedRect(r, 92, 158, 456, 164, 24, panel, a);
-            drawText(r, fontMd, pendingPowerAction == "poweroff" ? "¿Apagar consola?" : "¿Reiniciar consola?", 320, 192, text, true, true, a);
-            drawText(r, fontSm, "A Confirmar     B Cancelar", 320, 276, accent, true, true, a);
+            const int shift = static_cast<int>((1.0f-powerConfirmProgress)*32);
+            fillRoundedRect(r, 92, 138+shift, 456, 194, 30, panel, a);
+            drawMaterialIcon(r, iconFont, "power_settings_new", 320, 170+shift, accent, a, 26);
+            drawText(r, fontMd, pendingPowerAction == "poweroff" ? "¿Apagar consola?" : "¿Reiniciar consola?", 320, 208+shift, text, true, true, a);
+            fillRoundedRect(r, 126, 240+shift, 388, 46, 23, th.cardSurface, a);
+            fillRoundedRect(r, 132+static_cast<int>(340*powerSlide), 245+shift, 36, 36, 18, accent, a);
+            drawMaterialIcon(r, iconFont, "power_settings_new", 150+static_cast<int>(340*powerSlide), 263+shift, panel, a, 18);
+            drawText(r, fontSm, "A Deslizar y confirmar", 320, 263+shift, text, true, true, a);
+            drawText(r, fontSm, "B Cancelar", 320, 307+shift, muted, true, true, a);
         }
         if (wifiModalOpen) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.72f * a);
