@@ -94,5 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload latest "dist/installer/MADORA INSTALLER.exe" --clobber
-          RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
-          gh release upload "madora-${RELEASE_VERSION}" "dist/installer/MADORA INSTALLER.exe" --clobber
+          $releaseVersion = (Get-Content -Raw assets/release-logos/current-version.txt).Trim()
+          gh release upload latest "dist/installer/MADORA INSTALLER.exe" --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload "madora-$releaseVersion" "dist/installer/MADORA INSTALLER.exe" --clobber
