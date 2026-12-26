@@ -52,6 +52,7 @@ public:
             selectionY = selectedOpt * 62.0f;
             selectionVelocity = 0.0f;
         }
+        powerSlide += ((pendingPowerAction.empty() ? 0.0f : powerSlideTarget) - powerSlide)*(1.0f-std::exp(-14.0f*std::max(0.0f,dt)));
         powerConfirmProgress += ((pendingPowerAction.empty() ? 0.0f : 1.0f)-powerConfirmProgress)*(1.0f-std::exp(-16.0f*std::max(0.0f,dt)));
         categoryEnterTime = std::min(1.0f, categoryEnterTime + std::max(0.0f, dt) * 5.0f);
         const float k = 1.0f - std::exp(-42.0f * std::max(0.0f, dt));
@@ -77,6 +78,8 @@ public:
     bool factoryResetConfirm = false;
     std::string pendingPowerAction;
     float powerConfirmProgress = 0.0f;
+    float powerSlide = 0.0f;
+    float powerSlideTarget = 0.0f;
     enum class VisualEditor { None, Palette, Background, LockLayout };
     VisualEditor visualEditor = VisualEditor::None;
     int editorX = 0, editorY = 0, editorPiece = 0;
