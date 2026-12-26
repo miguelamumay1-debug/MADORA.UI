@@ -45,6 +45,7 @@ jobs:
           cp "$LOGO_SOURCE" "dist/madora-update-logo-v${RELEASE_VERSION}.png"
           (cd dist/madora && zip -qr ../madora-assets.zip assets)
           (cd dist/madora && zip -qr ../madora-boot.zip boot)
+          cp assets/release-logos/current-version.txt dist/release-name.txt
           echo "${{ github.sha }}" > dist/version.txt
           cp dist/version.txt dist/madora/version.txt
 
@@ -58,18 +59,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION_TAG="madora-doggy"
-          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Madora Doggy" --notes "Auto-built ARM64 release for RK3326"
-          gh release view "$VERSION_TAG" >/dev/null 2>&1 || gh release create "$VERSION_TAG" --title "Madora Doggy" --notes "Madora Doggy para consolas RK3326"
           RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
-          gh release upload latest dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
+          VERSION_TAG="madora-${RELEASE_VERSION}"
+          RELEASE_TITLE="Madora ${RELEASE_VERSION}"
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "$RELEASE_TITLE" --notes "Auto-built ARM64 release for RK3326"
+          gh release view "$VERSION_TAG" >/dev/null 2>&1 || gh release create "$VERSION_TAG" --title "$RELEASE_TITLE" --notes "Madora Doggy para consolas RK3326"
+          RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
+          gh release upload latest dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/release-name.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
           gh release upload "$VERSION_TAG" dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
           {
             cat dist/CHANGELOG.md
             printf '\n\n![Logo de Madora, actualización %s](https://github.com/%s/releases/download/latest/madora-update-logo-v%s.png)\n' "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_VERSION"
           } > dist/release-notes.md
-          gh release edit latest --title "Madora Doggy" --notes-file dist/release-notes.md
-          gh release edit "$VERSION_TAG" --title "Madora Doggy" --notes-file dist/release-notes.md
+          gh release edit latest --title "$RELEASE_TITLE" --notes-file dist/release-notes.md
+          gh release edit "$VERSION_TAG" --title "$RELEASE_TITLE" --notes-file dist/release-notes.md
 
   build-installer:
     needs: build-arm64

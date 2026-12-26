@@ -21,6 +21,8 @@ public:
     int selected = 0, tab = 0, pid = -1;
     bool detail = false, confirm = false, busy = false, installing = false;
     float slide = 0, detailTime = 0;
+    int updatePid = -1;
+    std::string updateName;
     std::string message, root, worker, roms;
 
     void filter() {
@@ -32,11 +34,30 @@ public:
         }
         selected = 0; slide = 0;
     }
-    void open(const std::string& assets, const std::string& romRoot) {
+    bool updateReady(const std::string& base) const { std::error_code ec; return std::filesystem::is_regular_file(base+"/madora/downloaded-update/madora-ui",ec); }
+    bool updateReady() const { return updateReady(roms); }
+    void open(const std::string& assets, const std::string& romRoot, bool updates=false) {
         roms=romRoot; root=romRoot+"/madora/shop"; worker=assets+"/madora_shop.py";
         std::error_code ec; std::filesystem::create_directories(root,ec);
-        tab=0; detail=false; confirm=false; load();
+        tab=updates?3:0; detail=false; confirm=false; load();
+        if(updates) readUpdateName();
         if (ports.empty() && !busy) start(false);
+    }
+    void readUpdateName() {
+        std::ifstream f(roms+"/madora/downloaded-update/release-name.txt");
+        if(!std::getline(f,updateName)) updateName.clear();
+    }
+    void downloadUpdate() {
+#ifdef __linux__
+        if(updatePid>0) return;
+        std::string script=std::filesystem::path(worker).parent_path().string()+"/package_update.sh";
+        updatePid=fork();
+        if(updatePid==0) { execl("/bin/bash","bash",script.c_str(),roms.c_str(),"download",(char*)nullptr); _exit(127); }
+        if(updatePid<0) { updatePid=-1; message="No se pudo iniciar la descarga"; }
+        else message="Descargando actualización…";
+#else
+        message="Disponible en la consola";
+#endif
     }
     void load() {
         ports.clear(); std::ifstream in(root+"/catalog.tsv"); std::string line;
@@ -68,6 +89,12 @@ public:
         slide+=(std::max(0, (selected-(tab==0?1:0))/3)*1.0f-slide)*(1.0f-std::exp(-18.0f*dt));
         detailTime=std::clamp(detailTime+(detail?dt:-dt)*4.0f,0.0f,1.0f);
 #ifdef __linux__
+        if(updatePid>0) {
+            int st=0; if(waitpid(updatePid,&st,WNOHANG)==updatePid) {
+                updatePid=-1; readUpdateName();
+                message=WIFEXITED(st)&&WEXITSTATUS(st)==0?"Lista para instalar en Ajustes > Software":"No se pudo descargar la actualización";
+            }
+        }
         if(!busy || pid<=0) return;
         int status=0;
         if(waitpid(pid,&status,WNOHANG)!=pid) return;
@@ -80,6 +107,12 @@ public:
 #endif
     }
     bool action(NavAction a) {
+        if(tab==3) {
+            if(a==NavAction::B) return false;
+            if(a==NavAction::L1 || a==NavAction::R1) { tab=(tab+(a==NavAction::R1?1:3))%4; filter(); }
+            else if(a==NavAction::A || a==NavAction::X) downloadUpdate();
+            return true;
+        }
         if(confirm) {
             if(a==NavAction::A) {confirm=false; start(true);}
             if(a==NavAction::B) confirm=false;
@@ -93,7 +126,7 @@ public:
         if(a==NavAction::B) return false;
         if(a==NavAction::X && !busy) start(false);
         if(a==NavAction::L1 || a==NavAction::R1) {
-            tab=(tab+(a==NavAction::R1?1:2))%3; filter();
+            tab=(tab+(a==NavAction::R1?1:3))%4; filter(); if(tab==3) readUpdateName();
         }
         int n=(int)list.size();
         if(n) {
@@ -122,13 +155,21 @@ public:
         fillRoundedRect(r,0,0,640,480,0,{16,18,23,255},1);
         const SDL_Color text{238,241,251,255}, muted{139,146,167,255}, panel{24,27,35,255}, accent=th.focusBorder;
         drawText(r,lg,"Tienda",24,14,text);
-        const char* tabs[]={"Destacados","Ports","Gratis"};
-        const int xs[]={358,464,530}, widths[]={100,60,82};
-        for(int i=0;i<3;++i) {
+        const char* tabs[]={"Destacados","Ports","Gratis","Updates"};
+        const int xs[]={254,354,416,496}, widths[]={96,56,74,110};
+        for(int i=0;i<4;++i) {
             fillRoundedRect(r,xs[i],17,widths[i],30,16, i==tab?accent:panel,1);
             drawText(r,sm,tabs[i],xs[i]+widths[i]/2,32,i==tab?SDL_Color{16,18,23,255}:text,true,true);
         }
-        if(detail && !list.empty()) {
+        if(tab==3) {
+            fillRoundedRect(r,24,70,592,300,24,panel,1);
+            drawText(r,lg,"Actualizaciones de Madora",44,94,text);
+            drawTextWrapped(r,sm,"Descarga la nueva versión aquí. Instálala desde Ajustes > Software.",44,135,540,2,muted);
+            drawText(r,md,updateReady()?"Paquete descargado": "Paquete de la última versión",44,206,text);
+            if(!updateName.empty()) drawText(r,sm,"Madora "+updateName,44,238,muted);
+            fillRoundedRect(r,44,286,270,44,22,accent,1);
+            drawText(r,sm,updatePid>0?"Descargando…":updateReady()?"Volver a descargar":"Descargar",179,308,{16,18,23,255},true,true);
+        } else if(detail && !list.empty()) {
             const auto& p=ports[list[selected]];
             const int dy=static_cast<int>((1.0f-detailTime)*40);
             art(r,lg,p,30,76+dy,210,210,28,th);

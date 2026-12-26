@@ -1078,7 +1078,7 @@ public:
                     drawTextWrapped(r, fontSm, lines[first + row], mx + 4, y, mw - 8, 1, th.textPrimary, a);
                 }
             }
-            drawText(r, fontSm, softwareGuidePage == 1 ? "Y Buscar / instalar · ← → Cambiar sección · B Volver" : "↑ ↓ Leer notas · ← → Cambiar sección · B Volver", mx, 446, th.textMuted, false, false, a);
+            drawText(r, fontSm, softwareGuidePage == 1 ? "Y Instalar descargada / abrir tienda · ← → Sección · B Volver" : "↑ ↓ Leer notas · ← → Cambiar sección · B Volver", mx, 446, th.textMuted, false, false, a);
         }
         if (a < 0.999f)
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, (1.0f - a) * 0.72f);

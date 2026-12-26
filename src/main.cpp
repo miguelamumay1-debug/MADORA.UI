@@ -1413,7 +1413,7 @@ int main(int argc, char* argv[]) {
         requestGameLaunch(tItem, false, ScreenState::Home);
     };
     auto launchMadoraUpdater = [&]() {
-        const std::string updater = assetsRoot + "/update_madora.sh";
+        const std::string updater = assetsRoot + "/package_update.sh";
         if (!fs::is_regular_file(updater)) {
             showToast("Actualizador no incluido en esta instalación");
             audio.play("error");
@@ -1424,14 +1424,13 @@ int main(int argc, char* argv[]) {
         AppItem updaterItem;
         updaterItem.id = "madora_update";
         updaterItem.title = "Actualizar Madora";
-        updaterItem.launchCmd = updater;
-        requestGameLaunch(updaterItem, false, ScreenState::Home);
+        updaterItem.launchCmd = "env MADORA_UPDATE_ROOT=" + EmulatorManager::shellQuote(cfg.romsRoot) + " /bin/bash " + EmulatorManager::shellQuote(updater) + " " + EmulatorManager::shellQuote(cfg.romsRoot) + " install";
+        requestGameLaunch(updaterItem, true, ScreenState::Home);
     };
     settings.onUpdateMadora = [&]() {
-        if (updateCheckStatus == 3) launchMadoraUpdater();
-        else {
-            startUpdateCheck(true);
-        }
+        if (shopView.updateReady(cfg.romsRoot)) launchMadoraUpdater();
+        else if (updateCheckStatus == 3) { shopView.open(assetsRoot, cfg.romsRoot, true); settings.anim.close(); state=ScreenState::Shop; }
+        else startUpdateCheck(true);
     };
     settings.onOpenLockscreen = [&]() {
         settings.anim.close();
@@ -2349,10 +2348,10 @@ int main(int argc, char* argv[]) {
                             std::string selected = notifications[selectedNotification];
                             std::transform(selected.begin(), selected.end(), selected.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                             notificationsOpen = false;
-                            if (selected.find("actualización disponible") != std::string::npos ||
+                            if (selected.find("actualización inminente") != std::string::npos || selected.find("actualización disponible") != std::string::npos ||
                                 selected.find("actualizacion disponible") != std::string::npos) {
                                 if (updateCheckStatus == 3) {
-                                    launchMadoraUpdater();
+                                    shopView.open(assetsRoot, cfg.romsRoot, true); state=ScreenState::Shop;
                                 } else {
                                     settings.buildCategories(cfg, audio, cfg.romsRoot);
                                     settings.openCategory("software");

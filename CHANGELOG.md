@@ -349,3 +349,9 @@
 - Ajustes utiliza el panel oscuro, las pestañas y las tarjetas de la referencia.
 - Tienda incorpora destacado, cuadrícula de tres columnas y ficha de cada port.
 - La tienda mantiene el catálogo real y la instalación mediante PortMaster.
+
+## Tienda de actualizaciones
+
+- Las versiones con nombre se descargan desde Tienda > Updates.
+- Ajustes > Software instala el paquete descargado y reinicia la consola.
+- GitHub publica el nombre de la versión junto al paquete.
