@@ -108,6 +108,13 @@ exec ./madora-ui
 EOF
 sudo chmod +x "$ES_SH"
 
-echo "Madora UI activado! Reiniciando..."
+echo "Madora UI activado! Configurando arranque limpio de Madora..."
+if [ -f /boot/boot.ini ]; then
+    [ -f /boot/boot.ini.madora.bak ] || sudo cp /boot/boot.ini /boot/boot.ini.madora.bak 2>/dev/null || true
+    sudo sed -i 's/ splash / /g; s/ splash"/"/g' /boot/boot.ini 2>/dev/null || true
+fi
+sudo systemctl mask plymouth-start.service plymouth-read-write.service plymouth-quit.service plymouth-quit-wait.service 2>/dev/null || true
+sudo truncate -s 0 /etc/motd 2>/dev/null || true
+sudo sed -i '/Welcome to dArkOS/d;/Welcome to ArkOS/d' /etc/issue /etc/issue.net /home/ark/.bashrc /etc/profile 2>/dev/null || true
 sleep 2
 sudo systemctl reboot

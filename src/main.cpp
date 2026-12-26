@@ -3102,10 +3102,8 @@ int main(int argc, char* argv[]) {
                 SDL_RenderCopy(renderer, doggyBoot, nullptr, &dst);
                 SDL_SetTextureAlphaMod(doggyBoot, 255);
             } else {
-                drawText(renderer, fontLg, "madora", 320, 238, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
+                drawText(renderer, fontLg, "madora", 320, 240, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
             }
-            drawText(renderer, fontSm, "powered by Madora", 320, 342, {165, 177, 199, 255}, true, true,
-                     clamp01((bootTimer - 1.2f) / 0.5f) * fadeOut);
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
