@@ -3,11 +3,11 @@
 #include <cmath>
 // Shared with preview/app.js, which reads these constants at startup.
 namespace madora::motion {
-inline constexpr int ActiveX = 226;
+inline constexpr int ActiveX = 220;
 inline constexpr int CarouselY = 184;
-inline constexpr int ActiveWidth = 188;
-inline constexpr int ActiveHeight = 124;
-inline constexpr int MiniSize = 94;
+inline constexpr int ActiveWidth = 200;
+inline constexpr int ActiveHeight = 132;
+inline constexpr int MiniSize = 102;
 inline constexpr int Gap = 16;
 inline constexpr float SlideStiffness = 210.0f;
 inline constexpr float SlideDamping = 17.0f;

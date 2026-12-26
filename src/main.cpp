@@ -484,6 +484,23 @@ int main(int argc, char* argv[]) {
 
     std::vector<AppItem> allItems;
     std::vector<AppItem> drawerItems;
+    std::vector<AppItem> libraryItems;
+    int libraryCacheFilter = -1;
+    size_t libraryCacheSize = 0;
+    auto refreshLibraryItems = [&]() {
+                if (libraryCacheFilter == home.drawerFilter && libraryCacheSize == drawerItems.size()) return;
+                libraryCacheFilter = home.drawerFilter; libraryCacheSize = drawerItems.size();
+                libraryItems.clear();
+                for (const auto& item : drawerItems) {
+                    const bool emu = item.kind == ItemKind::EmulatorSystem;
+                    const bool port = item.kind == ItemKind::PortGame;
+                    const bool rom = item.kind == ItemKind::RomGame;
+                    if (home.drawerFilter == 0 || (home.drawerFilter == 1 && emu) ||
+                        (home.drawerFilter == 2 && port) || (home.drawerFilter == 3 && (rom || port)))
+                        libraryItems.push_back(item);
+                }
+    };
+
     std::vector<AppItem> currentRoms;
     std::vector<AppItem> currentFolderItems;
     std::string currentEmuTitle;
@@ -553,6 +570,7 @@ int main(int argc, char* argv[]) {
     };
 
     auto rebuildItems = [&]() {
+        libraryCacheFilter = -1;
         allItems.clear();
         drawerItems.clear();
         auto addUtility = [&](const std::string& id, const std::string& title, const std::string& icon, ItemKind kind) {
@@ -1962,10 +1980,6 @@ int main(int argc, char* argv[]) {
                         }
 #endif
                         clearSuspendedState();
-                        audio.init(assetsRoot, cfg.romsRoot);
-                        audio.setMasterVolume(cfg.systemVolume);
-                        audio.setBgmEnabled(cfg.bgmEnabled);
-                        audio.setSfxEnabled(cfg.uiSoundsEnabled);
                         const AppItem next = queuedLaunchItem;
                         const bool nextIsRom = queuedIsRom;
                         const ScreenState nextState = queuedReturnState;
@@ -2126,7 +2140,13 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::AppsDrawer) {
-                const int drawerCount = static_cast<int>(drawerItems.size());
+                refreshLibraryItems();
+                if (appsDrawerIdx >= (int)libraryItems.size()) appsDrawerIdx=std::max(0,(int)libraryItems.size()-1);
+                const int drawerCount = static_cast<int>(libraryItems.size());
+                if (act == NavAction::L1 || act == NavAction::R1) {
+                    home.drawerFilter = (home.drawerFilter + (act == NavAction::R1 ? 1 : 3)) % 4;
+                    appsDrawerIdx=0; home.drawerScrollY.snap(0); audio.play("move"); continue;
+                }
                 if (customizePickerOpen) {
                     if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
                         customizePickerChoice = 1 - customizePickerChoice;
@@ -2141,22 +2161,24 @@ int main(int argc, char* argv[]) {
                     }
                     continue;
                 }
-                if (act == NavAction::SearchCombo && appsDrawerIdx >= 0 && appsDrawerIdx < drawerCount && drawerItems[appsDrawerIdx].id != "apps_drawer") {
-                    targetIconId = drawerItems[appsDrawerIdx].id;
-                    customizeItemTitle = drawerItems[appsDrawerIdx].title;
+                if (act == NavAction::SearchCombo && appsDrawerIdx >= 0 && appsDrawerIdx < drawerCount && libraryItems[appsDrawerIdx].id != "apps_drawer") {
+                    targetIconId = libraryItems[appsDrawerIdx].id;
+                    customizeItemTitle = libraryItems[appsDrawerIdx].title;
                     customizePickerChoice = 0;
                     customizePickerOpen = true;
                     audio.play("select");
                 } else if (act == NavAction::Left || act == NavAction::Right || act == NavAction::Up || act == NavAction::Down) {
                     int next = appsDrawerIdx;
-                    if (act == NavAction::Up) next = std::max(0, appsDrawerIdx - 1);
-                    if (act == NavAction::Down) next = std::min(drawerCount - 1, appsDrawerIdx + 1);
+                    if (act == NavAction::Left) next = std::max(0, appsDrawerIdx - 1);
+                    if (act == NavAction::Right) next = std::min(drawerCount - 1, appsDrawerIdx + 1);
+                    if (act == NavAction::Up) { home.drawerFilter=(home.drawerFilter+3)%4; next=0; }
+                    if (act == NavAction::Down) { home.drawerFilter=(home.drawerFilter+1)%4; next=0; }
                     if (next >= drawerCount && drawerCount > 0) next = drawerCount - 1;
                     if (drawerCount > 0) appsDrawerIdx = next;
                     home.ensureDrawerVisible(appsDrawerIdx, drawerCount, 1);
                     audio.play("move");
-                } else if (act == NavAction::Y && appsDrawerIdx >= 7 && appsDrawerIdx < drawerCount) {
-                    const auto& item = drawerItems[appsDrawerIdx];
+                } else if (act == NavAction::Y && appsDrawerIdx >= 0 && appsDrawerIdx < drawerCount) {
+                    const auto& item = libraryItems[appsDrawerIdx];
                     if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame || item.kind == ItemKind::CustomWidget) {
                         auto pin = std::find(cfg.pinnedIds.begin(), cfg.pinnedIds.end(), item.id);
                         if (pin == cfg.pinnedIds.end()) { cfg.pinnedIds.push_back(item.id); showToast("Fijado en Home: " + item.title); }
@@ -2167,7 +2189,7 @@ int main(int argc, char* argv[]) {
                 } else if (act == NavAction::B) { audio.play("back"); subPopup.close(); state = ScreenState::Home; }
                 else if (act == NavAction::A && appsDrawerIdx >= 0 && appsDrawerIdx < drawerCount) {
                     audio.play("select");
-                    const auto item = drawerItems[appsDrawerIdx];
+                    const auto item = libraryItems[appsDrawerIdx];
                     if (item.id == "drawer_home") { subPopup.close(); state = ScreenState::Home; }
                     else if (item.id == "drawer_portmaster") {
                         if (!item.launchCmd.empty()) { subPopup.close(); requestGameLaunch(item, false, ScreenState::Home); }
@@ -3115,7 +3137,8 @@ int main(int argc, char* argv[]) {
                 float a = subPopup.active ? subPopup.alpha() : 1.0f;
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.96f * a);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgBottom, 0.16f * a);
-                home.renderLibraryGrid(renderer, texCache, fontLg, fontSm, iconFont, theme, drawerItems, appsDrawerIdx, assetsRoot, a);
+                refreshLibraryItems();
+                home.renderLibraryGrid(renderer, texCache, fontLg, fontSm, iconFont, theme, libraryItems, appsDrawerIdx, assetsRoot, a);
             }
 
             if (state == ScreenState::EmulatorGames || state == ScreenState::FolderGames) {
