@@ -679,6 +679,8 @@ int main(int argc, char* argv[]) {
     float powerFadeAlpha = 0.0f;
     float wakeFadeAlpha = 0.0f;
     float hudTimer = 0.0f;
+    float hudVisibility = 0.0f;
+    bool gameScreenOff = false;
     std::string hudLabel;
     bool hudIsVolume = false;
     AnimValue hudFill;
@@ -824,7 +826,7 @@ int main(int argc, char* argv[]) {
             std::ifstream previousAlert(lastUpdateAlertPath);
             std::getline(previousAlert, lastAlert);
             if (lastAlert != updateCheckVersion) {
-                addNotification(updateCheckMessage, true);
+                addNotification("Actualización inminente · Madora " + updateCheckVersion, true);
                 std::ofstream savedAlert(lastUpdateAlertPath, std::ios::trunc);
                 if (savedAlert.is_open()) savedAlert << updateCheckVersion << '\n';
             } else if (updateCheckManual) {
@@ -1685,6 +1687,7 @@ int main(int argc, char* argv[]) {
             }
 
             if (state == ScreenState::ScreenAsleep) {
+                if (act != NavAction::PowerTap) continue;
                 SystemBackend::setBrightness(cfg.brightness);
                 audio.resumeBgm();
                 audio.play("select");
@@ -2417,7 +2420,7 @@ int main(int argc, char* argv[]) {
                             home.selectedIdx = 0;
                             home.scrollX.snap(0.0f);
                         } else if (home.dockIdx != -1) {
-                            home.dockIdx = (home.dockIdx - 1 + 4) % 4;
+                            home.dockIdx = (home.dockIdx - 1 + 5) % 5;
                         } else if (!home.profileFocus) {
                             if (count > 0) { home.selectedIdx = (home.selectedIdx - 1 + count) % count; home.hintCarouselStep(-1); }
                             home.ensureVisible(home.selectedIdx, count);
@@ -2431,7 +2434,7 @@ int main(int argc, char* argv[]) {
                             home.selectedIdx = 0;
                             home.scrollX.snap(0.0f);
                         } else if (home.dockIdx != -1) {
-                            home.dockIdx = (home.dockIdx + 1) % 4;
+                            home.dockIdx = (home.dockIdx + 1) % 5;
                         } else if (home.profileFocus) {
                             home.profileFocus = 0;
                         } else {
@@ -2562,12 +2565,24 @@ int main(int argc, char* argv[]) {
                             lockView.profileAnim.open();
                             state = ScreenState::ProfileSelect;
                         } else if (home.dockIdx != -1) {
-                            if (count > 0) {
-                                home.selectedIdx = (home.selectedIdx + home.dockIdx) % count;
-                                home.ensureVisible(home.selectedIdx, count);
-                            }
+                            const int dock = home.dockIdx;
                             home.dockIdx = -1;
                             audio.play("select");
+                            if (dock == 0) {
+                                usersList = scanUsers(usersDir);
+                                if (usersList.empty()) usersList.push_back("m");
+                                userAvatarPaths = scanUserAvatars(usersDir, usersList);
+                                lockView.selectedProfile = 0; lockView.profileAnim.open();
+                                state = ScreenState::ProfileSelect;
+                            } else if (dock == 1) {
+                                shopView.open(assetsRoot, cfg.romsRoot); state = ScreenState::Shop;
+                            } else if (dock == 2) openMusicPlayer();
+                            else if (dock == 3) {
+                                settings.buildCategories(cfg,audio,cfg.romsRoot); settings.openCategory("controllers");
+                                settings.anim.open(); state = ScreenState::Settings;
+                            } else if (dock == 4) {
+                                settings.buildCategories(cfg,audio,cfg.romsRoot); settings.anim.open(); state = ScreenState::Settings;
+                            }
                         } else if (home.editMode && home.dockIdx == -1 && home.selectedIdx < count) {
                             if (home.grabIdx == -1) {
                                 home.grabIdx = home.selectedIdx;
@@ -2685,6 +2700,7 @@ int main(int argc, char* argv[]) {
             state = ScreenState::ScreenAsleep;
         }
         hudFill.update(dt);
+        hudVisibility += ((hudTimer > 0.0f ? 1.0f : 0.0f) - hudVisibility) * (1.0f-std::exp(-18.0f*dt));
 
         auto watchRunningGameSession = [&](bool isResume) {
             bool keepMusic = (cfg.bgmInGames && audio.isBgmEnabled() && !audio.isPaused);
@@ -2755,6 +2771,15 @@ int main(int argc, char* argv[]) {
                     if (supInput.fnPressedThisPoll && !supInput.startHeld)
                         fnSuspendPressedAt = SDL_GetTicks();
 
+                    const bool powerPressed = std::find(sa.begin(), sa.end(), NavAction::PowerTap) != sa.end();
+                    if (powerPressed) {
+                        capSurf = SessionManager::captureFramebufferSurface(gameGroup, capPath);
+                        if (SessionManager::suspendSession(gameGroup)) {
+                            gameScreenOff = true; suspendedNow = true; break;
+                        }
+                        if (capSurf) { SDL_FreeSurface(capSurf); capSurf = nullptr; }
+                        showToast("No se pudo suspender el juego con Power");
+                    }
                     if (supInput.pollForceCloseTrigger()) {
                         fnSuspendPressedAt = 0;
                         SessionManager::logEvent(cfg.romsRoot, "FORCE_CLOSE", "FN+START pressed; terminating title=\"" + suspendedTitle + "\" session=" + std::to_string(gameGroup));
@@ -2861,7 +2886,12 @@ int main(int argc, char* argv[]) {
                 SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
                 lastTick = SDL_GetPerformanceCounter();
 
-                if (suspendedNow) {
+                if (suspendedNow && gameScreenOff) {
+                    gameScreenOff = false;
+                    audio.pauseBgm();
+                    SystemBackend::setBrightness(0);
+                    state = ScreenState::ScreenAsleep;
+                } else if (suspendedNow) {
                     enterLockscreen();
                 } else if (suspendFailed) {
                     showToast("No se pudo suspender el juego; puedes cerrarlo aquí");
@@ -3015,13 +3045,9 @@ int main(int argc, char* argv[]) {
         } else if (state == ScreenState::ScreenSleepFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.8f);
             if (powerFadeAlpha >= 1.0f) {
-                const bool didSuspendSystem = SystemBackend::suspendSystem();
                 powerFadeAlpha = 0.0f;
-                const bool displayReady = restoreUiAfterSystemResume(didSuspendSystem);
-                enterLockscreen();
-                wakeFadeAlpha = 1.0f;
-                if (!didSuspendSystem) showToast("No se pudo suspender; Madora volvió a la pantalla de bloqueo");
-                if (!displayReady) showToast("La pantalla está volviendo a iniciar; espera un momento");
+                SystemBackend::setBrightness(0);
+                state = ScreenState::ScreenAsleep;
             }
         } else if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut) {
             powerFadeAlpha = clamp01(powerFadeAlpha + dt * 2.5f);
@@ -3297,10 +3323,10 @@ int main(int argc, char* argv[]) {
                 fillRoundedRect(renderer, 190, 384, static_cast<int>(260 * input.uninstallHoldProgress), 6, 3, {235, 85, 95, 255});
             }
 
-            if (hudTimer > 0.0f) {
-                const float va = clamp01(std::min((1.6f - hudTimer) * 8.0f, hudTimer * 3.2f));
+            if (hudVisibility > 0.01f) {
+                const float va = clamp01(hudVisibility);
                 if (hudIsVolume) {
-                    const int vx = 584 + static_cast<int>((1.0f - va) * 44.0f);
+                    const int vx = 584 + static_cast<int>((1.0f - va) * 52.0f);
                     MadoraDesignEngine::drawPanel(renderer, vx, 132, 44, 216, 22, true, theme, va);
                     drawMaterialIcon(renderer, iconFont, hudFill.current < 0.02f ? "volume_off" : "volume_up",
                                      vx + 22, 157, theme.textPrimary, va, 20);
@@ -3335,13 +3361,12 @@ int main(int argc, char* argv[]) {
             if (state == ScreenState::PowerOffFadeOut || state == ScreenState::RebootFadeOut ||
                 state == ScreenState::SystemSuspendFadeOut || state == ScreenState::ScreenSleepFadeOut) {
                 const float p = easeOutCubic(powerFadeAlpha);
-                // A clean full-screen fade keeps power transitions calm and avoids
-                // the distracting status card/text that used to sit over the scene.
+                // Layered dimming and a moving power indicator.
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, {8, 12, 22, 255}, p);
                 if (state == ScreenState::ScreenSleepFadeOut || state == ScreenState::SystemSuspendFadeOut) {
-                    const float pulse = clamp01(p * 3.0f) * clamp01((1.0f - p) * 2.6f);
+                    const float pulse = clamp01(p * 4.0f) * clamp01((1.0f - p) * 2.0f);
                     if (pulse > 0.01f) {
-                        const int size = 66 + static_cast<int>(10.0f * p);
+                        const int size = 58 + static_cast<int>(12.0f * p);
                         MadoraDesignEngine::drawPanel(renderer, 320 - size / 2, 240 - size / 2, size, size,
                                                       size / 2, false, theme, pulse * 0.92f, theme.cardBg);
                         drawMaterialIcon(renderer, iconFont, "power_settings_new", 320, 240,

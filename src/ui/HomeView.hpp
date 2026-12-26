@@ -592,8 +592,8 @@ public:
         drawText(r, fontSm, "R1", barX + barW - 23, barY + 21, th.textMuted, true, true);
 
         // 4. Bottom Footer (strict 8px grid: y = 424..464, safe margin = 16)
-        const char* navIcons[] = {"person", "search", "photo_library", "sports_esports", "settings"};
-        const char* navLabels[] = {"Perfil", "Buscar", "Multimedia", "Mandos", "Ajustes"};
+        const char* navIcons[] = {"person", "install_desktop", "photo_library", "sports_esports", "settings"};
+        const char* navLabels[] = {"Perfil", "Tienda", "Multimedia", "Mandos", "Ajustes"};
         const SDL_Color navTints[] = {{47,111,237,255},{217,119,6,255},{177,197,255,255},{225,226,237,255},{225,226,237,255}};
         int dockX = 16;
         for (int i = 0; i < 5; ++i) {
