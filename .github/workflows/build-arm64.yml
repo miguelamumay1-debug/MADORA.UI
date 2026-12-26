@@ -66,7 +66,7 @@ jobs:
           gh release view "$VERSION_TAG" >/dev/null 2>&1 || gh release create "$VERSION_TAG" --title "$RELEASE_TITLE" --notes "Madora Doggy para consolas RK3326"
           RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
           gh release upload latest dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/release-name.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
-          gh release upload "$VERSION_TAG" dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
+          gh release upload "$VERSION_TAG" dist/madora/madora-ui dist/madora-assets.zip dist/madora-boot.zip dist/version.txt dist/release-name.txt dist/CHANGELOG.md "dist/madora-update-logo-v${RELEASE_VERSION}.png" --clobber
           {
             cat dist/CHANGELOG.md
             printf '\n\n![Logo de Madora, actualización %s](https://github.com/%s/releases/download/latest/madora-update-logo-v%s.png)\n' "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_VERSION"
@@ -87,11 +87,12 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: madora-installer-doggy
+          name: madora-installer
           path: dist/installer/MADORA INSTALLER.exe
       - name: Publish installer for Madora Doggy
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload latest "dist/installer/MADORA INSTALLER.exe" --clobber
-          gh release upload madora-doggy "dist/installer/MADORA INSTALLER.exe" --clobber
+          RELEASE_VERSION="$(tr -d '[:space:]' < assets/release-logos/current-version.txt)"
+          gh release upload "madora-${RELEASE_VERSION}" "dist/installer/MADORA INSTALLER.exe" --clobber
