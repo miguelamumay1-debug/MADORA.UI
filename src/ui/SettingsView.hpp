@@ -129,6 +129,9 @@ public:
     }
 
     std::function<void()> onOpenSearch;
+    std::function<void()> onCompanion;
+    std::function<void()> onCompanionStop;
+    std::string companionInfo = "Desactivado";
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
     std::function<void()> onOpenEditHome;
     std::function<void()> onOpenSetAvatar;
@@ -369,6 +372,8 @@ public:
         net.options.push_back({"hostname", "Nombre del equipo", "Identificador de red", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getHostname(), nullptr});
         net.options.push_back({"ssh_status", "SSH", "Servicio remoto; se administra desde dArkOS", SettingType::Info, false, 0, 0, 0, {}, "Estado del sistema", nullptr});
         net.options.push_back({"samba_status", "Samba", "Compartir EASYROMS por red desde dArkOS", SettingType::Info, false, 0, 0, 0, {}, "Estado del sistema", nullptr});
+        net.options.push_back({"mymadora", "myMadora por Wi-Fi", "Activa o detén la conexión local con el PC", SettingType::Action, false, 0, 0, 0, {}, companionInfo, [this]() { if (onCompanion) onCompanion(); }});
+        net.options.push_back({"mymadora_stop", "Desconectar myMadora", "Cerrar la conexión con el PC", SettingType::Action, false, 0, 0, 0, {}, "Detener", [this]() { if (onCompanionStop) onCompanionStop(); }});
         categories.push_back(net);
 
         SettingCategory sys{"system", "Sistema", "Consola, perfiles, energía y mantenimiento", {}};

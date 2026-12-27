@@ -55,7 +55,7 @@ namespace MadoraInstaller
 
         public MainForm()
         {
-            Text = "MADORA INSTALLER";
+            Text = "myMadora 2.0 · Instalación y gestión";
             Size = new Size(640, 500);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -67,8 +67,8 @@ namespace MadoraInstaller
             var header = new Panel { Location = new Point(0, 0), Size = new Size(640, 100), BackColor = Color.White };
             Controls.Add(header);
 
-            string wmPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "icons", "madora_wordmark.png");
-            if (File.Exists(wmPath))
+            string wmPath = ""; // myMadora has its own installer identity.
+            if (!string.IsNullOrEmpty(wmPath) && File.Exists(wmPath))
             {
                 var pic = new PictureBox
                 {
@@ -91,7 +91,7 @@ namespace MadoraInstaller
             {
                 header.Controls.Add(new Label
                 {
-                    Text = "madora installer",
+                    Text = "myMadora  2.0",
                     Font = new Font("Segoe UI", 17f, FontStyle.Bold),
                     ForeColor = Color.FromArgb(24, 30, 40),
                     Location = new Point(26, 14),
@@ -99,6 +99,10 @@ namespace MadoraInstaller
                 });
             }
 
+            var manager = new Button { Text = "Abrir myMadora", Location = new Point(444, 12), Size = new Size(150, 32), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(45, 95, 180), ForeColor = Color.White };
+            manager.FlatAppearance.BorderSize = 0;
+            manager.Click += delegate { using var form = new MyMadoraForm(); form.ShowDialog(this); };
+            header.Controls.Add(manager);
             string[] titles = { "1. Unidades", "2. Opciones", "3. Instalando", "4. Listo" };
             int px = 26;
             for (int i = 0; i < 4; i++)

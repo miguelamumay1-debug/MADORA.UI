@@ -654,6 +654,22 @@ int main(int argc, char* argv[]) {
         applyCustomIcons(allItems);
         applyCustomIcons(drawerItems);
 
+        // The companion reads this lightweight index from EASYROMS.
+        {
+            std::error_code ec;
+            fs::create_directories(cfg.romsRoot + "/madora", ec);
+            std::ofstream index(cfg.romsRoot + "/madora/library-index.tsv.tmp");
+            auto clean = [](std::string s) {
+                for (char& c : s) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+                return s;
+            };
+            for (const auto& item : drawerItems)
+                if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame)
+                    index << clean(item.id) << '\t' << clean(item.title) << '\t' << clean(item.subtitle) << '\n';
+            index.close();
+            if (index) fs::rename(cfg.romsRoot + "/madora/library-index.tsv.tmp", cfg.romsRoot + "/madora/library-index.tsv", ec);
+        }
+
         if (!cfg.homeOrder.empty()) {
             std::unordered_map<std::string, int> rank;
             for (int i = 0; i < (int)cfg.homeOrder.size(); ++i) rank[cfg.homeOrder[i]] = i;
@@ -1139,6 +1155,24 @@ int main(int argc, char* argv[]) {
 
     auto recordRecent = [&](const std::string& itemId) {
         if (itemId.empty()) return;
+        {
+            const std::string path = cfg.romsRoot + "/madora/play-stats.tsv";
+            std::unordered_map<std::string, int> counts;
+            std::ifstream in(path);
+            std::string line;
+            while (std::getline(in, line)) {
+                const auto sep = line.find('\t');
+                if (sep != std::string::npos) {
+                    try { counts[line.substr(0, sep)] = std::stoi(line.substr(sep + 1)); } catch (...) {}
+                }
+            }
+            ++counts[itemId];
+            std::ofstream out(path + ".tmp");
+            for (const auto& entry : counts) out << entry.first << '\t' << entry.second << '\n';
+            out.close();
+            std::error_code ec;
+            if (out) fs::rename(path + ".tmp", path, ec);
+        }
         cfg.recentIds.erase(std::remove(cfg.recentIds.begin(), cfg.recentIds.end(), itemId), cfg.recentIds.end());
         cfg.recentIds.insert(cfg.recentIds.begin(), itemId);
         if (cfg.recentIds.size() > 16) cfg.recentIds.resize(16);
@@ -1165,6 +1199,17 @@ int main(int argc, char* argv[]) {
 
     auto requestGameLaunch = [&](const AppItem& item, bool isRom, ScreenState retState) {
         AppItem launchItem = item;
+        if (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame) {
+            std::ifstream policy(cfg.romsRoot + "/madora/parental-blocked.txt");
+            std::string blocked;
+            while (std::getline(policy, blocked)) {
+                if (blocked == item.id) {
+                    showToast("Juego bloqueado por el control parental");
+                    audio.play("error");
+                    return;
+                }
+            }
+        }
         // Resuming does not require rediscovering the ROM or its launcher.
         // A removable drive or changed core must not block an existing session.
         if (suspendedPid > 0 && !item.id.empty() && item.id == suspendedId) {
@@ -1242,6 +1287,48 @@ int main(int argc, char* argv[]) {
         persistNow();
     };
 
+    int companionPid = -1;
+    auto companionStatus = [&](const std::string& message) {
+        settings.companionInfo = message;
+        for (auto& category : settings.categories) for (auto& option : category.options)
+            if (option.id == "mymadora") option.infoText = message;
+    };
+    settings.onCompanion = [&]() {
+#ifdef __linux__
+        if (companionPid > 0 && waitpid(companionPid, nullptr, WNOHANG) == companionPid) companionPid = -1;
+        if (companionPid <= 0) {
+            const std::string script = assetsRoot + "/myMadora-companion.py";
+            if (!fs::is_regular_file(script)) { showToast("Falta el componente myMadora"); return; }
+            std::error_code ec;
+            fs::remove(cfg.romsRoot + "/madora/companion-session.txt", ec);
+            companionPid = fork();
+            if (companionPid == 0) {
+                execlp("python3", "python3", script.c_str(), "--root", cfg.romsRoot.c_str(), static_cast<char*>(nullptr));
+                _exit(127);
+            }
+        }
+        if (companionPid <= 0) { showToast("No se pudo iniciar myMadora"); return; }
+        // The PIN is also shown in the settings row on the next activation.
+        std::ifstream session(cfg.romsRoot + "/madora/companion-session.txt");
+        std::string pin; std::getline(session, pin);
+        if (!pin.empty()) {
+            companionStatus("PIN " + pin);
+            showToast("myMadora: " + SystemBackend::getIpAddress() + " · PIN " + pin);
+        } else {
+            companionStatus("Pulsa de nuevo para ver el PIN");
+            showToast("Conexión iniciada. Pulsa de nuevo para ver el PIN");
+        }
+#else
+        showToast("Disponible en la consola Linux");
+#endif
+    };
+    settings.onCompanionStop = [&]() {
+#ifdef __linux__
+        if (companionPid > 0) { kill(companionPid, SIGTERM); waitpid(companionPid, nullptr, 0); companionPid = -1; }
+        std::error_code ec; fs::remove(cfg.romsRoot + "/madora/companion-session.txt", ec);
+#endif
+        companionStatus("Desactivado"); showToast("myMadora desconectado");
+    };
     settings.onOpenSearch = [&]() {
         keyboard.open("Search Settings (FN+X)", settings.searchQuery, false,
             [&](const std::string& q) { settings.searchQuery = q; },
@@ -3429,6 +3516,12 @@ int main(int argc, char* argv[]) {
 
     persistNow();
 #ifdef __linux__
+    if (companionPid > 0) {
+        kill(companionPid, SIGTERM);
+        waitpid(companionPid, nullptr, 0);
+        std::error_code ec;
+        fs::remove(cfg.romsRoot + "/madora/companion-session.txt", ec);
+    }
     if (suspendedPid > 0) {
         SessionManager::logEvent(cfg.romsRoot, "TERMINATE", "Madora exiting; cleaning suspended session=" + std::to_string(suspendedPid));
         SessionManager::terminateSession(suspendedPid);

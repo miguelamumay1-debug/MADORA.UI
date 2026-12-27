@@ -23,6 +23,7 @@ jobs:
       - name: Configure & Build
         run: |
           python3 -m py_compile assets/check_portmaster_updates.py
+          python3 -m py_compile assets/myMadora-companion.py
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j$(nproc)
 
@@ -83,18 +84,25 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Build Windows installer
-        run: dotnet publish installer/MadoraInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/installer
+        run: |
+          dotnet publish installer/MadoraInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "dist/installer/MADORA INSTALLER.exe" "dist/installer/myMadora.exe"
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: madora-installer
-          path: dist/installer/MADORA INSTALLER.exe
+          path: |
+            dist/installer/MADORA INSTALLER.exe
+            dist/installer/myMadora.exe
       - name: Publish installer for Madora Doggy
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload latest "dist/installer/MADORA INSTALLER.exe" --clobber
+          gh release upload latest "dist/installer/myMadora.exe" --clobber
           $releaseVersion = (Get-Content -Raw assets/release-logos/current-version.txt).Trim()
           gh release upload latest "dist/installer/MADORA INSTALLER.exe" --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           gh release upload "madora-$releaseVersion" "dist/installer/MADORA INSTALLER.exe" --clobber
+          gh release upload "madora-$releaseVersion" "dist/installer/myMadora.exe" --clobber
