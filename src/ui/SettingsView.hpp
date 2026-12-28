@@ -131,6 +131,9 @@ public:
     std::function<void()> onOpenSearch;
     std::function<void()> onCompanion;
     std::function<void()> onCompanionStop;
+    std::function<void()> onHostStart;
+    std::function<void()> onHostStop;
+    std::string hostInfo = "Inactivo";
     std::string companionInfo = "Desactivado";
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
     std::function<void()> onOpenEditHome;
@@ -374,6 +377,8 @@ public:
         net.options.push_back({"samba_status", "Samba", "Compartir EASYROMS por red desde dArkOS", SettingType::Info, false, 0, 0, 0, {}, "Estado del sistema", nullptr});
         net.options.push_back({"mymadora", "myMadora por Wi-Fi", "Activa o detén la conexión local con el PC", SettingType::Action, false, 0, 0, 0, {}, companionInfo, [this]() { if (onCompanion) onCompanion(); }});
         net.options.push_back({"mymadora_stop", "Desconectar myMadora", "Cerrar la conexión con el PC", SettingType::Action, false, 0, 0, 0, {}, "Detener", [this]() { if (onCompanionStop) onCompanionStop(); }});
+        net.options.push_back({"host_start", "Madora Host Alpha", "Compartir pantalla 480p con la TV en la red local", SettingType::Action, false, 0, 0, 0, {}, hostInfo, [this]() { if (onHostStart) onHostStart(); }});
+        net.options.push_back({"host_stop", "Detener Madora Host", "Cerrar la transmisión de pantalla", SettingType::Action, false, 0, 0, 0, {}, "Detener", [this]() { if (onHostStop) onHostStop(); }});
         categories.push_back(net);
 
         SettingCategory sys{"system", "Sistema", "Consola, perfiles, energía y mantenimiento", {}};

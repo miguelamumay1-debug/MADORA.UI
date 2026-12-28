@@ -1288,6 +1288,38 @@ int main(int argc, char* argv[]) {
     };
 
     int companionPid = -1;
+    int hostPid = -1;
+    settings.onHostStart = [&]() {
+#ifdef __linux__
+        if (hostPid > 0 && waitpid(hostPid, nullptr, WNOHANG) == hostPid) hostPid = -1;
+        if (hostPid <= 0) {
+            const std::string script = assetsRoot + "/madora-host.py";
+            if (!fs::is_regular_file(script)) { showToast("Falta Madora Host"); return; }
+            hostPid = fork();
+            if (hostPid == 0) {
+                execlp("python3", "python3", script.c_str(), static_cast<char*>(nullptr));
+                _exit(127);
+            }
+        }
+        if (hostPid > 0) {
+            settings.hostInfo = "http://" + SystemBackend::getIpAddress() + ":8766";
+            for (auto& cat : settings.categories) for (auto& opt : cat.options)
+                if (opt.id == "host_start") opt.infoText = settings.hostInfo;
+            showToast("Host Alpha: " + settings.hostInfo);
+        } else showToast("No se pudo iniciar Host");
+#else
+        showToast("Host disponible en Linux");
+#endif
+    };
+    settings.onHostStop = [&]() {
+#ifdef __linux__
+        if (hostPid > 0) { kill(hostPid, SIGTERM); waitpid(hostPid, nullptr, 0); hostPid = -1; }
+#endif
+        settings.hostInfo = "Inactivo";
+        for (auto& cat : settings.categories) for (auto& opt : cat.options)
+            if (opt.id == "host_start") opt.infoText = settings.hostInfo;
+        showToast("Madora Host detenido");
+    };
     auto companionStatus = [&](const std::string& message) {
         settings.companionInfo = message;
         for (auto& category : settings.categories) for (auto& option : category.options)
@@ -3516,6 +3548,7 @@ int main(int argc, char* argv[]) {
 
     persistNow();
 #ifdef __linux__
+    if (hostPid > 0) { kill(hostPid, SIGTERM); waitpid(hostPid, nullptr, 0); }
     if (companionPid > 0) {
         kill(companionPid, SIGTERM);
         waitpid(companionPid, nullptr, 0);
