@@ -1,5 +1,10 @@
 # Madora 1.0 AERO RAY · Alpha
 
+## Arranque · Indicador circular
+
+- Cambia la pantalla de arranque a negro sólido con un indicador giratorio de ocho puntos grises centrado, como en la referencia.
+- Elimina marcas, ondas y barra de carga del arranque.
+
 ## Madora · Wordmark, Ajustes y máscaras de icono
 
 - Retira el emblema gráfico del encabezado y del arranque; la marca se dibuja como texto.

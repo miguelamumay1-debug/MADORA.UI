@@ -3221,41 +3221,25 @@ int main(int argc, char* argv[]) {
 
         // Render
         if (state == ScreenState::BootIntro) {
-            SDL_SetRenderDrawColor(renderer, 14, 18, 26, 255);
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
-            const float fadeOut = 1.0f - clamp01((bootTimer - 3.0f) / 0.4f);
-            const float fadeIn = easeOutCubic(clamp01(bootTimer / 0.62f));
-            const float pulse = 1.0f - clamp01(std::fmod(std::max(0.0f, bootTimer) * 0.50f, 1.0f));
-            for (int wave = 0; wave < 3; ++wave) {
-                const float phase = std::fmod(pulse + wave * 0.34f, 1.0f);
-                const int size = 120 + static_cast<int>(phase * 270.0f);
-                const float waveAlpha = fadeIn * fadeOut * (1.0f - phase) * 0.16f;
-                MadoraDesignEngine::drawOutline(renderer, (640 - size) / 2, (480 - size) / 2,
-                    size, size, size / 2, theme.focusBorder, waveAlpha);
+            constexpr float pi = 3.14159265358979323846f;
+            constexpr float ringRadius = 31.0f;
+            constexpr float dotRadius = 9.0f;
+            const float head = std::fmod(std::max(0.0f, bootTimer) * 7.5f, 8.0f);
+            for (int i = 0; i < 8; ++i) {
+                const float angle = -pi * 0.5f + (2.0f * pi * i / 8.0f);
+                const float x = 320.0f + std::cos(angle) * ringRadius;
+                const float y = 240.0f + std::sin(angle) * ringRadius;
+                float distance = std::fabs(static_cast<float>(i) - head);
+                distance = std::min(distance, 8.0f - distance);
+                const float glow = std::exp(-(distance * distance) / (2.0f * 1.55f * 1.55f));
+                const Uint8 shade = static_cast<Uint8>(std::lround(62.0f + 184.0f * glow));
+                const int diameter = static_cast<int>(dotRadius * 2.0f);
+                fillRoundedRect(renderer, static_cast<int>(std::lround(x - dotRadius)),
+                    static_cast<int>(std::lround(y - dotRadius)), diameter, diameter,
+                    diameter / 2, {shade, shade, shade, 255});
             }
-            // The word itself is the Madora logo. Reveal it across the line
-            // with a restrained moving glint; no symbol or raster logo.
-            const std::string wordmark = "madora";
-            int wordW = 0, wordH = 0;
-            if (fontLg) TTF_SizeUTF8(fontLg, wordmark.c_str(), &wordW, &wordH);
-            const int wordX = 320 - wordW / 2;
-            const int wordY = 218;
-            const float reveal = easeOutCubic(clamp01((bootTimer - 0.45f) / 1.12f));
-            SDL_Rect wordClip{wordX, wordY - wordH / 2 - 4,
-                              std::max(1, static_cast<int>(wordW * reveal)), wordH + 8};
-            SDL_RenderSetClipRect(renderer, &wordClip);
-            drawText(renderer, fontLg, wordmark, 320, wordY, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
-            SDL_RenderSetClipRect(renderer, nullptr);
-            if (reveal > 0.02f && reveal < 0.99f) {
-                const int glintX = wordX + static_cast<int>(wordW * reveal);
-                fillRoundedRect(renderer, glintX - 2, wordY - 3, 4, wordH + 6, 2,
-                                {255,255,255,255}, fadeIn * fadeOut * 0.72f);
-            }
-            drawText(renderer, fontMd, "1.0 AERO RAY · ALPHA", 320, 278,
-                     {164, 184, 222, 255}, true, true, fadeIn * fadeOut);
-            fillRoundedRect(renderer, 176, 318, 288, 5, 3, {255,255,255,255}, fadeIn * fadeOut * 0.14f);
-            fillRoundedRect(renderer, 176, 318, static_cast<int>(288 * clamp01(bootTimer / 3.0f)), 5, 3,
-                            theme.focusBorder, fadeIn * fadeOut * 0.88f);
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
