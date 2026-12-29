@@ -1,5 +1,12 @@
 # Madora 1.0 AERO RAY · Alpha
 
+## Vidrio SDL · Ajuste visual
+
+- Repara la causa de la apariencia plana: el motor forzaba la opacidad de las tarjetas y ocultaba el fondo.
+- Añade superficie translúcida con luz vertical, borde interior, reflejo superior y sombra breve.
+- Mantiene el fondo dinámico difuminado detrás de Ajustes y permite regular la transparencia desde Personalización.
+- Aplica el mismo material a paneles, tarjetas, categorías y controles sin cambiar el renderizador SDL2.
+
 ## AERO RAY
 
 - Integra el vídeo del logotipo en el arranque con fundido y rótulo de versión alpha.

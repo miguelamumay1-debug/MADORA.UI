@@ -157,6 +157,7 @@ static void loadConfig(MadoraConfig& cfg, int& trackIdx, const std::string& path
             else if (k == "language") cfg.language = (v == "English") ? "English" : "Español";
             else if (k == "accentIdx") cfg.accentIdx = std::clamp(std::stoi(v), 0, 79);
             else if (k == "bgStyleIdx") cfg.bgStyleIdx = std::max(0, std::min(3, std::stoi(v)));
+            else if (k == "glassTransparency") cfg.glassTransparency = std::clamp(std::stoi(v), 20, 80);
             else if (k == "homeLayout") cfg.homeLayout = std::max(0, std::min(2, std::stoi(v)));
             else if (k == "wallpaper") cfg.wallpaperPath = v;
             else if (k == "lockscreenWallpaper") cfg.lockscreenWallpaperPath = v;
@@ -219,6 +220,7 @@ static void saveConfig(const MadoraConfig& cfg, int trackIdx, const std::string&
     f << "language=" << cfg.language << "\n";
     f << "accentIdx=" << cfg.accentIdx << "\n";
     f << "bgStyleIdx=" << cfg.bgStyleIdx << "\n";
+    f << "glassTransparency=" << cfg.glassTransparency << "\n";
     f << "homeLayout=" << cfg.homeLayout << "\n";
     f << "wallpaper=" << cfg.wallpaperPath << "\n";
     f << "lockscreenWallpaper=" << cfg.lockscreenWallpaperPath << "\n";
@@ -469,7 +471,7 @@ int main(int argc, char* argv[]) {
     input.init();
     input.swapAB = cfg.swapAB;
 
-    ThemeColors theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+    ThemeColors theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassTransparency);
     TextureCache texCache;
 
     HomeView home;
@@ -1085,7 +1087,7 @@ int main(int argc, char* argv[]) {
         SystemBackend::setPowerSaver(cfg.powerSaver);
         input.swapAB = cfg.swapAB;
         home.iconSizeMode = cfg.iconSize;
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassTransparency);
         userAvatarPaths = scanUserAvatars(usersDir, scanUsers(usersDir));
         rebuildItems();
         home.selectedIdx = 0;
@@ -1145,7 +1147,7 @@ int main(int argc, char* argv[]) {
         SystemBackend::setPowerSaver(cfg.powerSaver);
         input.swapAB = cfg.swapAB;
         home.iconSizeMode = cfg.iconSize;
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassTransparency);
         rebuildItems();
         settings.buildCategories(cfg, audio, cfg.romsRoot);
         settings.anim.close();
@@ -1464,7 +1466,7 @@ int main(int argc, char* argv[]) {
         if (!applied) showToast("Esta consola no ofrece esa ruta de audio");
     };
     settings.onAppearanceChanged = [&]() {
-        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassTransparency);
         persistNow();
     };
     settings.onIconSizeChanged = [&](int sz) {
@@ -1860,7 +1862,7 @@ int main(int argc, char* argv[]) {
                     lockView.oobeChoice = 1 - lockView.oobeChoice;
                     if (step == 5) {
                         cfg.darkMode = lockView.oobeChoice == 1;
-                        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx);
+                        theme = ThemeColors::fromConfig(cfg.darkMode, cfg.accentIdx, cfg.bgStyleIdx, cfg.glassTransparency);
                     }
                     audio.play("move");
                 } else if (step == 7 && (act == NavAction::Left || act == NavAction::Right)) {
@@ -3298,7 +3300,8 @@ int main(int argc, char* argv[]) {
         } else {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
-            if (cfg.homeLayout == 0 && (state == ScreenState::Home || (state == ScreenState::ReturningFadeIn && returnTargetState == ScreenState::Home))) {
+            if (cfg.homeLayout == 0 && (state == ScreenState::Home || state == ScreenState::Settings ||
+                (state == ScreenState::ReturningFadeIn && returnTargetState == ScreenState::Home))) {
                 home.renderDynamicBackground(renderer, texCache, theme, assetsRoot);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.45f);
             }

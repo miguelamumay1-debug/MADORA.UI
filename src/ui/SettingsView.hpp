@@ -219,6 +219,11 @@ public:
                 cfg.darkMode = (optionIntValue("theme_mode") == 1);
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
+        ui.options.push_back({"glass_transparency", "Transparencia del glass", "Un valor alto deja pasar más fondo y luz", SettingType::Slider, false,
+            cfg.glassTransparency, 20, 80, {}, "", [&cfg, this]() {
+                cfg.glassTransparency = std::clamp(optionIntValue("glass_transparency"), 20, 80);
+                if (onAppearanceChanged) onAppearanceChanged();
+            }});
         ui.options.push_back({"accent_col", "Paleta de color", "Elige un tono y su intensidad", SettingType::Action, false, 0, 0, 0,
             {}, "Editar", [&cfg, this]() { openVisualEditor(VisualEditor::Palette, cfg); }});
         ui.options.push_back({"home_layout", "Tema de visualización", "Diseño de la pantalla de inicio", SettingType::Cycle, false, cfg.homeLayout, 0, 0,
@@ -897,8 +902,9 @@ public:
         const SDL_Color muted = th.textMuted;
         const SDL_Color text = th.textPrimary;
         const SDL_Color white{255, 255, 255, 255};
-        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.68f * progress);
-        fillRoundedRect(r, 10, 10 + offsetY, 620, 460, 30, panel, a * 0.90f);
+        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.30f * progress);
+        MadoraDesignEngine::drawPanel(r, 10, 10 + offsetY, 620, 460, 30, false, th,
+                                      a * MadoraDesignEngine::glassOpacity(th), panel);
         drawText(r, fontLg, "Ajustes", 34, 24 + offsetY, text, false, false, a);
         drawTextRight(r, fontSm, "madora", 606, 30 + offsetY, muted, a);
         if (categories.empty()) return;
@@ -913,8 +919,8 @@ public:
             const int x = 30 + i * pillStep - static_cast<int>(std::lround(camera));
             if (x + pillW < 22 || x > 618) continue;
             const bool active = i == selectedCat;
-            fillRoundedRect(r, x, 62 + offsetY, pillW, 34, 18,
-                            active ? accent : th.cardBg, a);
+            if (active) fillRoundedRect(r, x, 62 + offsetY, pillW, 34, 18, accent, a);
+            else MadoraDesignEngine::drawPanel(r, x, 62 + offsetY, pillW, 34, 18, false, th, a * 0.76f);
             drawTextWrapped(r, fontSm, categories[i].title, x + 12, 70 + offsetY,
                             pillW - 20, 1, active ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : muted, a);
         }
@@ -946,8 +952,8 @@ public:
             const bool sliderRow = opt.type == SettingType::Slider;
             // Keep the scene visible through slider rows; their track is the
             // surface, so the row itself uses a lighter tint than other rows.
-            fillRoundedRect(r, 28, y, 584, 54, 22, th.cardSurface,
-                            a * enter * (sliderRow ? 0.26f : 1.0f));
+            MadoraDesignEngine::drawPanel(r, 28, y, 584, 54, 22, false, th,
+                                          a * enter * (sliderRow ? 0.46f : 0.94f));
             if (inOptionsPane && i == selectedOpt)
                 fillRoundedRect(r, 34, y + 15, 4, 24, 2, accent, a);
             drawTextWrapped(r, fontMd, opts[i].label, 46, y + 6, 360, 1, text, a * enter);

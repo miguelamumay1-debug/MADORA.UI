@@ -111,11 +111,12 @@ struct MadoraConfig {
     // UI & Appearance
     std::string transitionStyle = "Slide+Fade";
     std::string accentTint = "Sky Blue";
-    // Madora Doggy ships with the dark, low-contrast console palette shown in
-    // the new demo. Users can still switch back to the light theme in Settings.
+    // AERO RAY keeps the dark console palette by default; light mode remains
+    // available in Settings.
     bool darkMode = true;
     int accentIdx = 0;
     int bgStyleIdx = 0;
+    int glassTransparency = 54; // 20 = opaque frost, 80 = clearer glass
     int homeLayout = 0; // Dynamic, Wii grid, list
     std::string wallpaperPath;
     std::string lockscreenWallpaperPath;
