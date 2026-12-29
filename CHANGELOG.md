@@ -1,5 +1,11 @@
 # Madora Doggy
 
+## Motor visual experimental para LÖVE 11.5
+
+- Añade en `love/madora` un motor ligero de shaders con temas claro y oscuro, fondo animado y puntos reutilizables.
+- Incluye panel de vidrio esmerilado, brillo limitado al elemento activo, transición de acento y adaptación de resolución.
+- Añade una demo ejecutable a 640 × 480 y documentación de integración.
+
 ## Ajustes y bloqueo: corrección visual
 
 - Ajusta las coordenadas y separación de las tarjetas y categorías al diseño HTML.
