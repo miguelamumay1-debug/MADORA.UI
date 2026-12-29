@@ -33,7 +33,7 @@ jobs:
           mkdir -p assets/lockscreen/frames
           mkdir -p assets/boot/aero-ray assets/release-logos
           ffmpeg -hide_banner -loglevel error -y -stream_loop -1 -i assets/boot/madora-aero-ray.mp4 \
-            -t 3.4 -an -vf "fps=15,scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2:color=0x0e121a" \
+            -t 3.4 -an -vf "fps=30,scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2:color=0x0e121a" \
             -q:v 4 assets/boot/aero-ray/frame-%03d.jpg
           test -s assets/boot/aero-ray/frame-001.jpg
           ffmpeg -hide_banner -loglevel error -y -i assets/boot/madora-aero-ray.mp4 \

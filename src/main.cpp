@@ -3225,7 +3225,7 @@ int main(int argc, char* argv[]) {
             const float fadeIn = easeOutCubic(clamp01(bootTimer / 0.62f));
             const float scale = 0.985f + 0.015f * easeOutCubic(clamp01(bootTimer / 1.0f));
             char frameName[48]{};
-            const int frame = std::min(52, 1 + static_cast<int>(bootTimer * 15.0f));
+            const int frame = std::min(102, 1 + static_cast<int>(bootTimer * 30.0f));
             std::snprintf(frameName, sizeof(frameName), "/boot/aero-ray/frame-%03d.jpg", frame);
             SDL_Texture* bootMark = texCache.get(renderer, assetsRoot + frameName);
             bool fullFrame = bootMark != nullptr;
