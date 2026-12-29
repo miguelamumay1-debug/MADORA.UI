@@ -388,6 +388,9 @@ public:
             if (progressW > 0) fillRoundedRect(r, 352, 28, progressW, 8, 4, th.focusBorder, alphaMul);
         }
 
+        MadoraDesignEngine::drawGlassIcon(r, 412, 20, 24, 24, 8, notificationCount > 0, th, alphaMul);
+        MadoraDesignEngine::drawGlassIcon(r, 444, 20, 24, 24, 8, false, th, alphaMul);
+        MadoraDesignEngine::drawGlassIcon(r, 476, 20, 24, 24, 8, false, th, alphaMul);
         drawMaterialIcon(r, iconFont, "notifications", 424, 32,
                          notificationCount > 0 ? th.textPrimary : th.textMuted, alphaMul, 18);
         if (notificationCount > 0) fillRoundedRect(r, 432, 22, 6, 6, 3, th.focusBorder, alphaMul);
@@ -400,7 +403,7 @@ public:
             SDL_Rect dst{592, 16, 32, 32};
             SDL_RenderCopy(r, avatar, nullptr, &dst);
         } else {
-            fillRoundedRect(r, 592, 16, 32, 32, 16, th.cardSurface, alphaMul);
+            MadoraDesignEngine::drawGlassIcon(r, 592, 16, 32, 32, 16, false, th, alphaMul);
             drawMaterialIcon(r, iconFont, "account_circle", 608, 32, th.textMuted, alphaMul, 20);
         }
     }
@@ -639,6 +642,7 @@ public:
             const int cy = 444;
             const bool active = dockIdx == i;
             MadoraDesignEngine::drawPanel(r, dockX, cy - 20, buttonW, 40, 20, active, th);
+            MadoraDesignEngine::drawGlassIcon(r, cx - 16, cy - 16, 32, 32, 12, active, th, 1.0f);
             if (i == 0 && !activeAvatarPath.empty()) {
                 SDL_Texture* profile = texCache.getRounded(r, activeAvatarPath, 0.49f);
                 if (profile) { SDL_Rect d{cx - 16, cy - 16, 32, 32}; SDL_RenderCopy(r, profile, nullptr, &d); }

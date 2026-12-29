@@ -219,7 +219,7 @@ public:
                 cfg.darkMode = (optionIntValue("theme_mode") == 1);
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
-        ui.options.push_back({"glass_transparency", "Transparencia del glass", "Un valor alto deja pasar más fondo y luz", SettingType::Slider, false,
+        ui.options.push_back({"glass_transparency", "Frost de iconos", "Un valor alto hace el vidrio más esmerilado y opaco", SettingType::Slider, false,
             cfg.glassTransparency, 20, 80, {}, "", [&cfg, this]() {
                 cfg.glassTransparency = std::clamp(optionIntValue("glass_transparency"), 20, 80);
                 if (onAppearanceChanged) onAppearanceChanged();
@@ -902,8 +902,7 @@ public:
         const SDL_Color muted = th.textMuted;
         const SDL_Color text = th.textPrimary;
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.20f * progress);
-        MadoraDesignEngine::drawPanel(r, 10, 10 + offsetY, 620, 460, 30, false, th,
-                                      a * MadoraDesignEngine::glassOpacity(th), panel);
+        MadoraDesignEngine::drawPanel(r, 10, 10 + offsetY, 620, 460, 30, false, th, a, panel);
         if (categories.empty()) return;
         selectedCat = std::max(0, std::min(selectedCat, static_cast<int>(categories.size()) - 1));
         const auto& category = categories[selectedCat];
@@ -940,18 +939,11 @@ public:
             if (x + catCell < pillClip.x || x > pillClip.x + pillClip.w) continue;
             const bool active = i == selectedCat;
             const int y = catY + offsetY + 6;
-            if (active) {
-                fillRoundedRect(r, x, y, catCell, 44, 17, accent, a);
-                drawMaterialIcon(r, iconFont, categorySymbol(categories[i].id), x + catCell / 2,
-                                 y + 22, th.darkMode ? SDL_Color{18,22,31,255} : SDL_Color{255,255,255,255}, a, 23);
-            } else {
-                // Opaque icon well prevents luminous artwork behind the rail
-                // from bleeding into the fine Material glyphs.
-                fillRoundedRect(r, x + 3, y + 3, catCell - 6, 38, 14,
-                                th.darkMode ? SDL_Color{24,28,39,255} : SDL_Color{235,239,248,255}, a * 0.88f);
-                drawMaterialIcon(r, iconFont, categorySymbol(categories[i].id), x + catCell / 2,
-                                 y + 22, muted, a, 21);
-            }
+            MadoraDesignEngine::drawGlassIcon(r, x, y, catCell, 44, 17, active, th, a,
+                                              active ? accent : SDL_Color{0,0,0,0});
+            drawMaterialIcon(r, iconFont, categorySymbol(categories[i].id), x + catCell / 2,
+                             y + 22, active ? (th.darkMode ? SDL_Color{18,22,31,255} : SDL_Color{255,255,255,255}) : muted,
+                             a, active ? 23 : 21);
         }
         SDL_RenderSetClipRect(r, nullptr);
         drawText(r, fontLg, category.title, 28, 84 + offsetY, text, false, false, a);
@@ -1033,7 +1025,7 @@ public:
             else value = opt.infoText.empty() ? (opt.type == SettingType::Action ? "Pulsa A para abrir" : "—") : opt.infoText;
 
             MadoraDesignEngine::drawPanel(r, 404, 88 + offsetY, 216, 348, 26, true, th, a);
-            fillRoundedRect(r, 424, 106 + offsetY, 56, 56, 18, accent, a * 0.94f);
+            MadoraDesignEngine::drawGlassIcon(r, 424, 106 + offsetY, 56, 56, 18, true, th, a, accent);
             drawMaterialIcon(r, iconFont, optionSymbol(opt), 452, 134 + offsetY, accent, a, 28);
             drawTextWrapped(r, fontMd, opt.label, 424, 178 + offsetY, 176, 2, text, a);
             drawTextWrapped(r, fontSm, opt.description, 424, 222 + offsetY, 176, 3, muted, a);

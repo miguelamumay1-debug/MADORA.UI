@@ -179,16 +179,16 @@ inline void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int rad
     SDL_SetRenderDrawBlendMode(r, previous);
 }
 
-// Madora's SDL visual system. Rounded panels use a translucent tinted surface,
-// per-vertex light falloff, a fine inner rim and a short shadow. SDL_Renderer
-// keeps the same material on accelerated and software fallback renderers.
+// Madora's SDL visual system keeps large surfaces solid and reserves its
+// frosted material for compact icon plates.
 class MadoraDesignEngine {
 public:
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     // Batch the rounded silhouette and its outline instead of issuing a draw
     // call for every corner scanline on each animation frame.
     static bool drawBatchedPanel(SDL_Renderer* r, int x, int y, int w, int h, int radius,
-                                 SDL_Color body, SDL_Color border, float alpha, float borderAlpha) {
+                                 SDL_Color body, SDL_Color border, float alpha, float borderAlpha,
+                                 bool glassMaterial = true) {
         constexpr int segments = 8;
         constexpr int count = 4 * (segments + 1);
         struct Unit { float x, y; };
@@ -214,8 +214,8 @@ public:
         SDL_Vertex fill[count + 1]{}, ring[count * 2]{};
         SDL_Vertex glassEdge[count * 4]{};
         int fillIndices[count * 3]{}, ringIndices[count * 12]{};
-        const SDL_Color topBody = mix(body, {255,255,255,body.a}, body.a < 240 ? 0.23f : 0.08f);
-        const SDL_Color bottomBody = mix(body, {0,0,0,body.a}, 0.10f);
+        const SDL_Color topBody = glassMaterial ? mix(body, {255,255,255,body.a}, body.a < 240 ? 0.23f : 0.08f) : body;
+        const SDL_Color bottomBody = glassMaterial ? mix(body, {0,0,0,body.a}, 0.10f) : body;
         auto surfaceAt = [&](float py) {
             const float vertical = std::clamp((py - y) / std::max(1.0f, static_cast<float>(h)), 0.0f, 1.0f);
             SDL_Color c = mix(topBody, bottomBody, vertical);
@@ -224,7 +224,7 @@ public:
         };
         fill[0].position = {x + w / 2.0f, y + h / 2.0f};
         fill[0].color = surfaceAt(y + h / 2.0f);
-        const float shadowAlpha = alpha * 0.16f;
+        const float shadowAlpha = glassMaterial ? alpha * 0.12f : 0.0f;
         int n = 0;
         for (int corner = 0; corner < 4; ++corner) {
             const float cx = (corner == 0 || corner == 3) ? x + radius : x + w - radius;
@@ -237,13 +237,17 @@ public:
                 const float px = cx + radius * dx, py = cy + radius * dy;
                 fill[n + 1].position = {px, py};
                 fill[n + 1].color = surfaceAt(py);
-                const float topReflection = 1.0f - std::clamp((py - y) / std::max(1.0f, h * 0.78f), 0.0f, 1.0f);
-                const SDL_Color rim = mix(border, {255,255,255,255}, 0.12f + topReflection * 0.48f);
+                const float topReflection = glassMaterial
+                    ? 1.0f - std::clamp((py - y) / std::max(1.0f, h * 0.78f), 0.0f, 1.0f) : 0.0f;
+                const SDL_Color rim = glassMaterial
+                    ? mix(border, {255,255,255,255}, 0.12f + topReflection * 0.48f) : border;
                 ring[2*n].position = {px, py};
                 ring[2*n+1].position = {cx + std::max(0.0f, radius - 2.0f) * dx,
                                        cy + std::max(0.0f, radius - 2.0f) * dy};
-                ring[2*n].color = color(rim, borderAlpha * (0.55f + topReflection * 0.38f));
-                ring[2*n+1].color = color({255,255,255,255}, alpha * (0.10f + topReflection * 0.11f));
+                ring[2*n].color = color(rim, borderAlpha * (glassMaterial ? (0.55f + topReflection * 0.38f) : 1.0f));
+                ring[2*n+1].color = glassMaterial
+                    ? color({255,255,255,255}, alpha * (0.10f + topReflection * 0.11f))
+                    : color(border, borderAlpha);
                 // A short, low-opacity shadow fades away below the panel.
                 glassEdge[4*n].position = {px, py + 5.0f};
                 glassEdge[4*n].color = {0,0,0,0};
@@ -257,22 +261,49 @@ public:
         for (int i = 0; i < count; ++i) {
             const int next = (i + 1) % count;
             fillIndices[3*i] = 0; fillIndices[3*i+1] = i+1; fillIndices[3*i+2] = next+1;
-            const int edge = i * 12, a = i * 4, b = next * 4;
-            ringIndices[edge] = a; ringIndices[edge+1] = b; ringIndices[edge+2] = a+1;
-            ringIndices[edge+3] = a+1; ringIndices[edge+4] = b; ringIndices[edge+5] = b+1;
-            ringIndices[edge+6] = a+2; ringIndices[edge+7] = b+2; ringIndices[edge+8] = a+3;
-            ringIndices[edge+9] = a+3; ringIndices[edge+10] = b+2; ringIndices[edge+11] = b+3;
+            const int a = i * 4, b = next * 4;
+            if (glassMaterial) {
+                const int edge = i * 12;
+                ringIndices[edge] = a; ringIndices[edge+1] = b; ringIndices[edge+2] = a+1;
+                ringIndices[edge+3] = a+1; ringIndices[edge+4] = b; ringIndices[edge+5] = b+1;
+                ringIndices[edge+6] = a+2; ringIndices[edge+7] = b+2; ringIndices[edge+8] = a+3;
+                ringIndices[edge+9] = a+3; ringIndices[edge+10] = b+2; ringIndices[edge+11] = b+3;
+            } else {
+                const int edge = i * 6;
+                ringIndices[edge] = 2*i; ringIndices[edge+1] = 2*next; ringIndices[edge+2] = 2*i+1;
+                ringIndices[edge+3] = 2*i+1; ringIndices[edge+4] = 2*next; ringIndices[edge+5] = 2*next+1;
+            }
         }
         if (SDL_RenderGeometry(r, nullptr, fill, count + 1, fillIndices, count * 3) != 0) return false;
-        SDL_RenderGeometry(r, nullptr, glassEdge, count * 4, ringIndices, count * 12);
+        if (glassMaterial) SDL_RenderGeometry(r, nullptr, glassEdge, count * 4, ringIndices, count * 12);
+        else SDL_RenderGeometry(r, nullptr, ring, count * 2, ringIndices, count * 6);
         return true;
     }
 #endif
     static float glassOpacity(const ThemeColors& th, bool focused = false) {
         const float level = (std::clamp(th.glassTransparency, 20, 80) - 20) / 60.0f;
-        // Keep enough pigment in the frosted body to protect artwork and text
-        // from busy backdrops; the slider still opens the material gradually.
-        return std::clamp(0.95f - level * 0.28f + (focused ? 0.04f : 0.0f), 0.66f, 0.99f);
+        // Higher setting values make icon plates milkier and less transparent.
+        return std::clamp(0.90f + level * 0.08f + (focused ? 0.01f : 0.0f), 0.88f, 0.99f);
+    }
+
+    static void drawGlassIcon(SDL_Renderer* r, int x, int y, int w, int h, int rad,
+                              bool focused, const ThemeColors& th, float alphaMul = 1.0f,
+                              SDL_Color tintFill = {0, 0, 0, 0}) {
+        if (!r || w <= 0 || h <= 0) return;
+        SDL_Color body = tintFill.a ? tintFill :
+            (th.darkMode ? SDL_Color{56, 68, 91, 255} : SDL_Color{248, 250, 255, 255});
+        body.a = static_cast<Uint8>(std::lround(255.0f * glassOpacity(th, focused)));
+        const int radius = consistentCornerRadius(w, h, rad);
+        const SDL_Color border = focused ? th.focusBorder : th.cardBorder;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+        if (radius > 0 && drawBatchedPanel(r, x, y, w, h, radius, body, border,
+                                           alphaMul, alphaMul * (focused ? 0.94f : 0.62f), true)) return;
+#endif
+        fillRoundedRect(r, x, y + 2, w, h, radius, {0,0,0,255}, alphaMul * 0.10f);
+        fillRoundedRect(r, x, y, w, h, radius, body, alphaMul);
+        drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 0.94f : 0.62f));
+        fillRoundedRect(r, x + 4, y + 2, std::max(1, w - 8), 2, 1,
+                        {255,255,255,255}, alphaMul * 0.18f);
     }
 
     static void drawPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
@@ -280,18 +311,15 @@ public:
         if (w <= 0 || h <= 0) return;
         const bool customFill = tintFill.a != 0;
         SDL_Color body = customFill ? tintFill : (focused ? th.cardSurface : th.cardBg);
-        if (!customFill) body.a = static_cast<Uint8>(std::lround(255.0f * glassOpacity(th, focused)));
+        if (!customFill) body.a = 255;
         const int radius = consistentCornerRadius(w, h, rad);
         SDL_Color border = focused ? th.focusBorder : th.cardBorder;
 #if SDL_VERSION_ATLEAST(2, 0, 18)
         if (radius > 0 && drawBatchedPanel(r, x, y, w, h, radius, body, border,
-                                          alphaMul, alphaMul * (focused ? 1.0f : 0.44f))) return;
+                                          alphaMul, alphaMul * (focused ? 0.90f : 0.52f), false)) return;
 #endif
-        fillRoundedRect(r, x, y + 2, w, h, radius, {0,0,0,255}, alphaMul * 0.12f);
         fillRoundedRect(r, x, y, w, h, radius, body, alphaMul);
         drawRoundedOutline(r, x, y, w, h, radius, border, alphaMul * (focused ? 1.0f : 0.44f));
-        fillRoundedRect(r, x + 16, y + 2, std::max(1, w - 32), 2, 1,
-                        {255,255,255,255}, alphaMul * 0.20f);
     }
 
     static void drawGridPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,

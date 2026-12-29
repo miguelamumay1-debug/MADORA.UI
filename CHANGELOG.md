@@ -1,5 +1,11 @@
 # Madora 1.0 AERO RAY · Alpha
 
+## Vidrio esmerilado · Solo en iconos
+
+- Retira el efecto glass de los paneles y controles de Ajustes y del carrusel de juegos; ahora usan superficies sólidas.
+- Conserva el material únicamente en las bases de los iconos y lo hace más opaco y esmerilado.
+- Renombra el control visual a «Frost de iconos» para describir lo que realmente modifica.
+
 ## Arranque · Indicador circular
 
 - Cambia la pantalla de arranque a negro sólido con un indicador giratorio de ocho puntos grises centrado, como en la referencia.
