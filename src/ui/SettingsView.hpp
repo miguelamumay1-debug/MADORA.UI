@@ -49,7 +49,7 @@ public:
             scrollCategory = selectedCat;
             categoryEnterTime = 0.0f;
             optionScroll = 0.0f;
-            selectionY = selectedOpt * 62.0f;
+            selectionY = selectedOpt * 52.0f;
             selectionVelocity = 0.0f;
         }
         powerSlide += ((pendingPowerAction.empty() ? 0.0f : powerSlideTarget) - powerSlide)*(1.0f-std::exp(-14.0f*std::max(0.0f,dt)));
@@ -60,12 +60,12 @@ public:
         categoryVelocity += (520.0f * (selectedCat - categoryPosition) - 35.0f * categoryVelocity) * step;
         categoryPosition += categoryVelocity * step;
         categoryScroll += (std::max(0.0f, categoryPosition - 1.5f) - categoryScroll) * k;
-        const int visible = !categories.empty() && categories[selectedCat].id == "ui" ? 3 : 4;
+        const int visible = 6;
         optionScroll += (std::max(0, selectedOpt - (visible - 1)) - optionScroll) * k;
         constexpr float fixedStep = 1.0f / 240.0f;
         selectionAccumulator += std::min(0.05f, std::max(0.0f, dt));
         while (selectionAccumulator >= fixedStep) {
-            const float error = selectedOpt * 62.0f - selectionY;
+            const float error = selectedOpt * 52.0f - selectionY;
             selectionVelocity += (750.0f * error - 44.0f * selectionVelocity) * fixedStep;
             selectionY += selectionVelocity * fixedStep;
             selectionAccumulator -= fixedStep;
@@ -891,6 +891,7 @@ public:
     void render(SDL_Renderer* r, TextureCache& texCache, TTF_Font* fontLg, TTF_Font* fontMd, TTF_Font* fontSm, TTF_Font* iconFont,
                 const ThemeColors& th, const std::string& assetsRoot, const std::string& clockStr = "") {
         if (!anim.active) return;
+        (void)clockStr;
         float a = anim.alpha();
         MadoraDesignEngine::drawBackground(r, th);
         const float progress = std::max(0.0f, std::min(1.0f, anim.progress));
@@ -901,95 +902,158 @@ public:
         const SDL_Color accent = th.focusBorder;
         const SDL_Color muted = th.textMuted;
         const SDL_Color text = th.textPrimary;
-        const SDL_Color white{255, 255, 255, 255};
-        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.30f * progress);
+        fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.20f * progress);
         MadoraDesignEngine::drawPanel(r, 10, 10 + offsetY, 620, 460, 30, false, th,
                                       a * MadoraDesignEngine::glassOpacity(th), panel);
-        drawText(r, fontLg, "Ajustes", 34, 24 + offsetY, text, false, false, a);
-        drawTextRight(r, fontSm, "madora", 606, 30 + offsetY, muted, a);
         if (categories.empty()) return;
         selectedCat = std::max(0, std::min(selectedCat, static_cast<int>(categories.size()) - 1));
         const auto& category = categories[selectedCat];
-        // Horizontally scrolling category pills, with a continuous focus camera.
-        const int pillW = 142, pillStep = 148;
-        const float camera = std::max(0.0f, categoryPosition - 1.5f) * pillStep;
-        const SDL_Rect pillClip{28, 62 + offsetY, 584, 36};
+        // Match the reference: a single glass icon rail across the top. Keep
+        // each selected icon completely inside its rounded capsule.
+        constexpr int catX = 20, catY = 16, catW = 600, catH = 56, catStep = 58, catCell = 52;
+        MadoraDesignEngine::drawPanel(r, catX, catY + offsetY, catW, catH, 24, false, th, a);
+        const float maxCamera = std::max(0.0f, static_cast<float>(categories.size()) - 9.0f);
+        const float camera = std::clamp(categoryPosition - 4.5f, 0.0f, maxCamera) * catStep;
+        const SDL_Rect pillClip{catX + 6, catY + offsetY + 4, catW - 12, catH - 8};
         SDL_RenderSetClipRect(r, &pillClip);
+        auto categorySymbol = [](const std::string& id) -> const char* {
+            if (id == "ui") return "tune";
+            if (id == "account") return "person";
+            if (id == "lockscreen") return "lock";
+            if (id == "display") return "brightness_6";
+            if (id == "sound") return "music_note";
+            if (id == "network") return "wifi";
+            if (id == "system") return "settings";
+            if (id == "quit") return "power_settings_new";
+            if (id == "portmaster") return "sports_esports";
+            if (id == "tools") return "tune";
+            if (id == "games") return "videogame_asset";
+            if (id == "emulators") return "videogame_asset";
+            if (id == "collections") return "library_books";
+            if (id == "controllers") return "sports_esports";
+            if (id == "scraper") return "image";
+            if (id == "advanced") return "settings";
+            if (id == "software") return "update";
+            return "settings";
+        };
         for (int i = 0; i < static_cast<int>(categories.size()); ++i) {
-            const int x = 30 + i * pillStep - static_cast<int>(std::lround(camera));
-            if (x + pillW < 22 || x > 618) continue;
+            const int x = catX + 8 + i * catStep - static_cast<int>(std::lround(camera));
+            if (x + catCell < pillClip.x || x > pillClip.x + pillClip.w) continue;
             const bool active = i == selectedCat;
-            if (active) fillRoundedRect(r, x, 62 + offsetY, pillW, 34, 18, accent, a);
-            else MadoraDesignEngine::drawPanel(r, x, 62 + offsetY, pillW, 34, 18, false, th, a * 0.76f);
-            drawTextWrapped(r, fontSm, categories[i].title, x + 12, 70 + offsetY,
-                            pillW - 20, 1, active ? (th.darkMode ? SDL_Color{11,14,23,255} : SDL_Color{255,255,255,255}) : muted, a);
-        }
-        SDL_RenderSetClipRect(r, nullptr);
-        drawText(r, fontMd, category.title, 34, 108 + offsetY, text, false, false, a);
-        if (category.id == "ui") {
-            fillRoundedRect(r, 28, 132 + offsetY, 282, 82, 20, th.cardSurface, a);
-            fillRoundedRect(r, 326, 132 + offsetY, 286, 82, 20, th.cardSurface, a);
-            drawText(r,fontSm,"Fondo actual",42,140+offsetY,text,false,false,a);
-            fillRoundedRect(r, 42, 163+offsetY, 42, 38, 11, accent, a);
-            drawText(r,fontSm,"Vista previa del bloqueo",340,140+offsetY,text,false,false,a);
-            drawText(r,fontMd,"21:30",340,163+offsetY,accent,false,false,a);
-            const char* backgrounds[]={"Aurora","Liso","Atardecer","Océano","Cuadros","Halo"};
-            int style = previewConfig ? std::clamp(previewConfig->lockBackgroundStyle,0,5) : 0;
-            drawText(r,fontSm,backgrounds[style],94,174+offsetY,muted,false,false,a);
-        }
-        if (!category.subtitle.empty())
-            drawTextRight(r, fontSm, "Ajustes / " + category.title, 608, 108 + offsetY, muted, a);
-        const auto& opts = category.options;
-        const int rowTop = category.id == "ui" ? 224 : 158;
-        const SDL_Rect rowsClip{28, rowTop + offsetY - 4, 584, 426 - rowTop};
-        SDL_RenderSetClipRect(r, &rowsClip);
-        for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
-            int y = rowTop + offsetY + static_cast<int>(std::lround((i - optionScroll) * 62.0f));
-            if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
-            const float enter = std::clamp(categoryEnterTime * 3.0f - (i % 5) * 0.08f, 0.0f, 1.0f);
-            y += int((1.0f-enter)*16);
-            const auto& opt = opts[i];
-            const bool sliderRow = opt.type == SettingType::Slider;
-            // Keep the scene visible through slider rows; their track is the
-            // surface, so the row itself uses a lighter tint than other rows.
-            MadoraDesignEngine::drawPanel(r, 28, y, 584, 54, 22, false, th,
-                                          a * enter * (sliderRow ? 0.46f : 0.94f));
-            if (inOptionsPane && i == selectedOpt)
-                fillRoundedRect(r, 34, y + 15, 4, 24, 2, accent, a);
-            drawTextWrapped(r, fontMd, opts[i].label, 46, y + 6, 360, 1, text, a * enter);
-            drawTextWrapped(r, fontSm, opts[i].description, 46, y + 30, 365, 1, muted, a * enter);
-            if (opt.type == SettingType::Toggle) {
-                fillRoundedRect(r, 544, y + 14, 48, 26, 13, opt.boolVal ? accent : muted, a);
-                fillRoundedRect(r, 546 + (opt.boolVal ? 22 : 0), y + 16, 22, 22, 11, panel, a);
-            } else if (opt.type == SettingType::Slider) {
-                const float ratio = std::max(0.0f, std::min(1.0f, float(opt.intVal - opt.minVal) / std::max(1, opt.maxVal - opt.minVal)));
-                fillRoundedRect(r, 428, y + 23, 100, 8, 4, muted, a * enter * 0.36f);
-                const int fillW = std::max(4, int(100 * ratio));
-                fillRoundedRect(r, 428, y + 23, fillW, 8, 4, accent, a * enter * 0.92f);
-                fillRoundedRect(r, 428 + fillW - 5, y + 20, 14, 14, 7, th.textPrimary, a * enter * 0.96f);
-                drawTextRight(r, fontSm, std::to_string(opt.intVal) + "%", 594, y + 18, text, a);
+            const int y = catY + offsetY + 6;
+            if (active) {
+                fillRoundedRect(r, x, y, catCell, 44, 17, accent, a);
+                drawMaterialIcon(r, iconFont, categorySymbol(categories[i].id), x + catCell / 2,
+                                 y + 22, th.darkMode ? SDL_Color{18,22,31,255} : SDL_Color{255,255,255,255}, a, 23);
             } else {
-                std::string value = opt.type == SettingType::Cycle && !opt.choices.empty()
-                    ? opt.choices[opt.intVal % opt.choices.size()]
-                    : opt.type == SettingType::Info ? opt.infoText : (opt.infoText.empty() ? "Abrir" : opt.infoText);
-                if (opt.type == SettingType::Cycle) {
-                    int w = 154;
-                    fillRoundedRect(r, 438, y + 10, w, 34, 17, panel, a);
-                }
-                drawTextRight(r, fontSm, value + (opt.type == SettingType::Info ? "" : " ›"), 594, y + 18,
-                              inOptionsPane && i == selectedOpt ? accent : muted, a);
+                // Opaque icon well prevents luminous artwork behind the rail
+                // from bleeding into the fine Material glyphs.
+                fillRoundedRect(r, x + 3, y + 3, catCell - 6, 38, 14,
+                                th.darkMode ? SDL_Color{24,28,39,255} : SDL_Color{235,239,248,255}, a * 0.88f);
+                drawMaterialIcon(r, iconFont, categorySymbol(categories[i].id), x + catCell / 2,
+                                 y + 22, muted, a, 21);
             }
         }
-        if (inOptionsPane && !opts.empty()) {
-            const int y = rowTop + offsetY + static_cast<int>(std::lround(selectionY - optionScroll * 62.0f));
-            MadoraDesignEngine::drawOutline(r, 26, y - 2, 588, 58, 24, th.darkMode ? white : accent, a);
+        SDL_RenderSetClipRect(r, nullptr);
+        drawText(r, fontLg, category.title, 28, 84 + offsetY, text, false, false, a);
+        drawText(r, fontSm, "madora", 612, 86 + offsetY, muted, true, false, a);
+        const auto& opts = category.options;
+        constexpr int rowTop = 120, rowStep = 52, rowHeight = 46;
+        const SDL_Rect rowsClip{20, rowTop + offsetY, 372, 316};
+        SDL_RenderSetClipRect(r, &rowsClip);
+        if (!opts.empty()) {
+            const float focusY = rowTop + offsetY + selectionY - optionScroll * rowStep;
+            fillRoundedRect(r, 20, static_cast<int>(std::lround(focusY)), 372, rowHeight, 16,
+                            accent, a * (inOptionsPane ? 0.20f : 0.11f));
+            MadoraDesignEngine::drawOutline(r, 20, static_cast<int>(std::lround(focusY)), 372, rowHeight, 16,
+                                            inOptionsPane ? accent : th.cardBorder, a * 0.68f);
+        }
+        for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
+            int y = rowTop + offsetY + static_cast<int>(std::lround((i - optionScroll) * rowStep));
+            if (y + rowHeight < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
+            const float enter = std::clamp(categoryEnterTime * 3.0f - (i % 5) * 0.08f, 0.0f, 1.0f);
+            y += int((1.0f-enter)*12);
+            const auto& opt = opts[i];
+            const bool selected = i == selectedOpt;
+            if (!selected)
+                fillRoundedRect(r, 20, y, 372, rowHeight, 16,
+                                th.darkMode ? SDL_Color{255,255,255,255} : SDL_Color{25,31,44,255},
+                                a * enter * 0.045f);
+            drawTextWrapped(r, fontMd, opt.label, 34, y + 15, 226, 1, selected ? text : th.textPrimary, a * enter);
+            if (opt.type == SettingType::Toggle) {
+                fillRoundedRect(r, 342, y + 13, 38, 20, 10, opt.boolVal ? accent : th.textMuted, a * enter * 0.78f);
+                fillRoundedRect(r, 344 + (opt.boolVal ? 16 : 0), y + 15, 16, 16, 8,
+                                th.darkMode ? SDL_Color{18,22,31,255} : SDL_Color{255,255,255,255}, a * enter);
+            } else if (opt.type == SettingType::Slider) {
+                const float ratio = std::max(0.0f, std::min(1.0f, float(opt.intVal - opt.minVal) / std::max(1, opt.maxVal - opt.minVal)));
+                fillRoundedRect(r, 288, y + 20, 62, 7, 4, th.textMuted, a * enter * 0.38f);
+                const int fillW = std::max(0, static_cast<int>(62 * ratio));
+                if (fillW > 0) fillRoundedRect(r, 288, y + 20, fillW, 7, 4, accent, a * enter);
+                fillRoundedRect(r, 286 + fillW, y + 16, 15, 15, 8,
+                                th.darkMode ? SDL_Color{245,247,255,255} : SDL_Color{26,32,44,255}, a * enter);
+                drawTextRight(r, fontSm, std::to_string(opt.intVal) + "%", 382, y + 16, muted, a * enter);
+            } else {
+                std::string value = opt.type == SettingType::Cycle && !opt.choices.empty()
+                    ? opt.choices[std::clamp(opt.intVal, 0, static_cast<int>(opt.choices.size()) - 1)]
+                    : opt.type == SettingType::Info ? opt.infoText : (opt.infoText.empty() ? "Abrir" : opt.infoText);
+                if (opt.type == SettingType::Cycle) {
+                    fillRoundedRect(r, 282, y + 9, 98, 28, 14,
+                                    th.darkMode ? SDL_Color{19,23,32,255} : SDL_Color{255,255,255,255}, a * enter * 0.88f);
+                    drawText(r, fontSm, "‹", 292, y + 23, muted, true, true, a * enter);
+                    drawText(r, fontSm, "›", 370, y + 23, muted, true, true, a * enter);
+                    drawTextWrapped(r, fontSm, value, 305, y + 16, 52, 1,
+                                    selected ? accent : text, a * enter);
+                } else if (opt.type == SettingType::Action) {
+                    drawText(r, fontMd, "›", 370, y + 23, muted, true, true, a * enter);
+                } else if (opt.type == SettingType::Info) {
+                    drawTextRight(r, fontSm, value, 382, y + 17, muted, a * enter);
+                }
+            }
         }
         SDL_RenderSetClipRect(r, nullptr);
-        drawText(r, fontSm, "◀ ▶ Categoría   ·   A Elegir   ·   B Volver", 34, 444 + offsetY, muted, false, false, a);
-        if (category.id == "ui" && !opts.empty()) {
-            // Keep the preview in the scrollable content so every option remains reachable.
-            drawTextRight(r, fontSm, "Vista previa · " + std::string("Bloqueo"), 608, 44 + offsetY, muted, a);
+        if (!opts.empty()) {
+            const int idx = std::clamp(selectedOpt, 0, static_cast<int>(opts.size()) - 1);
+            const auto& opt = opts[idx];
+            auto optionSymbol = [](const SettingOption& item) -> const char* {
+                if (item.id.find("wifi") != std::string::npos || item.id == "ip") return "wifi";
+                if (item.id.find("bright") != std::string::npos || item.id.find("night") != std::string::npos) return "brightness_6";
+                if (item.id.find("vol") != std::string::npos || item.id.find("bgm") != std::string::npos || item.id == "sfx") return "music_note";
+                if (item.id.find("lock") != std::string::npos || item.id.find("pin") != std::string::npos) return "lock";
+                if (item.id.find("theme") != std::string::npos || item.id.find("accent") != std::string::npos || item.id.find("glass") != std::string::npos) return "palette";
+                if (item.id.find("emulator") != std::string::npos || item.id.find("emu_") != std::string::npos) return "videogame_asset";
+                if (item.id.find("update") != std::string::npos || item.id.find("software") != std::string::npos) return "update";
+                if (item.type == SettingType::Slider) return "tune";
+                if (item.type == SettingType::Toggle) return "tune";
+                return "settings";
+            };
+            std::string value;
+            if (opt.type == SettingType::Toggle) value = opt.boolVal ? "Activado" : "Desactivado";
+            else if (opt.type == SettingType::Slider) value = std::to_string(opt.intVal) + "%";
+            else if (opt.type == SettingType::Cycle && !opt.choices.empty())
+                value = opt.choices[std::clamp(opt.intVal, 0, static_cast<int>(opt.choices.size()) - 1)];
+            else value = opt.infoText.empty() ? (opt.type == SettingType::Action ? "Pulsa A para abrir" : "—") : opt.infoText;
+
+            MadoraDesignEngine::drawPanel(r, 404, 88 + offsetY, 216, 348, 26, true, th, a);
+            fillRoundedRect(r, 424, 106 + offsetY, 56, 56, 18, accent, a * 0.94f);
+            drawMaterialIcon(r, iconFont, optionSymbol(opt), 452, 134 + offsetY, accent, a, 28);
+            drawTextWrapped(r, fontMd, opt.label, 424, 178 + offsetY, 176, 2, text, a);
+            drawTextWrapped(r, fontSm, opt.description, 424, 222 + offsetY, 176, 3, muted, a);
+            fillRoundedRect(r, 424, 274 + offsetY, 176, 1, 0, th.cardBorder, a * 0.55f);
+            drawText(r, fontSm, "VALOR ACTUAL", 424, 290 + offsetY, muted, false, false, a);
+            if (opt.type == SettingType::Slider) {
+                const float ratio = std::max(0.0f, std::min(1.0f, float(opt.intVal - opt.minVal) / std::max(1, opt.maxVal - opt.minVal)));
+                drawText(r, fontLg, value, 424, 315 + offsetY, accent, false, false, a);
+                fillRoundedRect(r, 424, 366 + offsetY, 176, 10, 5, th.cardBorder, a * 0.5f);
+                if (ratio > 0.0f) fillRoundedRect(r, 424, 366 + offsetY, std::max(10, int(176 * ratio)), 10, 5, accent, a);
+                fillRoundedRect(r, 420 + int(176 * ratio), 360 + offsetY, 20, 22, 11,
+                                th.darkMode ? SDL_Color{245,247,255,255} : SDL_Color{26,32,44,255}, a);
+            } else {
+                drawTextWrapped(r, fontMd, value, 424, 318 + offsetY, 176, 2, accent, a);
+                drawTextWrapped(r, fontSm, inOptionsPane ? "◀  ▶  Ajustar" : "A  Seleccionar", 424, 368 + offsetY, 176, 1, muted, a);
+            }
         }
+        drawText(r, fontSm, "◀ ▶ Mover · A Elegir · B Volver", 28, 451 + offsetY, muted, false, true, a);
+        drawTextRight(r, fontSm, "L1 / R1 Categorías", 612, 451 + offsetY, muted, a);
         if (visualEditor != VisualEditor::None) {
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.tintOverlay, 0.85f*a);
             fillRoundedRect(r, 10, 10, 620, 460, 30, panel, a);

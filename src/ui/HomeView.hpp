@@ -345,8 +345,11 @@ public:
             const auto& item=items[i];
             MadoraDesignEngine::drawPanel(r,px,py,w,h,20,i==index,th,alpha,
                 item.kind==ItemKind::EmulatorSystem ? emulatorCardColor(item.systemId) : SDL_Color{0,0,0,0});
+            const SDL_Color matte = item.kind == ItemKind::EmulatorSystem
+                ? emulatorCardColor(item.systemId) : (th.darkMode ? SDL_Color{18,22,31,255} : SDL_Color{244,246,252,255});
+            fillRoundedRect(r, px + 4, py + 4, w - 8, h - 8, 18, matte, alpha);
             const auto path=!item.coverPath.empty()?item.coverPath:item.iconPath;
-            SDL_Texture* art=path.empty()?nullptr:texCache.getRounded(r,path,0.08f,192);
+            SDL_Texture* art=path.empty()?nullptr:texCache.getRounded(r,path,0.11f,192);
             if(art) {
                 SDL_Rect dst{px+8,py+8,w-16,88};
                 SDL_SetTextureAlphaMod(art,static_cast<Uint8>(255*alpha));
@@ -372,28 +375,10 @@ public:
                       const std::string& activeUser, const std::string& clockStr,
                       int batteryPct, bool wifiOn, const std::string& avatarPath = "", float alphaMul = 1.0f,
                       int notificationCount = 0) {
-        (void)fontLg; (void)activeUser;
-        // Doggy header: brand on the left, compact live status on the right.
-        // It stays flat so the blurred game art remains soft behind it.
-        SDL_Texture* aeroMark = texCache.get(r, assetsRoot + "/boot/madora-aero-ray-mark.png");
-        if (aeroMark) {
-            SDL_SetTextureAlphaMod(aeroMark, static_cast<Uint8>(255.0f * alphaMul));
-            SDL_Rect logoDst{22, 10, 34, 34};
-            SDL_RenderCopy(r, aeroMark, nullptr, &logoDst);
-            SDL_SetTextureAlphaMod(aeroMark, 255);
-            drawText(r, fontMd, "madora", 64, 28, th.textPrimary, true, false, alphaMul);
-        } else {
-            SDL_Texture* wordmark = texCache.get(r, assetsRoot + "/icons/madora_wordmark_light.png");
-            if (!wordmark) wordmark = texCache.get(r, assetsRoot + "/boot/madora-doggy-wordmark.png");
-            if (wordmark) {
-            SDL_SetTextureAlphaMod(wordmark, static_cast<Uint8>(255.0f * alphaMul));
-            SDL_Rect logoDst{24, 20, 104, 18};
-            SDL_RenderCopy(r, wordmark, nullptr, &logoDst);
-            SDL_SetTextureAlphaMod(wordmark, 255);
-            } else {
-                drawText(r, fontMd, "madora", 24, 28, th.textPrimary, true, false, alphaMul);
-            }
-        }
+        (void)fontLg; (void)activeUser; (void)assetsRoot;
+        // Madora is a text wordmark throughout the shell; the mascot mark is
+        // intentionally reserved for user supplied artwork and never drawn here.
+        drawText(r, fontMd, "madora", 24, 28, th.textPrimary, false, true, alphaMul);
 
         // Discreet Scraper progress pill in Top Bar when active
         if (scraperRunning) {
@@ -585,10 +570,17 @@ public:
                 const SDL_Color cardColor = item.kind == ItemKind::EmulatorSystem
                     ? emulatorCardColor(item.systemId) : SDL_Color{0, 0, 0, 0};
                 MadoraDesignEngine::drawPanel(r, card.x, card.y, card.w, card.h, 24, featured, th, 1.0f, cardColor);
+                // Give transparent icon pixels a stable matte so the moving
+                // scene cannot show through the artwork and muddy its edges.
+                const SDL_Color artworkMatte = item.kind == ItemKind::EmulatorSystem
+                    ? emulatorCardColor(item.systemId) : (th.darkMode ? SDL_Color{18,22,31,255} : SDL_Color{244,246,252,255});
+                fillRoundedRect(r, card.x + 3, card.y + 3, std::max(1, card.w - 6),
+                                std::max(1, card.h - 6), 21, artworkMatte, 1.0f);
                 // The card frame rounds at 16 px; inset artwork uses the
                 // corresponding 8 px radius so both silhouettes stay parallel.
-                SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, 0.0625f, 160);
-                if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, 0.0625f, 160);
+                const float artworkRadius = item.kind == ItemKind::EmulatorSystem ? 0.18f : 0.11f;
+                SDL_Texture* art = item.coverPath.empty() ? nullptr : texCache.getRounded(r, item.coverPath, artworkRadius, 160);
+                if (!art && !item.iconPath.empty()) art = texCache.getRounded(r, item.iconPath, artworkRadius, 160);
                 if (art) {
                     SDL_SetTextureAlphaMod(art, 255);
                     const int inset = item.kind == ItemKind::EmulatorSystem ? 0 : 8;
@@ -616,12 +608,11 @@ public:
         // 3. Centered Switcher Pill (strict 8px grid: y = 336, h = 32, x = 156, w = 328)
         const int barW = 388, barH = 42, barX = 126, barY = 354;
         MadoraDesignEngine::drawGridPanel(r, barX, barY, barW, barH, 21, false, th);
-        MadoraDesignEngine::drawGridPanel(r, barX + 4, barY + 6, 34, 30, 15, false, th);
+        fillRoundedRect(r, barX + 6, barY + 6, 34, 30, 15, th.cardBg, 0.96f);
         drawText(r, fontSm, "L1", barX + 21, barY + 21, th.textMuted, true, true);
         const char* tabNames[3] = {"Inicio", "Emuladores", "Favoritos"};
-        const int tabW[3] = {86, 116, 98};
-        int tx = barX + 44;
-        const int starts[3] = {barX + 44, barX + 134, barX + 254};
+        const int tabW[3] = {80, 112, 96};
+        const int starts[3] = {barX + 44, barX + 128, barX + 244};
         const float fp = std::clamp(filterPosition, 0.0f, 2.0f);
         const int lo = std::min(1, static_cast<int>(fp));
         const float mix = fp - lo;
@@ -630,12 +621,10 @@ public:
         fillRoundedRect(r, hx, barY+5, hw, 32, 16, th.focusBorder);
         for (int t = 0; t < 3; ++t) {
             const bool active = (static_cast<int>(filter) == t);
-
-            drawText(r, fontSm, tabNames[t], tx + tabW[t] / 2, barY + 21,
+            drawText(r, fontSm, tabNames[t], starts[t] + tabW[t] / 2, barY + 21,
                      active ? (th.darkMode ? SDL_Color{11, 14, 23, 255} : SDL_Color{255, 255, 255, 255}) : th.textMuted, true, true);
-            tx += tabW[t] + 4;
         }
-        MadoraDesignEngine::drawGridPanel(r, barX + barW - 32, barY + 6, 34, 30, 15, false, th);
+        fillRoundedRect(r, barX + barW - 40, barY + 6, 34, 30, 15, th.cardBg, 0.96f);
         drawText(r, fontSm, "R1", barX + barW - 23, barY + 21, th.textMuted, true, true);
 
         // 4. Bottom Footer (strict 8px grid: y = 424..464, safe margin = 16)

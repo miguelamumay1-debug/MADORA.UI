@@ -1,5 +1,13 @@
 # Madora 1.0 AERO RAY · Alpha
 
+## Madora · Wordmark, Ajustes y máscaras de icono
+
+- Retira el emblema gráfico del encabezado y del arranque; la marca se dibuja como texto.
+- Ordena Ajustes como en la demo: rail superior de iconos, lista compacta a la izquierda y panel de detalle a la derecha.
+- Reduce el vidrio en cada fila de Ajustes y mantiene las opciones activas fáciles de leer.
+- Refuerza el fondo mate y el recorte redondeado de portadas/iconos para que la carátula no se mezcle con el fondo animado.
+- Encaja el selector Inicio / Emuladores / Favoritos dentro de una cápsula uniforme.
+
 ## Vidrio SDL · Ajuste visual
 
 - Repara la causa de la apariencia plana: el motor forzaba la opacidad de las tarjetas y ocultaba el fondo.

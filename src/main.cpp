@@ -3225,36 +3225,37 @@ int main(int argc, char* argv[]) {
             SDL_RenderClear(renderer);
             const float fadeOut = 1.0f - clamp01((bootTimer - 3.0f) / 0.4f);
             const float fadeIn = easeOutCubic(clamp01(bootTimer / 0.62f));
-            const float scale = 0.985f + 0.015f * easeOutCubic(clamp01(bootTimer / 1.0f));
-            char frameName[48]{};
-            const int frame = std::min(102, 1 + static_cast<int>(bootTimer * 30.0f));
-            std::snprintf(frameName, sizeof(frameName), "/boot/aero-ray/frame-%03d.jpg", frame);
-            SDL_Texture* bootMark = texCache.get(renderer, assetsRoot + frameName);
-            bool fullFrame = bootMark != nullptr;
-            if (!bootMark) bootMark = texCache.get(renderer, assetsRoot + "/boot/madora-aero-ray-mark.png");
-            if (!bootMark) bootMark = texCache.get(renderer, assetsRoot + "/boot/madora-doggy-splash.png");
-            if (bootMark) {
-                SDL_SetTextureAlphaMod(bootMark, static_cast<Uint8>(255.0f * fadeIn * fadeOut));
-                SDL_Rect dst{};
-                if (fullFrame) {
-                    dst = {0, 0, static_cast<int>(640 * scale), static_cast<int>(480 * scale)};
-                } else {
-                    dst = {160, 72, static_cast<int>(320 * scale), static_cast<int>(320 * scale)};
-                }
-                dst.x = (640 - dst.w) / 2;
-                dst.y = fullFrame ? (480 - dst.h) / 2 : 68 + (320 - dst.h) / 2;
-                SDL_RenderCopy(renderer, bootMark, nullptr, &dst);
-                fillRoundedRect(renderer, 0, 394, 640, 86, 0, {7, 10, 18, 255}, 0.38f * fadeIn * fadeOut);
-                drawText(renderer, fontMd, "Madora 1.0 AERO RAY", 320, 421,
-                         {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
-                drawText(renderer, fontSm, "ALPHA", 320, 451,
-                         {164, 184, 222, 255}, true, true, fadeIn * fadeOut);
-                SDL_SetTextureAlphaMod(bootMark, 255);
-            } else {
-                drawText(renderer, fontLg, "madora", 320, 206, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
-                drawText(renderer, fontMd, "1.0 AERO RAY · ALPHA", 320, 272,
-                         {164, 184, 222, 255}, true, true, fadeIn * fadeOut);
+            const float pulse = 1.0f - clamp01(std::fmod(std::max(0.0f, bootTimer) * 0.50f, 1.0f));
+            for (int wave = 0; wave < 3; ++wave) {
+                const float phase = std::fmod(pulse + wave * 0.34f, 1.0f);
+                const int size = 120 + static_cast<int>(phase * 270.0f);
+                const float waveAlpha = fadeIn * fadeOut * (1.0f - phase) * 0.16f;
+                MadoraDesignEngine::drawOutline(renderer, (640 - size) / 2, (480 - size) / 2,
+                    size, size, size / 2, theme.focusBorder, waveAlpha);
             }
+            // The word itself is the Madora logo. Reveal it across the line
+            // with a restrained moving glint; no symbol or raster logo.
+            const std::string wordmark = "madora";
+            int wordW = 0, wordH = 0;
+            if (fontLg) TTF_SizeUTF8(fontLg, wordmark.c_str(), &wordW, &wordH);
+            const int wordX = 320 - wordW / 2;
+            const int wordY = 218;
+            const float reveal = easeOutCubic(clamp01((bootTimer - 0.45f) / 1.12f));
+            SDL_Rect wordClip{wordX, wordY - wordH / 2 - 4,
+                              std::max(1, static_cast<int>(wordW * reveal)), wordH + 8};
+            SDL_RenderSetClipRect(renderer, &wordClip);
+            drawText(renderer, fontLg, wordmark, 320, wordY, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
+            SDL_RenderSetClipRect(renderer, nullptr);
+            if (reveal > 0.02f && reveal < 0.99f) {
+                const int glintX = wordX + static_cast<int>(wordW * reveal);
+                fillRoundedRect(renderer, glintX - 2, wordY - 3, 4, wordH + 6, 2,
+                                {255,255,255,255}, fadeIn * fadeOut * 0.72f);
+            }
+            drawText(renderer, fontMd, "1.0 AERO RAY · ALPHA", 320, 278,
+                     {164, 184, 222, 255}, true, true, fadeIn * fadeOut);
+            fillRoundedRect(renderer, 176, 318, 288, 5, 3, {255,255,255,255}, fadeIn * fadeOut * 0.14f);
+            fillRoundedRect(renderer, 176, 318, static_cast<int>(288 * clamp01(bootTimer / 3.0f)), 5, 3,
+                            theme.focusBorder, fadeIn * fadeOut * 0.88f);
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);

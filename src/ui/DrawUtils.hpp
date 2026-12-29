@@ -270,7 +270,9 @@ public:
 #endif
     static float glassOpacity(const ThemeColors& th, bool focused = false) {
         const float level = (std::clamp(th.glassTransparency, 20, 80) - 20) / 60.0f;
-        return std::clamp(0.88f - level * 0.28f + (focused ? 0.09f : 0.0f), 0.58f, 0.96f);
+        // Keep enough pigment in the frosted body to protect artwork and text
+        // from busy backdrops; the slider still opens the material gradually.
+        return std::clamp(0.95f - level * 0.28f + (focused ? 0.04f : 0.0f), 0.66f, 0.99f);
     }
 
     static void drawPanel(SDL_Renderer* r, int x, int y, int w, int h, int rad, bool focused,
