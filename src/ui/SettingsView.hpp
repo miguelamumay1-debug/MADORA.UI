@@ -893,7 +893,6 @@ public:
         if (!anim.active) return;
         (void)clockStr;
         float a = anim.alpha();
-        MadoraDesignEngine::drawBackground(r, th);
         const float progress = std::max(0.0f, std::min(1.0f, anim.progress));
         const float u = progress - 1.0f;
         const float slide = 1.0f + 2.25f*u*u*u + 1.25f*u*u;
