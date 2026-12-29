@@ -1,5 +1,5 @@
 #!/bin/bash
-# Madora 2.0 activation with visible status and a persistent diagnostic log.
+# Madora 1.0 AERO RAY activation with visible status and a persistent log.
 set -u
 
 ROMS_DIR=/roms
@@ -10,6 +10,7 @@ LOG_FILE="$MADORA_SRC/activation.log"
 TOTAL=6
 STEP=0
 TMP_DIR="/tmp/madora-activation-$$"
+trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
 
 root_run() {
     if [ "$(id -u)" -eq 0 ]; then "$@"
@@ -20,7 +21,7 @@ root_run() {
 screen() {
     command -v clear >/dev/null 2>&1 && clear || true
     printf '\033[1;36m╭────────────────────────────────────────────╮\033[0m\n'
-    printf '\033[1;36m│          MADORA · ACTIVADOR 2.0            │\033[0m\n'
+    printf '\033[1;36m│       MADORA 1.0 AERO RAY · ALPHA          │\033[0m\n'
     printf '\033[1;36m╰────────────────────────────────────────────╯\033[0m\n\n'
     printf 'Registro: %s\n\n' "$LOG_FILE"
 }
@@ -58,6 +59,7 @@ mkdir -p "$TMP_DIR" || fail "No se pudo crear la carpeta temporal."
 cp "$MADORA_SRC/madora-ui" "$TMP_DIR/madora-ui.new" || fail "No se pudo copiar madora-ui."
 cp -a "$MADORA_SRC/assets" "$TMP_DIR/assets.new" || fail "No se pudieron copiar los recursos."
 [ -s "$TMP_DIR/madora-ui.new" ] || fail "El ejecutable está vacío."
+[ -s "$TMP_DIR/assets.new/version.txt" ] || fail "Los recursos no incluyen una versión válida."
 
 progress "Instalar Madora" "Actualizando /opt/madora con respaldo temporal."
 root_run mkdir -p "$OPT_DIR" || fail "No se pudo preparar /opt/madora."
@@ -66,9 +68,16 @@ root_run chmod 0755 "$OPT_DIR/madora-ui.new" || fail "Falló el permiso de ejecu
 root_run rm -rf "$OPT_DIR/assets.new" || fail "No se pudo limpiar la preparación anterior."
 root_run cp -a "$TMP_DIR/assets.new" "$OPT_DIR/assets.new" || fail "Falló la copia de assets."
 root_run rm -rf "$OPT_DIR/assets.previous" "$OPT_DIR/madora-ui.previous" || fail "No se pudo preparar el respaldo."
-[ ! -f "$OPT_DIR/madora-ui" ] || root_run cp -a "$OPT_DIR/madora-ui" "$OPT_DIR/madora-ui.previous" || fail "No se pudo respaldar la interfaz anterior."
-[ ! -d "$OPT_DIR/assets" ] || root_run cp -a "$OPT_DIR/assets" "$OPT_DIR/assets.previous" || fail "No se pudo respaldar assets anterior."
-if ! root_run mv -f "$OPT_DIR/madora-ui.new" "$OPT_DIR/madora-ui" || ! root_run rm -rf "$OPT_DIR/assets" || ! root_run mv "$OPT_DIR/assets.new" "$OPT_DIR/assets"; then
+if [ -f "$OPT_DIR/madora-ui" ]; then
+    root_run mv "$OPT_DIR/madora-ui" "$OPT_DIR/madora-ui.previous" || fail "No se pudo mover la interfaz anterior al respaldo."
+fi
+if [ -d "$OPT_DIR/assets" ]; then
+    root_run mv "$OPT_DIR/assets" "$OPT_DIR/assets.previous" || {
+        [ ! -f "$OPT_DIR/madora-ui.previous" ] || root_run mv "$OPT_DIR/madora-ui.previous" "$OPT_DIR/madora-ui"
+        fail "No se pudieron mover los recursos anteriores al respaldo."
+    }
+fi
+if ! root_run mv -f "$OPT_DIR/madora-ui.new" "$OPT_DIR/madora-ui" || ! root_run mv "$OPT_DIR/assets.new" "$OPT_DIR/assets"; then
     root_run rm -rf "$OPT_DIR/assets" "$OPT_DIR/madora-ui"
     [ ! -f "$OPT_DIR/madora-ui.previous" ] || root_run mv "$OPT_DIR/madora-ui.previous" "$OPT_DIR/madora-ui"
     [ ! -d "$OPT_DIR/assets.previous" ] || root_run mv "$OPT_DIR/assets.previous" "$OPT_DIR/assets"
@@ -76,7 +85,6 @@ if ! root_run mv -f "$OPT_DIR/madora-ui.new" "$OPT_DIR/madora-ui" || ! root_run 
 fi
 root_run chmod 0755 "$OPT_DIR/madora-ui" || fail "No se pudo habilitar Madora."
 if id ark >/dev/null 2>&1; then root_run chown -R ark:ark "$OPT_DIR" || fail "No se pudieron asignar permisos al usuario ark."; fi
-root_run rm -rf "$OPT_DIR/assets.previous" "$OPT_DIR/madora-ui.previous"
 rm -rf "$TMP_DIR"
 
 progress "Localizar EmulationStation" "Buscando el lanzador original."
@@ -107,7 +115,7 @@ root_run() {
 screen() {
     command -v clear >/dev/null 2>&1 && clear || true
     printf '\033[1;36m╭────────────────────────────────────────────╮\033[0m\n'
-    printf '\033[1;36m│              MADORA · INICIO               │\033[0m\n'
+    printf '\033[1;36m│       MADORA 1.0 AERO RAY · ALPHA          │\033[0m\n'
     printf '\033[1;36m╰────────────────────────────────────────────╯\033[0m\n\n'
 }
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG_FILE"; }
@@ -120,16 +128,20 @@ report_error() {
 }
 apply_package() {
     source_dir="$1"
+    [ -s "$source_dir/madora-ui" ] && [ -d "$source_dir/assets" ] && [ -s "$source_dir/assets/version.txt" ] || return 1
     root_run mkdir -p "$OPT_DIR" &&
     root_run cp "$source_dir/madora-ui" "$OPT_DIR/madora-ui.new" &&
     root_run chmod 0755 "$OPT_DIR/madora-ui.new" &&
     root_run rm -rf "$OPT_DIR/assets.new" &&
     root_run cp -a "$source_dir/assets" "$OPT_DIR/assets.new" || return 1
     root_run rm -rf "$OPT_DIR/assets.previous" "$OPT_DIR/madora-ui.previous" || return 1
-    [ ! -f "$OPT_DIR/madora-ui" ] || root_run cp -a "$OPT_DIR/madora-ui" "$OPT_DIR/madora-ui.previous" || return 1
-    [ ! -d "$OPT_DIR/assets" ] || root_run cp -a "$OPT_DIR/assets" "$OPT_DIR/assets.previous" || return 1
-    if root_run mv -f "$OPT_DIR/madora-ui.new" "$OPT_DIR/madora-ui" && root_run rm -rf "$OPT_DIR/assets" && root_run mv "$OPT_DIR/assets.new" "$OPT_DIR/assets"; then
-        root_run rm -rf "$OPT_DIR/assets.previous" "$OPT_DIR/madora-ui.previous"
+    [ ! -f "$OPT_DIR/madora-ui" ] || root_run mv "$OPT_DIR/madora-ui" "$OPT_DIR/madora-ui.previous" || return 1
+    [ ! -d "$OPT_DIR/assets" ] || root_run mv "$OPT_DIR/assets" "$OPT_DIR/assets.previous" || {
+        [ ! -f "$OPT_DIR/madora-ui.previous" ] || root_run mv "$OPT_DIR/madora-ui.previous" "$OPT_DIR/madora-ui"
+        return 1
+    }
+    if root_run mv -f "$OPT_DIR/madora-ui.new" "$OPT_DIR/madora-ui" && root_run mv "$OPT_DIR/assets.new" "$OPT_DIR/assets"; then
+        # Keep the last known-good copy until the new UI actually exits cleanly.
         return 0
     fi
     root_run rm -rf "$OPT_DIR/assets" "$OPT_DIR/madora-ui"
@@ -195,14 +207,25 @@ cd "$OPT_DIR" || { report_error "no se pudo abrir $OPT_DIR"; exit 1; }
 ./madora-ui "$@" >> "$LOG_FILE" 2>&1
 result=$?
 log "Madora finalizó con código $result."
-if [ "$result" -ne 0 ]; then report_error "Madora finalizó con código $result"; fi
+if [ "$result" -eq 0 ]; then
+    root_run rm -rf "$OPT_DIR/assets.previous" "$OPT_DIR/madora-ui.previous"
+else
+    if [ -f "$OPT_DIR/madora-ui.previous" ] && [ -d "$OPT_DIR/assets.previous" ]; then
+        report_error "Madora no inició correctamente; restaurando la versión anterior."
+        root_run rm -rf "$OPT_DIR/assets" "$OPT_DIR/madora-ui"
+        root_run mv "$OPT_DIR/madora-ui.previous" "$OPT_DIR/madora-ui"
+        root_run mv "$OPT_DIR/assets.previous" "$OPT_DIR/assets"
+    else
+        report_error "Madora finalizó con código $result"
+    fi
+fi
 exit "$result"
 MADORA_WRAPPER
 root_run install -m 0755 "$WRAPPER" "$ES_SH" || fail "No se pudo instalar el lanzador de Madora."
 rm -rf "$TMP_DIR"
 
 progress "Finalizar" "Activación lista; preparando el reinicio."
-printf '[%s] Madora activador 2.0 instalado. Lanzador de respaldo: %s.bak\n' "$(date '+%F %T')" "$ES_SH" >> "$LOG_FILE"
+printf '[%s] Madora 1.0 AERO RAY instalado. Se conserva una copia de reversión hasta un arranque correcto. Lanzador de respaldo: %s.bak\n' "$(date '+%F %T')" "$ES_SH" >> "$LOG_FILE"
 printf '\n\033[1;32mMadora quedó instalada.\033[0m\nRegistro: %s\n' "$LOG_FILE"
 printf 'Reiniciando para abrir Madora…\n'
 sleep 2

@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <ctime>
+#include <cstdio>
 #include <unordered_map>
 
 #ifdef __linux__
@@ -383,7 +384,7 @@ int main(int argc, char* argv[]) {
             windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         }
         window = SDL_CreateWindow(
-            "Madora Doggy",
+            "Madora 1.0 AERO RAY · Alpha",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
             windowWidth, windowHeight,
             windowFlags
@@ -769,7 +770,7 @@ int main(int argc, char* argv[]) {
         }
         std::reverse(notifications.begin(), notifications.end());
         if (notifications.size() > 12) notifications.resize(12);
-        if (notifications.empty()) notifications.push_back("Madora Doggy está lista");
+        if (notifications.empty()) notifications.push_back("Madora 1.0 AERO RAY está lista");
     }
 
     auto persistNow = [&]() {
@@ -3222,17 +3223,35 @@ int main(int argc, char* argv[]) {
             SDL_RenderClear(renderer);
             const float fadeOut = 1.0f - clamp01((bootTimer - 3.0f) / 0.4f);
             const float fadeIn = easeOutCubic(clamp01(bootTimer / 0.62f));
-            const float scale = 0.98f + 0.025f * easeOutCubic(clamp01(bootTimer / 2.4f));
-            SDL_Texture* doggyBoot = texCache.get(renderer, assetsRoot + "/boot/madora-doggy-splash.png");
-            if (doggyBoot) {
-                SDL_SetTextureAlphaMod(doggyBoot, static_cast<Uint8>(255.0f * fadeIn * fadeOut));
-                SDL_Rect dst{0, 0, static_cast<int>(640 * scale), static_cast<int>(480 * scale)};
+            const float scale = 0.985f + 0.015f * easeOutCubic(clamp01(bootTimer / 1.0f));
+            char frameName[48]{};
+            const int frame = std::min(52, 1 + static_cast<int>(bootTimer * 15.0f));
+            std::snprintf(frameName, sizeof(frameName), "/boot/aero-ray/frame-%03d.jpg", frame);
+            SDL_Texture* bootMark = texCache.get(renderer, assetsRoot + frameName);
+            bool fullFrame = bootMark != nullptr;
+            if (!bootMark) bootMark = texCache.get(renderer, assetsRoot + "/boot/madora-aero-ray-mark.png");
+            if (!bootMark) bootMark = texCache.get(renderer, assetsRoot + "/boot/madora-doggy-splash.png");
+            if (bootMark) {
+                SDL_SetTextureAlphaMod(bootMark, static_cast<Uint8>(255.0f * fadeIn * fadeOut));
+                SDL_Rect dst{};
+                if (fullFrame) {
+                    dst = {0, 0, static_cast<int>(640 * scale), static_cast<int>(480 * scale)};
+                } else {
+                    dst = {160, 72, static_cast<int>(320 * scale), static_cast<int>(320 * scale)};
+                }
                 dst.x = (640 - dst.w) / 2;
-                dst.y = (480 - dst.h) / 2;
-                SDL_RenderCopy(renderer, doggyBoot, nullptr, &dst);
-                SDL_SetTextureAlphaMod(doggyBoot, 255);
+                dst.y = fullFrame ? (480 - dst.h) / 2 : 68 + (320 - dst.h) / 2;
+                SDL_RenderCopy(renderer, bootMark, nullptr, &dst);
+                fillRoundedRect(renderer, 0, 394, 640, 86, 0, {7, 10, 18, 255}, 0.38f * fadeIn * fadeOut);
+                drawText(renderer, fontMd, "Madora 1.0 AERO RAY", 320, 421,
+                         {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
+                drawText(renderer, fontSm, "ALPHA", 320, 451,
+                         {164, 184, 222, 255}, true, true, fadeIn * fadeOut);
+                SDL_SetTextureAlphaMod(bootMark, 255);
             } else {
-                drawText(renderer, fontLg, "madora", 320, 240, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
+                drawText(renderer, fontLg, "madora", 320, 206, {239, 243, 252, 255}, true, true, fadeIn * fadeOut);
+                drawText(renderer, fontMd, "1.0 AERO RAY · ALPHA", 320, 272,
+                         {164, 184, 222, 255}, true, true, fadeIn * fadeOut);
             }
         } else if (state == ScreenState::ScreenAsleep) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -3280,7 +3299,7 @@ int main(int argc, char* argv[]) {
             SDL_Texture* wpTex = cfg.wallpaperPath.empty() ? nullptr : texCache.get(renderer, cfg.wallpaperPath);
             MadoraDesignEngine::drawBackground(renderer, theme, wpTex);
             if (cfg.homeLayout == 0 && (state == ScreenState::Home || (state == ScreenState::ReturningFadeIn && returnTargetState == ScreenState::Home))) {
-                home.renderDynamicBackground(renderer, texCache, theme);
+                home.renderDynamicBackground(renderer, texCache, theme, assetsRoot);
                 fillRoundedRect(renderer, 0, 0, 640, 480, 0, theme.bgTop, 0.45f);
             }
             if (state != ScreenState::AppsDrawer) {
@@ -3307,7 +3326,7 @@ int main(int argc, char* argv[]) {
                         SDL_SetTextureAlphaMod(background, 255);
                     }
                 }
-                home.renderDynamicBackground(renderer, texCache, theme);
+                home.renderDynamicBackground(renderer, texCache, theme, assetsRoot);
                 const std::string& hdr = (state == ScreenState::EmulatorGames) ? currentEmuTitle : currentFolderTitle;
                 const auto& itemsRef = (state == ScreenState::EmulatorGames) ? currentRoms : currentFolderItems;
                 drawText(renderer, fontSm, state == ScreenState::EmulatorGames ? "Emuladores" : "Biblioteca", 16, 76, theme.focusBorder, false, true, a);

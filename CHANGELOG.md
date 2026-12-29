@@ -1,4 +1,13 @@
-# Madora Doggy
+# Madora 1.0 AERO RAY · Alpha
+
+## AERO RAY
+
+- Integra el vídeo del logotipo en el arranque con fundido y rótulo de versión alpha.
+- Completa «Toda la librería»: muestra juegos, ports y aplicaciones en páginas de tarjetas redondeadas.
+- Añade un pequeño rebote y fundido al fondo dinámico al cambiar de juego, con relieve claro en la carátula enfocada.
+- Añade un halo radial suave en los bordes, adaptado al modo claro u oscuro y precargado como textura ligera.
+- Hace translúcidos los fondos de los sliders para dejar visible la escena detrás y mejorar el contraste del control.
+- Conserva la instalación anterior hasta que Madora cierre correctamente; si falla el primer arranque, el activador vuelve a la copia segura.
 
 ## Activador visible 2.0
 

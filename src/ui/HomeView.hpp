@@ -34,6 +34,9 @@ public:
     AnimValue drawerScrollY;
     AnimValue bgFade;
     AnimValue oldBgFade;
+    float backgroundScale = 1.0f;
+    float backgroundScaleVelocity = 0.0f;
+    float backgroundSpringAccumulator = 0.0f;
     std::string activeBgPath;
     std::string previousBgPath;
     std::string detailItemId;
@@ -80,9 +83,12 @@ public:
         drawerScrollY.snap(0.0f);
         drawerScrollY.speed = 38.0f;
         bgFade.snap(0.0f);
-        bgFade.speed = 40.0f;
+        bgFade.speed = 9.0f;
         oldBgFade.snap(0.0f);
-        oldBgFade.speed = 40.0f;
+        oldBgFade.speed = 9.0f;
+        backgroundScale = 1.0f;
+        backgroundScaleVelocity = 0.0f;
+        backgroundSpringAccumulator = 0.0f;
         for (int i = 0; i < 128; ++i) {
             cardScales[i].snap(1.0f);
             cardScales[i].speed = 36.0f;
@@ -115,18 +121,20 @@ public:
                 continue;
             }
             if (filter == HomeFilter::Home) {
-                const bool pinned = std::find(pinnedIds.begin(), pinnedIds.end(), item.id) != pinnedIds.end() &&
-                                    item.kind != ItemKind::EmulatorSystem;
                 const bool recent = std::find(recentIds.begin(), recentIds.end(), item.id) != recentIds.end() &&
                                     (item.kind == ItemKind::RomGame || item.kind == ItemKind::PortGame);
                 const bool app = item.kind == ItemKind::SystemApp || item.kind == ItemKind::PortsHub ||
                                  item.kind == ItemKind::CustomWidget || item.kind == ItemKind::UserFolder;
-                if ((libraryFilterIdx == 0 && (pinned || recent)) || (libraryFilterIdx == 1 && recent) ||
-                    (libraryFilterIdx == 2 && pinned && app)) out.push_back(item);
+                if ((libraryFilterIdx == 0 && item.kind != ItemKind::EmulatorSystem) || (libraryFilterIdx == 1 && recent) ||
+                    (libraryFilterIdx == 2 && app)) out.push_back(item);
             } else if (filter == HomeFilter::Emus) {
                 if (item.kind == ItemKind::EmulatorSystem) {
                     out.push_back(item);
                 }
+            } else if (filter == HomeFilter::Favorites) {
+                if (item.kind != ItemKind::EmulatorSystem &&
+                    std::find(pinnedIds.begin(), pinnedIds.end(), item.id) != pinnedIds.end())
+                    out.push_back(item);
             }
         }
         return out;
@@ -148,6 +156,18 @@ public:
         drawerScrollY.update(dt);
         bgFade.update(dt);
         oldBgFade.update(dt);
+        backgroundSpringAccumulator += std::min(std::max(0.0f, dt), 0.05f);
+        constexpr float backgroundStep = 1.0f / 120.0f;
+        while (backgroundSpringAccumulator >= backgroundStep) {
+            const float force = 220.0f * (1.0f - backgroundScale) - 23.0f * backgroundScaleVelocity;
+            backgroundScaleVelocity += force * backgroundStep;
+            backgroundScale += backgroundScaleVelocity * backgroundStep;
+            backgroundSpringAccumulator -= backgroundStep;
+        }
+        if (std::fabs(1.0f - backgroundScale) < 0.001f && std::fabs(backgroundScaleVelocity) < 0.01f) {
+            backgroundScale = 1.0f;
+            backgroundScaleVelocity = 0.0f;
+        }
         carouselMotionTime += std::max(0.0f, dt);
         constexpr float dockStep = 1.0f / 240.0f;
         dockSpringAccumulator += std::min(std::max(0.0f, dt), 0.05f);
@@ -211,6 +231,8 @@ public:
             activeBgPath = nextBg;
             bgFade.snap(0.0f);
             bgFade.target = nextBg.empty() ? 0.0f : 1.0f;
+            backgroundScale = 0.965f;
+            backgroundScaleVelocity = 0.0f;
         }
     }
 
@@ -229,13 +251,16 @@ public:
         drawerScrollY.target = std::max(0.0f, std::min(maxScroll, current));
     }
 
-    void renderDynamicBackground(SDL_Renderer* r, TextureCache& texCache, const ThemeColors& th) {
+    void renderDynamicBackground(SDL_Renderer* r, TextureCache& texCache, const ThemeColors& th,
+                                 const std::string& assetsRoot = "./assets") {
         auto drawLayer = [&](const std::string& path, float opacity) {
             if (path.empty() || opacity <= 0.01f) return;
             SDL_Texture* bg = texCache.getBlurred(r, path, 160);
             if (!bg) return;
             SDL_SetTextureAlphaMod(bg, static_cast<Uint8>(std::max(0.0f, std::min(195.0f, opacity * 195.0f))));
-            SDL_Rect dst{-24, 0, 688, 480};
+            const int width = static_cast<int>(std::lround(688.0f * backgroundScale));
+            const int height = static_cast<int>(std::lround(480.0f * backgroundScale));
+            SDL_Rect dst{(640 - width) / 2, (480 - height) / 2, width, height};
             SDL_RenderCopy(r, bg, nullptr, &dst);
             SDL_SetTextureAlphaMod(bg, 255);
         };
@@ -243,6 +268,15 @@ public:
         drawLayer(activeBgPath, bgFade.current);
         float veil = std::max(bgFade.current, oldBgFade.current);
         if (veil > 0.01f) fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.16f * veil);
+        // A pre-rendered, transparent edge haze gives the artwork a soft
+        // circular falloff without a full-screen blur pass on the handheld.
+        SDL_Texture* haze = texCache.get(r, assetsRoot + (th.darkMode
+            ? "/ui/edge-haze-dark.png" : "/ui/edge-haze-light.png"));
+        if (haze) {
+            SDL_SetTextureAlphaMod(haze, 210);
+            SDL_RenderCopy(r, haze, nullptr, nullptr);
+            SDL_SetTextureAlphaMod(haze, 255);
+        }
     }
 
     static const char* materialIconFor(const AppItem& item) {
@@ -300,37 +334,35 @@ public:
             drawText(r,fontUi,names[i],x+widths[i]/2,78,i==drawerFilter?SDL_Color{16,18,23,255}:th.textMuted,true,true,alpha);
             x+=widths[i]+8;
         }
-        const int rowHeight=140, startY=112, viewportHeight=212;
         const int count=static_cast<int>(items.size());
         const int index=std::clamp(selected,0,std::max(0,count-1));
-        const int first=std::max(0,index-2);
-        SDL_Rect clip{20,104,600,220}; SDL_RenderSetClipRect(r,&clip);
-        // A horizontal strip of large covers, matching the reference.
-        for(int i=first;i<count && i<first+5;++i) {
-            const int w=i==index?200:112, h=i==index?156:112;
-            int px=220;
-            for(int j=index-1;j>=first;--j) px-= (j==index?200:112)+16;
-            for(int j=index;j<i;++j) px+=(j==index?200:112)+16;
-            if(i<index) {px=220;for(int j=index-1;j>=i;--j) px-=112+16;}
-            const int py=194-h/2;
+        const int first=(index/6)*6;
+        SDL_Rect clip{20,104,600,286}; SDL_RenderSetClipRect(r,&clip);
+        for(int n=0;n<6 && first+n<count;++n) {
+            const int i=first+n;
+            const int col=n%3, row=n/3;
+            const int px=24+col*198, py=112+row*140, w=184, h=132;
             const auto& item=items[i];
-            fillRoundedRect(r,px,py,w,h,24,emulatorCardColor(item.systemId),alpha);
+            MadoraDesignEngine::drawPanel(r,px,py,w,h,20,i==index,th,alpha,
+                item.kind==ItemKind::EmulatorSystem ? emulatorCardColor(item.systemId) : SDL_Color{0,0,0,0});
             const auto path=!item.coverPath.empty()?item.coverPath:item.iconPath;
-            SDL_Texture* art=path.empty()?nullptr:texCache.getRounded(r,path,0.12f);
-            if(art) {SDL_Rect dst{px,py,w,h};SDL_SetTextureAlphaMod(art,static_cast<Uint8>(255*alpha));SDL_RenderCopy(r,art,nullptr,&dst);SDL_SetTextureAlphaMod(art,255);}
-            else drawMaterialIcon(r,iconFont,materialIconFor(item),px+w/2,py+h/2,th.textPrimary,alpha,32);
-            if(i==index) MadoraDesignEngine::drawOutline(r,px-2,py-2,w+4,h+4,26,th.textPrimary,alpha);
+            SDL_Texture* art=path.empty()?nullptr:texCache.getRounded(r,path,0.08f,192);
+            if(art) {
+                SDL_Rect dst{px+8,py+8,w-16,88};
+                SDL_SetTextureAlphaMod(art,static_cast<Uint8>(255*alpha));
+                renderTextureFit(r,art,dst);
+                SDL_SetTextureAlphaMod(art,255);
+            } else drawMaterialIcon(r,iconFont,materialIconFor(item),px+w/2,py+52,th.textPrimary,alpha,30);
+            drawTextWrapped(r,fontUi,item.title,px+12,py+104,w-24,1,th.textPrimary,alpha);
+            if(i==index) MadoraDesignEngine::drawOutline(r,px-2,py-2,w+4,h+4,22,th.textPrimary,alpha*0.78f);
         }
         SDL_RenderSetClipRect(r,nullptr);
         if(count) {
             const auto& item=items[index];
-            drawText(r,fontTitle,item.title,320,344,th.textPrimary,true,true,alpha);
-            drawText(r,fontUi,item.subtitle,320,373,th.textMuted,true,true,alpha);
-            fillRoundedRect(r,240,396,160,36,18,th.focusBorder,alpha);
-            drawText(r,fontUi,"▶ Jugar",320,414,{16,18,23,255},true,true,alpha);
+            drawText(r,fontUi,item.subtitle,32,414,th.textMuted,false,true,alpha);
+            drawTextRight(r,fontUi,std::to_string(index+1)+" / "+std::to_string(count),608,414,th.textMuted,alpha);
         } else drawText(r,fontUi,"No hay juegos en este filtro",320,220,th.textMuted,true,true,alpha);
-        drawText(r,fontUi,"◀▶ Juego · ▲▼ Filtro · A Jugar · B Volver",320,450,th.textMuted,true,true,alpha);
-        (void)rowHeight; (void)startY; (void)viewportHeight;
+        drawText(r,fontUi,"◀ ▶ Juego · ▲ ▼ Filtro · A Abrir · B Volver",320,450,th.textMuted,true,true,alpha);
 
         (void)assetsRoot;
     }
@@ -343,15 +375,24 @@ public:
         (void)fontLg; (void)activeUser;
         // Doggy header: brand on the left, compact live status on the right.
         // It stays flat so the blurred game art remains soft behind it.
-        SDL_Texture* wordmark = texCache.get(r, assetsRoot + "/icons/madora_wordmark_light.png");
-        if (!wordmark) wordmark = texCache.get(r, assetsRoot + "/boot/madora-doggy-wordmark.png");
-        if (wordmark) {
+        SDL_Texture* aeroMark = texCache.get(r, assetsRoot + "/boot/madora-aero-ray-mark.png");
+        if (aeroMark) {
+            SDL_SetTextureAlphaMod(aeroMark, static_cast<Uint8>(255.0f * alphaMul));
+            SDL_Rect logoDst{22, 10, 34, 34};
+            SDL_RenderCopy(r, aeroMark, nullptr, &logoDst);
+            SDL_SetTextureAlphaMod(aeroMark, 255);
+            drawText(r, fontMd, "madora", 64, 28, th.textPrimary, true, false, alphaMul);
+        } else {
+            SDL_Texture* wordmark = texCache.get(r, assetsRoot + "/icons/madora_wordmark_light.png");
+            if (!wordmark) wordmark = texCache.get(r, assetsRoot + "/boot/madora-doggy-wordmark.png");
+            if (wordmark) {
             SDL_SetTextureAlphaMod(wordmark, static_cast<Uint8>(255.0f * alphaMul));
             SDL_Rect logoDst{24, 20, 104, 18};
             SDL_RenderCopy(r, wordmark, nullptr, &logoDst);
             SDL_SetTextureAlphaMod(wordmark, 255);
-        } else {
-            drawText(r, fontMd, "madora", 24, 28, th.textPrimary, true, false, alphaMul);
+            } else {
+                drawText(r, fontMd, "madora", 24, 28, th.textPrimary, true, false, alphaMul);
+            }
         }
 
         // Discreet Scraper progress pill in Top Bar when active
@@ -557,6 +598,12 @@ public:
                 } else {
                     drawMaterialIcon(r, iconFont, materialIconFor(item), card.x + card.w / 2,
                                      card.y + card.h / 2, featured ? th.focusBorder : th.textMuted, 1.0f, featured ? 48 : 32);
+                }
+                if (featured) {
+                    fillRoundedRect(r, card.x + 18, card.y + 8,
+                        std::max(20, card.w - 36), 3, 2, {255,255,255,255}, 0.20f);
+                    MadoraDesignEngine::drawOutline(r, card.x - 2, card.y - 2,
+                        card.w + 4, card.h + 4, 26, {255,255,255,255}, 0.35f);
                 }
                 if (featured && isSuspended && card.w > 130) {
                     fillRoundedRect(r, card.x + 8, card.y + 8, 88, 24, 12, {22, 163, 74, 240}, 1.0f);

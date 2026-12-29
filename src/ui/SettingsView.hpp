@@ -403,7 +403,7 @@ public:
             }});
         sys.options.push_back({"storage", "Espacio disponible", "Almacenamiento de la biblioteca", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getStorageFree(cfg.portsDirectory), nullptr});
         sys.options.push_back({"temp", "Temperatura de CPU", "Temperatura del procesador", SettingType::Info, false, 0, 0, 0, {}, SystemBackend::getCpuTemp(), nullptr});
-        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora Doggy", nullptr});
+        sys.options.push_back({"ver", "Versión de Madora", "Sistema dArkOS RK3326", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0 AERO RAY · ALPHA", nullptr});
         categories.push_back(sys);
 
         SettingCategory quit{"quit", "Apagado y ajustes", "Apagar, reiniciar, bloqueo y usuarios", {}};
@@ -625,7 +625,7 @@ public:
 
         SettingCategory software{"software", "Software", "Actualizaciones y versión instalada", {}};
         software.options.push_back({"updates", "Buscar actualizaciones", "Comprueba si hay una versión nueva de Madora", SettingType::Action, false, 0, 0, 0, {}, "Revisar", [this]() { if (onUpdateMadora) onUpdateMadora(); }});
-        software.options.push_back({"software_version", "Versión actual", "Versión instalada", SettingType::Info, false, 0, 0, 0, {}, "Madora Doggy", nullptr});
+        software.options.push_back({"software_version", "Versión actual", "Versión instalada", SettingType::Info, false, 0, 0, 0, {}, "Madora 1.0 AERO RAY · ALPHA", nullptr});
         std::string commit = softwareCommitText.empty() ? "No disponible" : softwareCommitText;
         for (const auto& path : {"/opt/madora/version.txt", "/roms/madora/version.txt", "/roms2/madora/version.txt", "/roms/EASYROMS/madora/version.txt"}) {
             if (!softwareCommitText.empty()) break;
@@ -634,7 +634,7 @@ public:
             if (file && std::getline(file, value) && !value.empty()) { commit = value.substr(0, 12); break; }
         }
         software.options.push_back({"software_commit", "Número de commit", "Identificador de esta compilación", SettingType::Info, false, 0, 0, 0, {}, commit, nullptr});
-        software.options.push_back({"software_notes", "Notas de la versión", "Cambios incluidos en Madora Doggy", SettingType::Action, false, 0, 0, 0, {}, "Abrir notas", [this]() {
+        software.options.push_back({"software_notes", "Notas de la versión", "Cambios incluidos en Madora 1.0 AERO RAY", SettingType::Action, false, 0, 0, 0, {}, "Abrir notas", [this]() {
             softwareGuidePage = 0; softwareGuideScroll = 0; softwareGuideOpen = true; startChangelogFetch();
         }});
         categories.push_back(std::move(software));
@@ -898,7 +898,7 @@ public:
         const SDL_Color text = th.textPrimary;
         const SDL_Color white{255, 255, 255, 255};
         fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.68f * progress);
-        fillRoundedRect(r, 10, 10 + offsetY, 620, 460, 30, panel, a);
+        fillRoundedRect(r, 10, 10 + offsetY, 620, 460, 30, panel, a * 0.90f);
         drawText(r, fontLg, "Ajustes", 34, 24 + offsetY, text, false, false, a);
         drawTextRight(r, fontSm, "madora", 606, 30 + offsetY, muted, a);
         if (categories.empty()) return;
@@ -942,19 +942,25 @@ public:
             if (y + 54 < rowsClip.y || y > rowsClip.y + rowsClip.h) continue;
             const float enter = std::clamp(categoryEnterTime * 3.0f - (i % 5) * 0.08f, 0.0f, 1.0f);
             y += int((1.0f-enter)*16);
-            fillRoundedRect(r, 28, y, 584, 54, 22, th.cardSurface, a * enter);
+            const auto& opt = opts[i];
+            const bool sliderRow = opt.type == SettingType::Slider;
+            // Keep the scene visible through slider rows; their track is the
+            // surface, so the row itself uses a lighter tint than other rows.
+            fillRoundedRect(r, 28, y, 584, 54, 22, th.cardSurface,
+                            a * enter * (sliderRow ? 0.26f : 1.0f));
             if (inOptionsPane && i == selectedOpt)
                 fillRoundedRect(r, 34, y + 15, 4, 24, 2, accent, a);
             drawTextWrapped(r, fontMd, opts[i].label, 46, y + 6, 360, 1, text, a * enter);
             drawTextWrapped(r, fontSm, opts[i].description, 46, y + 30, 365, 1, muted, a * enter);
-            const auto& opt = opts[i];
             if (opt.type == SettingType::Toggle) {
                 fillRoundedRect(r, 544, y + 14, 48, 26, 13, opt.boolVal ? accent : muted, a);
                 fillRoundedRect(r, 546 + (opt.boolVal ? 22 : 0), y + 16, 22, 22, 11, panel, a);
             } else if (opt.type == SettingType::Slider) {
                 const float ratio = std::max(0.0f, std::min(1.0f, float(opt.intVal - opt.minVal) / std::max(1, opt.maxVal - opt.minVal)));
-                fillRoundedRect(r, 428, y + 23, 100, 8, 4, muted, a);
-                fillRoundedRect(r, 428, y + 23, std::max(4, int(100 * ratio)), 8, 4, accent, a);
+                fillRoundedRect(r, 428, y + 23, 100, 8, 4, muted, a * enter * 0.36f);
+                const int fillW = std::max(4, int(100 * ratio));
+                fillRoundedRect(r, 428, y + 23, fillW, 8, 4, accent, a * enter * 0.92f);
+                fillRoundedRect(r, 428 + fillW - 5, y + 20, 14, 14, 7, th.textPrimary, a * enter * 0.96f);
                 drawTextRight(r, fontSm, std::to_string(opt.intVal) + "%", 594, y + 18, text, a);
             } else {
                 std::string value = opt.type == SettingType::Cycle && !opt.choices.empty()
@@ -1053,7 +1059,7 @@ public:
             fillRoundedRect(r, 0, 0, 640, 480, 0, th.bgTop, 0.98f * a);
             const int mx = 20, my = 12, mw = 600;
             drawText(r, fontLg, "Software", mx, my + 2, th.textPrimary, false, false, a);
-            drawText(r, fontSm, "Madora Doggy", mx, my + 34, th.textMuted, false, false, a);
+            drawText(r, fontSm, "AERO RAY · ALPHA", mx, my + 34, th.textMuted, false, false, a);
             const int tabY = my + 4;
             MadoraDesignEngine::drawPanel(r, 330, tabY, 270, 38, 19, false, th, a);
             const int tabX = softwareGuidePage == 0 ? 333 : 466;
@@ -1070,7 +1076,7 @@ public:
 
             if (softwareGuidePage == 0) {
                 MadoraDesignEngine::drawPanel(r, mx, 82, mw, 82, 18, false, th, a, th.cardBg);
-                drawText(r, fontMd, "Madora Doggy", mx + 18, 98, th.textPrimary, false, false, a);
+                drawText(r, fontMd, "Madora 1.0 AERO RAY", mx + 18, 98, th.textPrimary, false, false, a);
                 drawText(r, fontSm, "Novedades y cambios de esta versión", mx + 18, 128, th.textMuted, false, false, a);
                 const auto lines = softwareGuideLines(1);
                 const int visible = 7;
@@ -1090,7 +1096,7 @@ public:
                 }
                 MadoraDesignEngine::drawPanel(r, mx, 82, mw, 104, 18, false, th, a, th.cardBg);
                 drawText(r, fontMd, updateStatus, mx + 18, 98, th.textPrimary, false, false, a);
-                drawText(r, fontSm, "Versión actual: Madora Doggy", mx + 18, 130, th.textMuted, false, false, a);
+                drawText(r, fontSm, "Versión actual: Madora 1.0 AERO RAY · ALPHA", mx + 18, 130, th.textMuted, false, false, a);
                 drawText(r, fontSm, "Commit: " + softwareCommitText, mx + 18, 154, th.textMuted, false, false, a);
                 const auto lines = softwareGuideLines(0);
                 const int visible = 5;
