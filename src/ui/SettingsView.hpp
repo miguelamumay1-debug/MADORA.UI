@@ -133,6 +133,7 @@ public:
     std::function<void()> onCompanionStop;
     std::function<void()> onHostStart;
     std::function<void()> onHostStop;
+    std::function<void(int)> onHostModeChanged;
     std::string hostInfo = "Inactivo";
     std::string companionInfo = "Desactivado";
     std::function<void(const std::string& ssid)> onConnectWifiPrompt;
@@ -378,6 +379,17 @@ public:
         net.options.push_back({"mymadora", "myMadora por Wi-Fi", "Activa o detén la conexión local con el PC", SettingType::Action, false, 0, 0, 0, {}, companionInfo, [this]() { if (onCompanion) onCompanion(); }});
         net.options.push_back({"mymadora_stop", "Desconectar myMadora", "Cerrar la conexión con el PC", SettingType::Action, false, 0, 0, 0, {}, "Detener", [this]() { if (onCompanionStop) onCompanionStop(); }});
         net.options.push_back({"host_start", "Madora Host Alpha", "Compartir pantalla 480p con la TV en la red local", SettingType::Action, false, 0, 0, 0, {}, hostInfo, [this]() { if (onHostStart) onHostStart(); }});
+        int hostMode = 1;
+        for (const auto& entry : cfg.preferences) if (entry.rfind("host_mode=", 0) == 0) {
+            try { hostMode = std::max(0, std::min(2, std::stoi(entry.substr(10)))); } catch (...) {}
+        }
+        net.options.push_back({"host_mode", "Calidad de transmisión", "Ajusta el equilibrio entre fluidez y carga", SettingType::Cycle, false, hostMode, 0, 0,
+            {"Estable · 15 FPS", "Equilibrado · 20 FPS", "Fluido · 30 FPS"}, "", [this, &cfg]() {
+                const int value = currentPreferenceIndex("host_mode");
+                savePreference(cfg, "host_mode", std::to_string(value));
+                if (onHostModeChanged) onHostModeChanged(value);
+                if (onSettingsChanged) onSettingsChanged();
+            }});
         net.options.push_back({"host_stop", "Detener Madora Host", "Cerrar la transmisión de pantalla", SettingType::Action, false, 0, 0, 0, {}, "Detener", [this]() { if (onHostStop) onHostStop(); }});
         categories.push_back(net);
 

@@ -1289,6 +1289,14 @@ int main(int argc, char* argv[]) {
 
     int companionPid = -1;
     int hostPid = -1;
+    int hostMode = 1;
+    for (const auto& pref : cfg.preferences) if (pref.rfind("host_mode=", 0) == 0) {
+        try { hostMode = std::max(0, std::min(2, std::stoi(pref.substr(10)))); } catch (...) {}
+    }
+    settings.onHostModeChanged = [&](int value) {
+        hostMode = std::max(0, std::min(2, value));
+        showToast(hostPid > 0 ? "Calidad guardada · reinicia Host para aplicarla" : "Calidad de Host guardada");
+    };
     settings.onHostStart = [&]() {
 #ifdef __linux__
         if (hostPid > 0 && waitpid(hostPid, nullptr, WNOHANG) == hostPid) hostPid = -1;
@@ -1297,7 +1305,10 @@ int main(int argc, char* argv[]) {
             if (!fs::is_regular_file(script)) { showToast("Falta Madora Host"); return; }
             hostPid = fork();
             if (hostPid == 0) {
-                execlp("python3", "python3", script.c_str(), static_cast<char*>(nullptr));
+                const char* fps[] = {"15", "20", "30"};
+                const char* quality[] = {"8", "7", "5"};
+                execlp("python3", "python3", script.c_str(), "--fps", fps[hostMode],
+                       "--quality", quality[hostMode], static_cast<char*>(nullptr));
                 _exit(127);
             }
         }
@@ -1305,7 +1316,7 @@ int main(int argc, char* argv[]) {
             settings.hostInfo = "http://" + SystemBackend::getIpAddress() + ":8766";
             for (auto& cat : settings.categories) for (auto& opt : cat.options)
                 if (opt.id == "host_start") opt.infoText = settings.hostInfo;
-            showToast("Host Alpha: " + settings.hostInfo);
+            showToast("Host Alpha 2.0: " + settings.hostInfo + " · " + std::to_string(hostMode == 0 ? 15 : hostMode == 1 ? 20 : 30) + " FPS");
         } else showToast("No se pudo iniciar Host");
 #else
         showToast("Host disponible en Linux");
