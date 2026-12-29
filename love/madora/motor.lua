@@ -6,6 +6,7 @@ local W, H = 640, 480
 local normalW, normalH = 160, 120
 local slowW, slowH = 80, 60
 local bgCanvas, slowCanvas, dotsCanvas, sceneCanvas, maskCanvas
+local buttonFont
 local shaders, shaderUniforms = {}, {}
 local theme = "claro"
 local selected = { 0.38, 0.58, 0.98 }
@@ -17,7 +18,6 @@ local bgAccumulator = 0
 local idleSeconds = 0
 local isIdle = false
 local lowMode = false
-local slowSeconds = 0
 local perfElapsed = 0
 local perfFrames = 0
 local performanceFPS = 60
@@ -87,6 +87,28 @@ vec4 effect(vec4 color, Image mask, vec2 uv, vec2 sc) {
 }
 ]]
 
+local shaderButton = [[
+extern vec2 resolution;
+extern vec4 buttonRect;
+extern vec3 accent;
+extern float active;
+vec4 effect(vec4 color, Image mask, vec2 uv, vec2 sc) {
+    float alpha = Texel(mask, uv).a;
+    if (alpha <= 0.001) return vec4(0.0);
+    float y = clamp((sc.y - buttonRect.y) / max(buttonRect.w, 1.0), 0.0, 1.0);
+    vec3 top = active > 0.5 ? accent * 1.08 : vec3(0.30, 0.31, 0.34);
+    vec3 bottom = active > 0.5 ? accent * 0.50 : vec3(0.075, 0.080, 0.095);
+    vec3 face = mix(top, bottom, smoothstep(0.03, 0.97, y));
+    float sheen = exp(-pow((y - 0.16) * 5.5, 2.0));
+    face += vec3(1.0) * sheen * (active > 0.5 ? 0.12 : 0.10);
+    vec2 px = vec2(1.0 / resolution.x, 1.0 / resolution.y);
+    float rim = max(abs(Texel(mask, uv + vec2(px.x, 0.0)).a - alpha),
+                    abs(Texel(mask, uv + vec2(0.0, px.y)).a - alpha));
+    face += vec3(0.72, 0.74, 0.80) * rim * 0.26;
+    return vec4(face, alpha) * color;
+}
+]]
+
 local function logError(name, err)
     if reported[name] then return end
     reported[name] = true
@@ -121,7 +143,7 @@ function motor.registrar(nombre, codigo)
     end
     shaders[nombre] = shader
     local uniforms = {}
-    for _, uniform in ipairs({ "resolution", "accent", "clock", "darkMode", "backdrop", "opacity", "blur", "progress" }) do
+    for _, uniform in ipairs({ "resolution", "accent", "clock", "darkMode", "backdrop", "opacity", "blur", "progress", "buttonRect", "active" }) do
         local has, result = pcall(shader.hasUniform, shader, uniform)
         uniforms[uniform] = has and result or false
     end
@@ -138,6 +160,7 @@ function motor.iniciar()
         dotsCanvas = love.graphics.newCanvas(W, H, settings)
         sceneCanvas = love.graphics.newCanvas(W, H, settings)
         maskCanvas = love.graphics.newCanvas(W, H, settings)
+        buttonFont = love.graphics.newFont(16)
         for _, canvas in ipairs({ bgCanvas, slowCanvas, dotsCanvas, sceneCanvas, maskCanvas }) do
             canvas:setFilter("linear", "linear")
         end
@@ -154,6 +177,7 @@ function motor.iniciar()
     motor.registrar("fondo", shaderBackground)
     motor.registrar("vidrio", shaderGlass)
     motor.registrar("brillo", shaderShine)
+    motor.registrar("boton", shaderButton)
     initialized = true
     bgAccumulator = 1 / 15
     return true
@@ -267,7 +291,15 @@ function motor.usar(nombre, parametros, funcionDeDibujo)
     end
     love.graphics.push("all")
     love.graphics.setCanvas(maskCanvas)
-    love.graphics.clear(0, 0, 0, 0)
+    love.graphics.setScissor()
+    if parametros.x and parametros.y and parametros.ancho and parametros.alto then
+        love.graphics.setBlendMode("replace", "premultiplied")
+        love.graphics.setColor(0, 0, 0, 0)
+        love.graphics.rectangle("fill", parametros.x, parametros.y, parametros.ancho, parametros.alto)
+        love.graphics.setBlendMode("alpha", "alphamultiply")
+    else
+        love.graphics.clear(0, 0, 0, 0)
+    end
     love.graphics.setColor(1, 1, 1, 1)
     if funcionDeDibujo then funcionDeDibujo() end
     love.graphics.setCanvas()
@@ -282,6 +314,12 @@ function motor.usar(nombre, parametros, funcionDeDibujo)
     elseif nombre == "brillo" then
         send(shader, "progress", (clock % 2.2) / 2.2 * 1.8 - 0.4)
         send(shader, "resolution", { W, H })
+    elseif nombre == "boton" then
+        send(shader, "resolution", { W, H })
+        send(shader, "buttonRect", { parametros.x or 0, parametros.y or 0,
+                                    parametros.ancho or W, parametros.alto or H })
+        send(shader, "accent", parametros.acento or { 0.62, 0.25, 0.91 })
+        send(shader, "active", parametros.activo and 1 or 0)
     else
         for key, value in pairs(parametros) do
             if not shaderUniforms[shader][key] then
@@ -296,6 +334,46 @@ function motor.usar(nombre, parametros, funcionDeDibujo)
     end
     love.graphics.draw(maskCanvas, 0, 0)
     love.graphics.setShader()
+    love.graphics.pop()
+end
+
+-- Render a dark glossy capsule and an optional violet count/status badge.
+function motor.boton(x, y, ancho, alto, texto, contador, opciones)
+    opciones = opciones or {}
+    local font = buttonFont or love.graphics.getFont()
+    local radius = math.min(alto * 0.5, tonumber(opciones.radio) or alto * 0.5)
+    motor.usar("boton", {
+        x = x, y = y, ancho = ancho, alto = alto,
+        activo = opciones.activo == true,
+        acento = opciones.acento
+    }, function()
+        love.graphics.rectangle("fill", x, y, ancho, alto, radius, radius)
+    end)
+
+    local badge = contador ~= nil and tostring(contador) or nil
+    local badgeW = badge and math.min(ancho * 0.42, math.max(42, font:getWidth(badge) + 24)) or 0
+    if badge then
+        local bh = alto - 12
+        local bx, by = x + ancho - badgeW - 6, y + 6
+        motor.usar("boton", {
+            x = bx, y = by, ancho = badgeW, alto = bh,
+            activo = true, acento = opciones.acento
+        }, function()
+            love.graphics.rectangle("fill", bx, by, badgeW, bh, bh * 0.5, bh * 0.5)
+        end)
+    end
+
+    love.graphics.push("all")
+    love.graphics.setFont(font)
+    love.graphics.setColor(1, 1, 1, 0.97)
+    local textX = x + 16
+    local textW = ancho - (badge and badgeW + 22 or 28)
+    local textY = y + (alto - font:getHeight()) * 0.5
+    love.graphics.printf(tostring(texto or ""), textX, textY, math.max(1, textW), badge and "left" or "center")
+    if badge then
+        local bx = x + ancho - badgeW - 6
+        love.graphics.printf(badge, bx, textY, badgeW, "center")
+    end
     love.graphics.pop()
 end
 

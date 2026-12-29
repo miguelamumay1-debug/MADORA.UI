@@ -8,8 +8,6 @@ local swatches = {
     { 0.96, 0.54, 0.36 }, -- coral
 }
 local selected = 1
-local expanded = 0
-local targetExpanded = 0
 local selectedColor = swatches[selected]
 local motorTheme = "claro"
 
@@ -19,18 +17,15 @@ function love.load()
     motor.iniciar()
 end
 
-local function cardRect(index)
-    local base = 86
-    local gap = 18
-    local x = 68 + (index - 1) * (base + gap)
-    if index > selected then x = x + expanded end
-    return x, 190, index == selected and (base + expanded) or base, 94
+local function buttonRect(index)
+    local widths = { 205, 102, 102, 102 }
+    local x = 46
+    for i = 1, index - 1 do x = x + widths[i] + 12 end
+    return x, 190, widths[index], 58
 end
 
 function love.update(dt)
     motor.actualizar(dt)
-    expanded = expanded + (targetExpanded - expanded) * math.min(1, dt * 13)
-    targetExpanded = 46
 end
 
 function love.draw()
@@ -45,22 +40,15 @@ function love.draw()
         love.graphics.setColor(0.87, 0.90, 0.97, 0.75)
         love.graphics.print("← → cambia el acento    TAB cambia el tema", 42, 106)
 
-        for i, swatch in ipairs(swatches) do
-            local x, y, w, h = cardRect(i)
-            love.graphics.setColor(0.055, 0.075, 0.12, 0.25)
-            love.graphics.rectangle("fill", x, y + 7, w, h, 18, 18)
-            love.graphics.setColor(swatch[1], swatch[2], swatch[3], 1)
-            love.graphics.rectangle("fill", x, y, w, h, 18, 18)
-            love.graphics.setColor(1, 1, 1, i == selected and 0.94 or 0.58)
-            love.graphics.setLineWidth(i == selected and 3 or 1)
-            love.graphics.rectangle("line", x + 1.5, y + 1.5, w - 3, h - 3, 18, 18)
-            love.graphics.setLineWidth(1)
-            love.graphics.setColor(1, 1, 1, 0.90)
-            love.graphics.printf(({ "HOME", "GAMES", "MEDIA", "TOOLS" })[i], x, y + 42, w, "center")
-        end
     end)
 
-    local x, y, w, h = cardRect(selected)
+    local labels = { "All Assets", "Juegos", "Multimedia", "Ajustes" }
+    for i, swatch in ipairs(swatches) do
+        local x, y, w, h = buttonRect(i)
+        motor.boton(x, y, w, h, labels[i], i == selected and (i == 1 and "76731" or "24") or nil,
+                    { acento = swatch })
+    end
+
     -- The glass shader samples the already rendered scene behind this rounded mask.
     motor.usar("vidrio", { x = 42, y = 322, ancho = 556, alto = 82, opacidad = 0.80, difuminado = 4.0 }, function()
         love.graphics.rectangle("fill", 42, 322, 556, 82, 24, 24)
@@ -71,9 +59,6 @@ function love.draw()
     love.graphics.print("Desenfoque del fondo · borde suave · bajo coste", 66, 371)
 
     -- The highlight mask covers only the selected tile.
-    motor.usar("brillo", { x = x, y = y, ancho = w, alto = h }, function()
-        love.graphics.rectangle("fill", x, y, w, h, 18, 18)
-    end)
     love.graphics.setColor(1, 1, 1, 0.68)
     love.graphics.print(motor.modoLigero() and "Modo ligero" or "640 × 480", 525, 430)
 end
