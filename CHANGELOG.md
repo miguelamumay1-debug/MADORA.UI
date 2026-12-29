@@ -1,5 +1,12 @@
 # Madora Doggy
 
+## Activador visible 2.0
+
+- Muestra las etapas de instalación, actualización y arranque en la consola.
+- Guarda diagnósticos en EASYROMS/madora/activation.log.
+- Restaura la versión anterior si un paquete de actualización no se instala.
+- Deja de editar boot.ini y de enmascarar servicios de Plymouth al activar Madora.
+
 ## Motor visual experimental para LÖVE 11.5
 
 - Añade en `love/madora` un motor ligero de shaders con temas claro y oscuro, fondo animado y puntos reutilizables.

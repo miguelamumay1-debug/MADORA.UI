@@ -14,6 +14,6 @@
   <ItemGroup>
     <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="System.Management" Version="8.0.0" />
-    <EmbeddedResource Include="scripts/Activar Madora UI.sh" LogicalName="MadoraInstaller.ActivarMadoraUI.sh" />
+    <EmbeddedResource Include="scripts/Activar Madora UI 2.0.sh" LogicalName="MadoraInstaller.ActivarMadoraUI.sh" />
   </ItemGroup>
 </Project>
