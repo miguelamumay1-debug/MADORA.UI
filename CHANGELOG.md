@@ -1,5 +1,11 @@
 # Madora 1.0 AERO RAY · Alpha
 
+## Renderizado sólido · Sin glass
+
+- Elimina por completo los paneles esmerilados, reflejos y transparencias de los iconos.
+- Dibuja iconos, controles y paneles con superficies sólidas para reducir trabajo gráfico.
+- Retira «Frost de iconos» de Ajustes; ya no hay una opción de glass que no tenga efecto.
+
 ## Vidrio esmerilado · Solo en iconos
 
 - Retira el efecto glass de los paneles y controles de Ajustes y del carrusel de juegos; ahora usan superficies sólidas.

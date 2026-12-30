@@ -219,11 +219,6 @@ public:
                 cfg.darkMode = (optionIntValue("theme_mode") == 1);
                 if (onAppearanceChanged) onAppearanceChanged();
             }});
-        ui.options.push_back({"glass_transparency", "Frost de iconos", "Un valor alto hace el vidrio más esmerilado y opaco", SettingType::Slider, false,
-            cfg.glassTransparency, 20, 80, {}, "", [&cfg, this]() {
-                cfg.glassTransparency = std::clamp(optionIntValue("glass_transparency"), 20, 80);
-                if (onAppearanceChanged) onAppearanceChanged();
-            }});
         ui.options.push_back({"accent_col", "Paleta de color", "Elige un tono y su intensidad", SettingType::Action, false, 0, 0, 0,
             {}, "Editar", [&cfg, this]() { openVisualEditor(VisualEditor::Palette, cfg); }});
         ui.options.push_back({"home_layout", "Tema de visualización", "Diseño de la pantalla de inicio", SettingType::Cycle, false, cfg.homeLayout, 0, 0,
@@ -906,7 +901,7 @@ public:
         if (categories.empty()) return;
         selectedCat = std::max(0, std::min(selectedCat, static_cast<int>(categories.size()) - 1));
         const auto& category = categories[selectedCat];
-        // Match the reference: a single glass icon rail across the top. Keep
+        // Match the reference: a single solid icon rail across the top. Keep
         // each selected icon completely inside its rounded capsule.
         constexpr int catX = 20, catY = 16, catW = 600, catH = 56, catStep = 58, catCell = 52;
         MadoraDesignEngine::drawPanel(r, catX, catY + offsetY, catW, catH, 24, false, th, a);
@@ -939,8 +934,8 @@ public:
             if (x + catCell < pillClip.x || x > pillClip.x + pillClip.w) continue;
             const bool active = i == selectedCat;
             const int y = catY + offsetY + 6;
-            MadoraDesignEngine::drawGlassIcon(r, x, y, catCell, 44, 17, active, th, a,
-                                              active ? accent : SDL_Color{0,0,0,0});
+            MadoraDesignEngine::drawPanel(r, x, y, catCell, 44, 17, active, th, a,
+                                          active ? accent : SDL_Color{0,0,0,0});
             drawMaterialIcon(r, iconFont, categorySymbol(categories[i].id), x + catCell / 2,
                              y + 22, active ? (th.darkMode ? SDL_Color{18,22,31,255} : SDL_Color{255,255,255,255}) : muted,
                              a, active ? 23 : 21);
@@ -1010,7 +1005,7 @@ public:
                 if (item.id.find("bright") != std::string::npos || item.id.find("night") != std::string::npos) return "brightness_6";
                 if (item.id.find("vol") != std::string::npos || item.id.find("bgm") != std::string::npos || item.id == "sfx") return "music_note";
                 if (item.id.find("lock") != std::string::npos || item.id.find("pin") != std::string::npos) return "lock";
-                if (item.id.find("theme") != std::string::npos || item.id.find("accent") != std::string::npos || item.id.find("glass") != std::string::npos) return "palette";
+                if (item.id.find("theme") != std::string::npos || item.id.find("accent") != std::string::npos) return "palette";
                 if (item.id.find("emulator") != std::string::npos || item.id.find("emu_") != std::string::npos) return "videogame_asset";
                 if (item.id.find("update") != std::string::npos || item.id.find("software") != std::string::npos) return "update";
                 if (item.type == SettingType::Slider) return "tune";
@@ -1025,7 +1020,7 @@ public:
             else value = opt.infoText.empty() ? (opt.type == SettingType::Action ? "Pulsa A para abrir" : "—") : opt.infoText;
 
             MadoraDesignEngine::drawPanel(r, 404, 88 + offsetY, 216, 348, 26, true, th, a);
-            MadoraDesignEngine::drawGlassIcon(r, 424, 106 + offsetY, 56, 56, 18, true, th, a, accent);
+            MadoraDesignEngine::drawPanel(r, 424, 106 + offsetY, 56, 56, 18, true, th, a, accent);
             drawMaterialIcon(r, iconFont, optionSymbol(opt), 452, 134 + offsetY, accent, a, 28);
             drawTextWrapped(r, fontMd, opt.label, 424, 178 + offsetY, 176, 2, text, a);
             drawTextWrapped(r, fontSm, opt.description, 424, 222 + offsetY, 176, 3, muted, a);

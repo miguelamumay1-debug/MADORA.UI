@@ -116,7 +116,6 @@ struct MadoraConfig {
     bool darkMode = true;
     int accentIdx = 0;
     int bgStyleIdx = 0;
-    int glassTransparency = 54; // 20 = opaque frost, 80 = clearer glass
     int homeLayout = 0; // Dynamic, Wii grid, list
     std::string wallpaperPath;
     std::string lockscreenWallpaperPath;
